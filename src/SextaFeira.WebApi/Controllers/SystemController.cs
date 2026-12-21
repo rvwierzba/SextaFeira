@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
+using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.WebApi.Hosting;
@@ -83,6 +84,26 @@ public sealed class SystemController : ControllerBase
 
         await _settings.SaveAsync(incoming, ct);
         return Ok(MaskKeys(JsonSettingsStore.Clone(incoming)));
+    }
+
+    public sealed record BrainChange(string? Model, string? Engine);
+
+    /// <summary>Cérebro em uso e os modelos que dá para escolher.</summary>
+    [HttpGet("brain")]
+    public async Task<IActionResult> GetBrain([FromServices] BrainSelector brain, [FromQuery] string? engine, CancellationToken ct)
+    {
+        if (engine != null && _router.Find(engine) == null) return NotFound(new { error = "Engine desconhecida." });
+        var b = await brain.DescribeAsync(engine, ct);
+        return Ok(new { b.Engine, b.DisplayName, b.Model, b.Models, canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext) });
+    }
+
+    [HttpPut("brain")]
+    public async Task<IActionResult> SetBrain([FromServices] BrainSelector brain, [FromBody] BrainChange change, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(change.Model) && string.IsNullOrWhiteSpace(change.Engine))
+            return BadRequest(new { error = "Informe o modelo ou o serviço." });
+        var (ok, message) = await brain.SwitchAsync(change.Engine, change.Model, ct);
+        return ok ? Ok(new { message }) : BadRequest(new { error = char.ToUpper(message[0]) + message[1..] });
     }
 
     /// <summary>Faz um pedido mínimo de verdade ao cérebro escolhido, para validar chave e modelo.</summary>

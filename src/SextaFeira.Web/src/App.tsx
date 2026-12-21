@@ -6,6 +6,7 @@ import { HolographicSubtitles } from './components/hud/HolographicSubtitles';
 import { VoiceCapsulePill } from './components/hud/VoiceCapsulePill';
 import { SettingsPanel } from './components/hud/SettingsPanel';
 import { BrainSetupCard } from './components/hud/BrainSetupCard';
+import { ModelPicker } from './components/hud/ModelPicker';
 import { useAssistant } from './hooks/useAssistant';
 
 export const App: React.FC = () => {
@@ -30,6 +31,7 @@ export const App: React.FC = () => {
       />
 
       <div className="hud-top-actions">
+        <ModelPicker version={a.settingsVersion} online={a.connection === 'online'} />
         <button className="hud-dock-toggle-btn" onClick={() => setLogOpen(o => !o)} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <MessagesSquare size={13} /> <span className="hud-hide-mobile">CONVERSA</span>
         </button>

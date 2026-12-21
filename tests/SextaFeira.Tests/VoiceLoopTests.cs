@@ -117,7 +117,7 @@ public class VoiceLoopTests
 
     private sealed class Settings : ISettingsStore
     {
-        public AssistantSettings Current { get; } = new() { Gemini = { ApiKey = "teste" } };
+        public AssistantSettings Current { get; } = new() { Gemini = { ApiKey = "teste", Model = "gemini-3.8-flash" } };
         public Task SaveAsync(AssistantSettings settings, CancellationToken ct = default) => Task.CompletedTask;
         public event Action<AssistantSettings>? Changed { add { } remove { } }
     }

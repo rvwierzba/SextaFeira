@@ -55,6 +55,7 @@ builder.Services.AddSingleton<IChatEngine, GeminiEngine>();
 builder.Services.AddSingleton<IChatEngine, OpenAiEngine>();
 builder.Services.AddSingleton<IChatEngine, AnthropicEngine>();
 builder.Services.AddSingleton<EngineRouter>();
+builder.Services.AddSingleton<BrainSelector>();
 
 builder.Services.AddSingleton<IMemoryStore, FileMemoryStore>();
 builder.Services.AddSingleton(_ => new ReminderStore());
@@ -66,6 +67,7 @@ builder.Services.AddSingleton(sp => new CodeTools(
 builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
     BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>())
         .Concat(PersonalTools.Create(sp.GetRequiredService<ReminderStore>(), sp.GetRequiredService<ListStore>()))
+        .Append(sp.GetRequiredService<BrainSelector>().CreateTool())
         .Concat(ComputerTools.Create())
         .Concat(sp.GetRequiredService<CodeTools>().Create())
         .ToList());

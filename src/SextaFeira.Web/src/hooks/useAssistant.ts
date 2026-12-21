@@ -39,6 +39,7 @@ export function useAssistant() {
   const [lastLatency, setLastLatency] = useState<{ engine: string; model: string; ttftMs: number; totalMs: number } | null>(null);
 
   const [conversation, setConversation] = useState<ConversationInfo | null>(null);
+  const [settingsVersion, setSettingsVersion] = useState(0);
   const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
 
   const hubRef = useRef<signalR.HubConnection | null>(null);
@@ -155,6 +156,7 @@ export function useAssistant() {
       }
     });
 
+    hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));
     hub.on('stopAudio', () => speakerRef.current?.stop());
     hub.on('notice', (msg: string) => { pushLog({ kind: 'notice', text: msg }); setStatusText(msg); });
     hub.on('devices', (list: DeviceSummary[]) => setDevices(list));
@@ -265,6 +267,6 @@ export function useAssistant() {
 
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
-    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain,
+    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
   };
 }

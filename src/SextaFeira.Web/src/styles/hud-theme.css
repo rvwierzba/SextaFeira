@@ -413,3 +413,20 @@ html, body, #root, .hud-viewport { overflow: clip; }
 .hud-conv-list small { display: block; color: #7fa8c0; }
 .hud-link-btn { background: none; border: none; color: #9fc3d8; cursor: pointer; font-size: 0.72rem; padding: 6px; }
 button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }
+
+/* ── Troca rápida de modelo ── */
+.hud-model-picker { position: relative; }
+.hud-model-picker label { border-radius: 20px; padding: 7px 14px; height: 100%; box-sizing: border-box; }
+.hud-model-picker select {
+  background: transparent; border: 0; color: inherit; font: inherit; cursor: pointer; max-width: 190px; text-overflow: ellipsis;
+}
+.hud-model-picker select:disabled { opacity: 0.6; cursor: default; }
+.hud-model-picker select:focus-visible { outline: 2px solid #00f0ff; outline-offset: 3px; border-radius: 4px; }
+.hud-model-picker option { background: #040e1e; color: #d8f4ff; }
+.hud-model-note {
+  position: absolute; top: calc(100% + 8px); right: 0; width: max-content; max-width: min(320px, calc(100vw - 24px)); padding: 8px 12px;
+  background: rgba(4, 14, 30, 0.96); border: 1px solid rgba(0, 240, 255, 0.4); border-radius: 4px; color: #ffd27f;
+  font-family: var(--hud-font-rajdhani); font-size: 0.9rem; line-height: 1.35; overflow-wrap: anywhere;
+}
+/* No celular não cabe ao lado do microfone: vai para a linha de baixo. */
+@media (max-width: 720px) { .hud-model-picker { position: absolute; top: calc(100% + 26px); right: 0; } }

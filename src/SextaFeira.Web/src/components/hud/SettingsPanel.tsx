@@ -49,6 +49,8 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
   const [myName, setMyName] = useState(deviceName);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
 
+  const [models, setModels] = useState<Record<string, string[]>>({}); // opções de cada serviço com chave
+
   const refresh = useCallback(async () => {
     try {
       const [st, se, mc] = await Promise.all([
@@ -57,6 +59,8 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
         fetch('/api/mcp/config').then(r => (r.ok ? r.text() : '')),
       ]);
       setStatus(st); setSettings(se); setMcpText(mc);
+      for (const e of (st as SystemStatus).engines.filter(x => !x.isLocal && x.available))
+        fetch(`/api/brain?engine=${e.id}`).then(r => r.json()).then(b => setModels(m => ({ ...m, [e.id]: b.models ?? [] }))).catch(() => {});
     } catch (e) {
       setMessage(`Não consegui falar com o núcleo: ${e}`);
     }
@@ -185,7 +189,8 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                 return (
                   <div key={id} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <span style={{ ...label, gridColumn: '1 / -1' }}>{status.engines.find(e => e.id === id)?.displayName}</span>
-                    <input style={input} placeholder="modelo" value={cfg.model} onChange={e => update(`${key}.model`, e.target.value)} />
+                    <input style={input} placeholder="modelo" aria-label={`Modelo do ${id}`} list={`modelos-${id}`} value={cfg.model} onChange={e => update(`${key}.model`, e.target.value)} />
+                    <datalist id={`modelos-${id}`}>{(models[id] ?? []).map(m => <option key={m} value={m} />)}</datalist>
                     <input style={input} placeholder="chave da API" type="password" value={cfg.apiKey} onChange={e => update(`${key}.apiKey`, e.target.value)} />
                     <button style={{ ...button, gridColumn: '1 / -1', justifyContent: 'center' }} disabled={!status.canConfigure} onClick={() => testEngine(id)}>TESTAR (SALVE ANTES)</button>
                   </div>

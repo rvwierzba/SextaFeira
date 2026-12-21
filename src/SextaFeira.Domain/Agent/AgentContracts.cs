@@ -56,7 +56,7 @@ public sealed record TextDelta(string Text) : ChatEvent;
 public sealed record ToolCallsRequested(IReadOnlyList<ToolCall> Calls) : ChatEvent;
 /// <summary>Estado opaco que a engine quer anexar à mensagem do assistente desta rodada.</summary>
 public sealed record EngineStateCaptured(string EngineId, object State) : ChatEvent;
-public sealed record ChatCompleted(int PromptTokens, int CompletionTokens) : ChatEvent;
+public sealed record ChatCompleted(int PromptTokens, int CompletionTokens, string? Model = null) : ChatEvent;
 
 /// <summary>
 /// Um backend de inferência (Ollama local, OpenAI, Anthropic, Gemini, qualquer API compatível com OpenAI).
@@ -73,6 +73,12 @@ public interface IChatEngine
 
     /// <summary>Verifica se a engine está pronta (serviço no ar / chave configurada).</summary>
     Task<EngineHealth> CheckHealthAsync(CancellationToken ct = default);
+
+    /// <summary>Modelos de conversa que dá para escolher. Vazio se não deu para consultar.</summary>
+    async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct = default) => (await CheckHealthAsync(ct)).Models ?? [];
+
+    /// <summary>Faz um pedido mínimo a esse modelo. Devolve o motivo se falhar, ou nulo se respondeu.</summary>
+    Task<string?> TryModelAsync(string model, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
     IAsyncEnumerable<ChatEvent> StreamChatAsync(ChatRequest request, CancellationToken ct = default);
 }

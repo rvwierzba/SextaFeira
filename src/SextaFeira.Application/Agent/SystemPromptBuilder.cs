@@ -66,11 +66,12 @@ public static class SystemPromptBuilder
         return sb.ToString();
     }
 
-    public static string BuildContextNote(AssistantSettings s, IReadOnlyList<MemoryItem> memories, string? deviceName, bool addressed = true)
+    public static string BuildContextNote(AssistantSettings s, IReadOnlyList<MemoryItem> memories, string? deviceName, bool addressed = true, string? model = null)
     {
         var now = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, BrasiliaTimeZone);
         var parts = new List<string> { $"agora é {now.ToString("dddd, d 'de' MMMM 'de' yyyy, HH:mm", PtBr)} (Brasília)" };
         if (!string.IsNullOrWhiteSpace(deviceName)) parts.Add($"falando pelo dispositivo {deviceName}");
+        if (!string.IsNullOrWhiteSpace(model)) parts.Add($"seu modelo de IA atual é {model}");
         if (memories.Count > 0) parts.Add("você sabe que: " + string.Join("; ", memories.Select(m => m.Text)));
         if (!addressed)
             parts.Add($"ouvido pelo microfone sem dizerem seu nome. Se for claramente conversa com outra pessoa, TV ou música, e não com você, responda somente {IgnoreMarker.Token}. Na dúvida, responda normalmente");

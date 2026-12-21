@@ -79,6 +79,7 @@ public sealed class AssistantSessionService
         _logger = logger;
         _conversations = conversations;
         _cloud = cloud;
+        settings.Changed += _ => _hub.Clients.All.SendAsync("settingsChanged");
         // Retoma a última conversa depois de um reinício.
         Conversation = (conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
     }

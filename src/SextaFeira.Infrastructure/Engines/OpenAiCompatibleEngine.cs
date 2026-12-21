@@ -46,6 +46,9 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     /// <summary>Quanto esperar o primeiro modelo antes de pôr o reserva para correr junto.</summary>
     internal static TimeSpan HedgeDelay { get; set; } = TimeSpan.FromMilliseconds(1300);
 
+    /// <summary>Modelos que pensam mais demoram mesmo; correr contra eles cedo anularia a escolha do usuário.</summary>
+    protected virtual TimeSpan PatienceFor(string model) => HedgeDelay;
+
     protected const string AuthorField = "_modelo";
     private static readonly HttpRequestOptionsKey<string> ModelOption = new("modelo");
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _avoidUntil = new();
@@ -56,6 +59,82 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         Task.FromResult(string.IsNullOrWhiteSpace(ApiKey)
             ? new EngineHealth(false, $"Sem chave do {DisplayName}. Cole a chave nas configurações.")
             : new EngineHealth(true, $"{DisplayName} pronto ({CurrentModel})."));
+
+    /// <summary>O serviço lista também modelos de imagem, voz etc.; aqui ficam só os que conversam.</summary>
+    protected virtual bool IsChatModel(string model) => true;
+
+    internal enum Quota { Minute, Day, None }
+    private const string QuotaField = "cota";
+
+    /// <summary>Lê no erro 429 do Google qual limite estourou (limite 0 = modelo fora do plano grátis).</summary>
+    internal static Quota QuotaOf(string error) =>
+        System.Text.RegularExpressions.Regex.IsMatch(error, @"limit: 0\b") ? Quota.None
+        : error.Contains("PerDay", StringComparison.OrdinalIgnoreCase) ? Quota.Day : Quota.Minute;
+
+    private (string Key, DateTime Until, IReadOnlyList<string> Models)? _models;
+
+    public async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct = default)
+    {
+        if (ApiKey is not { Length: > 0 } key) return [];
+        if (_models is { } cached && cached.Key == key && cached.Until > DateTime.UtcNow) return cached.Models;
+        try
+        {
+            using var client = _http.CreateClient("llm");
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(8));
+            using var message = new HttpRequestMessage(HttpMethod.Get, $"{Config.BaseUrl.TrimEnd('/')}/models");
+            message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            using var response = await client.SendAsync(message, timeout.Token);
+            response.EnsureSuccessStatusCode();
+            using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(timeout.Token));
+            var models = doc.RootElement.GetProperty("data").EnumerateArray()
+                .Select(m => m.GetProperty("id").GetString() ?? "")
+                .Select(id => id.StartsWith("models/") ? id[7..] : id)
+                .Where(id => id.Length > 0 && IsChatModel(id)).Distinct()
+                .OrderByDescending(id => id, StringComparer.OrdinalIgnoreCase).ToList();
+            _models = (key, DateTime.UtcNow.AddMinutes(30), models);
+            return models;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException or KeyNotFoundException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            return _models?.Models ?? [];
+        }
+    }
+
+    public async Task<string?> TryModelAsync(string model, CancellationToken ct = default)
+    {
+        if (ApiKey is not { Length: > 0 } key) return "falta a chave.";
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            using var client = _http.CreateClient("llm");
+            // Com uma ferramenta de mentira: modelo que não aceita ferramentas não serve para ela.
+            using var schema = JsonDocument.Parse("""{"type":"object","properties":{}}""");
+            var probe = new ChatRequest("Responda em português.", [AgentMessage.User("Diga apenas: ok")],
+                [new ToolSpec("nenhuma", "Não use.", schema.RootElement.Clone())], MaxTokens: 50);
+            using var response = await SendAsync(client, probe, model, key, timeout.Token);
+            return null;
+        }
+        catch (HttpRequestException ex)
+        {
+            return (int?)ex.StatusCode switch
+            {
+                429 => ex.Data[QuotaField] switch
+                {
+                    Quota.None => "ele não tem cota gratuita.",
+                    Quota.Day => "a cota gratuita dele acabou por hoje.",
+                    _ => "o limite de pedidos por minuto foi atingido; tente daqui a pouco.",
+                },
+                404 => "não está disponível para esta chave.",
+                401 or 403 => "a chave não tem acesso a ele.",
+                >= 500 => "está sobrecarregado agora; tente daqui a pouco.",
+                { } code => $"o serviço recusou o pedido (erro {code}).",
+                null => "sem conexão com o serviço.",
+            };
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return "demorou mais de 15 segundos."; }
+    }
 
     public async IAsyncEnumerable<ChatEvent> StreamChatAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -123,7 +202,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                 .Select(p => new ToolCall(p.Id.Length > 0 ? p.Id : $"call_{Guid.NewGuid():N}"[..20], p.Name, p.Args.Length > 0 ? p.Args.ToString() : "{}", p.Extra))
                 .ToList());
         }
-        yield return new ChatCompleted(promptTokens, completionTokens);
+        yield return new ChatCompleted(promptTokens, completionTokens, author);
     }
 
     /// <summary>
@@ -152,7 +231,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             while (running.Count > 0)
             {
                 var any = Task.WhenAny(running.Keys);
-                if (waiting.Count > 0 && running.Count < 3 && await Task.WhenAny(any, Task.Delay(HedgeDelay, ct)) != any)
+                if (waiting.Count > 0 && running.Count < 3 && await Task.WhenAny(any, Task.Delay(PatienceFor(Config.Model), ct)) != any)
                 {
                     ct.ThrowIfCancellationRequested();
                     Launch();
@@ -175,7 +254,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                     // Chave recusada ou pedido inválido: trocar de modelo não resolve.
                     if (ex is HttpRequestException { StatusCode: { } code } && (int)code is not (404 or 408 or 429 or >= 500)) throw ex;
                     first ??= ex;
-                    _avoidUntil[model] = DateTime.UtcNow.AddMinutes(1);
+                    _avoidUntil[model] = DateTime.UtcNow.AddMinutes(ex.Data[QuotaField] is Quota.None or Quota.Day ? 60 : 1);
                     if (running.Count == 0 && waiting.Count > 0) Launch();
                 }
             }
@@ -204,7 +283,9 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         using (response)
         {
             var err = await response.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"{DisplayName} ({model}) {(int)response.StatusCode}: {Truncate(err)}", null, response.StatusCode);
+            var error = new HttpRequestException($"{DisplayName} ({model}) {(int)response.StatusCode}: {Truncate(err)}", null, response.StatusCode);
+            if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests) error.Data[QuotaField] = QuotaOf(err);
+            throw error;
         }
     }
 
@@ -313,7 +394,7 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
     protected override string? EnvironmentApiKey =>
         Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? Environment.GetEnvironmentVariable("GOOGLE_API_KEY");
     protected override bool SupportsStreamUsage => false;
-    protected override IReadOnlyList<string> BackupModels => ["gemini-3.1-flash-lite", "gemini-3.6-flash", "gemini-3.5-flash-lite"];
+    protected override IReadOnlyList<string> BackupModels => ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
     protected override string? ReasoningEffort(string model) => !model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase) ? null
         : model.Contains("lite", StringComparison.OrdinalIgnoreCase) ? "minimal" : "low" /* os maiores recusam "minimal" (erro 400) */;
 
@@ -335,4 +416,11 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
             : null;
     }
     protected override bool SupportsTemperature(string model) => true;
+    protected override TimeSpan PatienceFor(string model) =>
+        model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? HedgeDelay : TimeSpan.FromSeconds(8);
+
+    protected override bool IsChatModel(string model) => ChatModel.IsMatch(model) && !OtherPurpose.IsMatch(model);
+    private static readonly System.Text.RegularExpressions.Regex ChatModel = new(@"^(gemini|gemma)-\d", System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex OtherPurpose =
+        new(@"image|tts|audio|live|embed|robotics|computer|transcri|video|omni|search|translate|customtools|-\d{3}$", System.Text.RegularExpressions.RegexOptions.Compiled);
 }

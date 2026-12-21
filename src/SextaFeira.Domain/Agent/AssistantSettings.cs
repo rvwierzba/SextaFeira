@@ -19,7 +19,7 @@ public sealed class AssistantSettings
     public CloudEngineSettings Groq { get; set; } = new() { Model = "openai/gpt-oss-120b", BaseUrl = "https://api.groq.com/openai/v1" };
     public CloudEngineSettings OpenAI { get; set; } = new() { Model = "gpt-4o-mini", BaseUrl = "https://api.openai.com/v1" };
     public CloudEngineSettings Anthropic { get; set; } = new() { Model = "claude-opus-5-5", BaseUrl = "https://api.anthropic.com" };
-    public CloudEngineSettings Gemini { get; set; } = new() { Model = "gemini-3.8-flash", BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai" };
+    public CloudEngineSettings Gemini { get; set; } = new() { Model = "gemini-3.1-flash-lite", BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai" };
 
     /// <summary>Opcional: URL de um SearXNG próprio (ex.: http://localhost:8080) para busca web completa sem chave.</summary>
     public string SearxngUrl { get; set; } = "";

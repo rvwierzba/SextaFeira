@@ -52,6 +52,7 @@ public sealed class ConversationAgent
         var settings = _settings.Current;
         var total = Stopwatch.StartNew();
         double ttft = -1;
+        string? answeredBy = null;
 
         var mark = conversation.Count;
         conversation.Add(AgentMessage.User(userText));
@@ -61,11 +62,11 @@ public sealed class ConversationAgent
         var memories = await RecallAsync(userText, ct);
         var tools = ToolSelector.Select(_tools.GetAll(), conversation.All());
         var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools);
-        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName, addressed);
-        IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
-
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
+        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName, addressed, engine.CurrentModel);
+        IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
+
         var retriedWithoutTools = false;
         (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
@@ -112,6 +113,9 @@ public sealed class ConversationAgent
                         case ToolCallsRequested t:
                             toolCalls = [.. toolCalls ?? [], .. t.Calls];
                             break;
+                        case ChatCompleted { Model: { } used }:
+                            answeredBy = used; // o reserva pode ter respondido no lugar do escolhido
+                            break;
                         case EngineStateCaptured s:
                             engineState = s;
                             break;
@@ -143,6 +147,7 @@ public sealed class ConversationAgent
                 {
                     yield return new AgentStatus("THINKING", $"{engine.DisplayName} falhou; tentando {next.DisplayName}...");
                     engine = next;
+                    answeredBy = null;
                     round--;
                     continue;
                 }
@@ -198,7 +203,7 @@ public sealed class ConversationAgent
         }
 
         total.Stop();
-        yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
+        yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, answeredBy ?? engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
     }
 
     private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, IReadOnlyList<ITool> offered, ToolContext context, CancellationToken ct)

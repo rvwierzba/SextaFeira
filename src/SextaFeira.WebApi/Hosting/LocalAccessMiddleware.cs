@@ -47,7 +47,7 @@ public sealed class LocalAccessMiddleware(RequestDelegate next)
 
     private static bool IsAdminRequest(HttpRequest r) =>
         r.Path.StartsWithSegments("/api/mcp") // o arquivo de configuração pode conter tokens: nem leitura
-        || (!HttpMethods.IsGet(r.Method) && (r.Path.StartsWithSegments("/api/settings") || r.Path.StartsWithSegments("/api/engines")));
+        || (!HttpMethods.IsGet(r.Method) && (r.Path.StartsWithSegments("/api/settings") || r.Path.StartsWithSegments("/api/brain") || r.Path.StartsWithSegments("/api/engines")));
 
     private static Task RejectAsync(HttpContext ctx, string message)
     {

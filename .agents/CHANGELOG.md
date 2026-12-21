@@ -1,5 +1,14 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.3.0] - 2026-12-21
+
+**Novo**
+- Troca do modelo de IA no topo da tela e por voz, com teste antes de trocar e motivo quando não dá (sem cota, cota do dia esgotada, sobrecarregado).
+- Ela sabe dizer qual modelo está usando, e a tela mostra o que de fato respondeu.
+
+**Mudança de comportamento**
+- Modelo padrão do Gemini em instalações novas: `gemini-3.1-flash-lite` (o 3.8 Flash tem 20 pedidos grátis por dia).
+
 ## [v3.2.0] - 2026-12-21
 
 Entende melhor, responde mais rápido e fala com voz brasileira própria.

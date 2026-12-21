@@ -76,10 +76,12 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 | Engine | Custo | Modelo padrão | Observações |
 |---|---|---|---|
 | Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
-| Gemini | grátis | `gemini-3.8-flash`; se demorar 1,3 s ou falhar, corre junto com o `gemini-3.1-flash-lite` | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
+| Gemini | grátis | `gemini-3.1-flash-lite`; se demorar 1,3 s ou falhar, outro modelo do Gemini corre junto | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
 | Ollama | grátis, local | `qwen3:4b` | nada sai do computador; precisa de modelo com *tool calling* |
 | Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
 | ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
+
+**Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Em 21/12/2026, a cota grátis medida do 3.8 Flash era de 20 pedidos por dia, por isso o padrão é o Flash Lite. Serviços pagos só são escolhidos nas configurações.
 
 **O que vai para a nuvem** com Groq ou Gemini: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço.
 
@@ -111,6 +113,7 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 | `get_weather` | clima e previsão (Open-Meteo, sem chave) |
 | `web_search` / `read_webpage` | Wikipédia + Google Notícias (RSS); opcionalmente seu SearXNG (`SearxngUrl`) |
 | `remember` / `forget` | memória de longo prazo local; as memórias relevantes entram sozinhas no contexto |
+| `switch_brain` | diz ou troca o modelo de IA ("troca para o 3.1 flash lite", "usa o modelo local") |
 | `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
 | `manage_list` | listas de compras, tarefas etc. |
 | `open_app` | abre um programa instalado (Windows) |
