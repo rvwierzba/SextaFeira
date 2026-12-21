@@ -1,21 +1,21 @@
 # Sexta-Feira
 
-Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Whisper na sua GPU ou CPU) e o cérebro é **gratuito**: Groq, Gemini ou um modelo local no Ollama, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
+Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: Groq, Gemini ou um modelo local no Ollama, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
 
 ## Como funciona
 
 ```
  Celular / tablet / PC (navegador)                 Computador principal
  ┌──────────────────────────────┐   SignalR    ┌────────────────────────────────────────┐
- │ Microfone → VAD → PCM 16 kHz │ ───────────▶ │ Whisper local (GPU) → palavra de        │
+ │ Microfone → VAD → PCM 16 kHz │ ───────────▶ │ Parakeet local (CPU) → palavra de       │
  │                              │              │ ativação → agente (loop de ferramentas) │
- │ Voz do sistema ◀── frases ◀──│ ◀─────────── │ ← LLM em streaming: Ollama | Claude |   │
+ │ Alto-falante ◀── voz WAV ◀───│ ◀─────────── │ ← LLM em streaming: Ollama | Claude |   │
  │ HUD 3D + legendas            │              │   ChatGPT | Gemini  + MCP + memória      │
  └──────────────────────────────┘              └────────────────────────────────────────┘
 ```
 
 1. Uma rede neural no navegador (Silero VAD) separa voz de barulho e manda só a fala (PCM 16 kHz) para o núcleo.
-2. O Whisper transcreve localmente e o núcleo decide se a fala é com ela (veja [Como ela sabe que é com ela](#como-ela-sabe-que-é-com-ela)).
+2. O Parakeet transcreve localmente (enquanto você fala, a legenda já aparece) e o núcleo decide se a fala é com ela (veja [Como ela sabe que é com ela](#como-ela-sabe-que-é-com-ela)).
 3. O agente conversa com o LLM em streaming, executa ferramentas de verdade (clima, busca, memória, MCP, código), devolve os resultados ao modelo e repete até ter a resposta.
 4. Cada frase pronta já é falada no aparelho que perguntou, sem esperar o fim da resposta. Para interromper, diga "para" ou "Sexta-Feira, ...".
 
@@ -27,7 +27,7 @@ Pré-requisitos: **.NET 10 SDK** e **Node.js**. Prefere Docker? Veja [Docker](#d
 ./start.ps1      # Windows (no Linux/macOS: ./start.sh)
 ```
 
-O HUD abre sozinho (no Edge, que tem as melhores vozes gratuitas em português). Na primeira vez ele pede um cérebro. Escolha um:
+O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
 - **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites.
@@ -35,7 +35,7 @@ O HUD abre sozinho (no Edge, que tem as melhores vozes gratuitas em português).
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
-Na primeira execução o núcleo baixa o modelo Whisper escolhido (padrão `small`, ~190 MB) para `data/models`.
+Na primeira execução o núcleo baixa o reconhecimento de voz (Parakeet, 488 MB) e a voz (Dii, 67 MB) para `data/models`. O andamento aparece no status; depois disso, a voz funciona sem internet.
 
 ### Outros dispositivos (celular, tablet, outro PC)
 
@@ -65,7 +65,7 @@ OLLAMA_URL=http://ollama:11434 docker compose --profile ollama up -d   # ou sobe
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
 
-Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (`base` em CPUs fracas, `small` como padrão), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
+Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
 
 Se o Ollama do host só escuta em `127.0.0.1`, o container não o alcança: inicie-o com `OLLAMA_HOST=0.0.0.0`.
 
@@ -76,7 +76,7 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 | Engine | Custo | Modelo padrão | Observações |
 |---|---|---|---|
 | Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
-| Gemini | grátis | `gemini-3.8-flash` | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
+| Gemini | grátis | `gemini-3.8-flash`; se demorar 1,3 s ou falhar, corre junto com o `gemini-3.1-flash-lite` | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
 | Ollama | grátis, local | `qwen3:4b` | nada sai do computador; precisa de modelo com *tool calling* |
 | Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
 | ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
@@ -121,8 +121,9 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 
 ## Voz
 
-- **Reconhecimento:** Whisper local (`tiny` a `large-v3-turbo`), acelerado por Vulkan.
-- **Fala:** voz neural do próprio aparelho: no Edge, "Francisca Online (Natural)"; no Chrome, "Google português do Brasil"; no iPhone, "Luciana". Escolha em **Configurações → Voz**. Para um TTS no servidor, implemente `ITextToSpeech`.
+- **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3, local e na CPU (~0,4 s por frase). Em 30 gravações reais de brasileiros (FLEURS) errou 4,7% das palavras, contra 7,9% do Whisper small, em 1/6 do tempo. O Whisper continua disponível em **Configurações → Voz**.
+- **Fim da fala:** depois de 0,5 s de silêncio ela já prepara a resposta. Se você voltar a falar antes de ela começar, as partes viram um pedido só; se a frase ficou no ar ("me lembra de..."), ela espera 2,2 s.
+- **Fala:** voz brasileira gerada no núcleo, igual em todos os aparelhos. Padrão: Dii (feminina, Piper, licença CC BY-NC-SA, **só uso não comercial**). Alternativas: Dora e Alex (Kokoro, Apache 2.0, mais lentas) e Faber (masculina, CC0). Também dá para usar a voz do navegador, se ele tiver uma em português.
 - **Transcrição de alta precisão (opcional):** refaz com o Whisper large-v3-turbo da Groq só as falas dirigidas a ela. Cada fala consome a cota gratuita de áudio.
 
 ### Como ela sabe que é com ela
@@ -154,7 +155,7 @@ As conversas ficam salvas em `data/conversations` e continuam depois de reinicia
 ```
 src/SextaFeira.Domain          contratos: mensagens, engines, ferramentas, memória, voz, configurações
 src/SextaFeira.Application     agente (loop de ferramentas), prompt, divisor de frases, palavra de ativação
-src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Whisper, memória, ferramentas
+src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Parakeet/Whisper, voz, memória, ferramentas
 src/SextaFeira.WebApi          hub SignalR multi-dispositivo, API de configurações, HTTPS da rede local
 src/SextaFeira.Web             HUD React + Three.js (captura de voz, fala, configurações)
 tests/SextaFeira.Tests         testes do agente, palavra de ativação e streaming

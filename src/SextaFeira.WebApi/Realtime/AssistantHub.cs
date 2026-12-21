@@ -16,12 +16,23 @@ public sealed class AssistantHub : Hub
 
     /// <summary>Uma fala completa: PCM 16-bit mono 16 kHz (segmentada no cliente por detecção de voz).</summary>
     /// <remarks>Chega em base64 porque o protocolo JSON do SignalR não transporta Uint8Array.</remarks>
-    public void SendUtterance(string pcm16Base64)
+    /// <param name="overSpeaker">A gravação começou enquanto a voz dela tocava neste dispositivo.</param>
+    public void SendUtterance(string pcm16Base64, bool overSpeaker)
     {
         // Não bloqueia o canal enquanto transcreve (o SignalR processa uma chamada por vez por cliente).
         var connectionId = Context.ConnectionId;
         var pcm = Convert.FromBase64String(pcm16Base64);
-        _ = Task.Run(() => _session.HandleUtteranceAsync(connectionId, pcm));
+        _ = Task.Run(() => _session.HandleUtteranceAsync(connectionId, pcm, overSpeaker));
+    }
+
+    public void SpeechStarted() => _session.SpeechStarted(Context.ConnectionId);
+
+    /// <summary>O que foi dito até agora, com a pessoa ainda falando. Só alimenta a legenda; nada é decidido com isso.</summary>
+    public void SendPartial(string pcm16Base64)
+    {
+        var connectionId = Context.ConnectionId;
+        var pcm = Convert.FromBase64String(pcm16Base64);
+        _ = Task.Run(() => _session.HandlePartialAsync(connectionId, pcm));
     }
 
     public Task SendText(string text) => _session.HandleTextAsync(Context.ConnectionId, text);

@@ -26,7 +26,11 @@ public sealed record GateContext(
     /// <summary>O turno em andamento é deste dispositivo, começou há poucos segundos e ainda não falou nada.</summary>
     bool CanContinueTurn,
     /// <summary>O que a assistente está falando agora no alto-falante (vazio se está em silêncio).</summary>
-    string SpokenNow);
+    string SpokenNow,
+    /// <summary>A gravação começou enquanto o alto-falante deste dispositivo tocava a voz dela.</summary>
+    bool HeardOverSpeaker = false,
+    /// <summary>A conversa em andamento é com este dispositivo (é a vez dela, ou ela acabou de falar por ele).</summary>
+    bool InConversation = false);
 
 /// <summary>Decide, sem LLM e de forma testável, o que fazer com cada fala transcrita.</summary>
 public static class ConversationGate
@@ -54,13 +58,39 @@ public static class ConversationGate
                 ? new(GateAction.Acknowledge, text, true)
                 : new(GateAction.Respond, command, true);
 
-        if (c.TurnActive)
-            return c.CanContinueTurn
-                ? new(GateAction.Continue, text)
+        if (c.TurnActive && c.CanContinueTurn && !c.HeardOverSpeaker) return new(GateAction.Continue, text);
+
+        if (c.TurnActive || c.HeardOverSpeaker)
+        {
+            // Quem já está conversando pode emendar outra frase por cima, sem repetir o nome. Só não vale o que lembra a
+            // fala dela (eco mal transcrito a faria conversar sozinha) nem palavras soltas ("aham", "é").
+            var words = WakeWord.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            return c.InConversation && words.Length >= 3 && Resemblance(words, c.SpokenNow) < 0.35
+                ? new(GateAction.Respond, text)
                 : new(GateAction.Ignore, text, Reason: "falou durante a resposta; diga \"Sexta-Feira\" para interromper");
+        }
 
         if (!c.RequireWakeWord || c.InFollowUpWindow) return new(GateAction.Respond, text);
         return new(GateAction.Ignore, text, Reason: "sem palavra de ativação");
+    }
+
+    /// <summary>Parcela das palavras ouvidas que ela mesma está dizendo, tolerando erros de transcrição.</summary>
+    internal static double Resemblance(string[] heard, string spoken)
+    {
+        var said = WakeWord.Normalize(spoken).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (said.Length == 0 || heard.Length == 0) return 0;
+        return heard.Count(h => said.Any(s => WakeWord.EditDistance(h, s) <= Math.Max(h.Length, s.Length) / 3)) / (double)heard.Length;
+    }
+
+    /// <summary>Tira do fim da fala o começo da resposta dela, gravado junto ("está me ouvindo? Pode falar.").</summary>
+    public static string TrimEcho(string heard, string spoken)
+    {
+        var said = WakeWord.Normalize(spoken).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var spans = System.Text.RegularExpressions.Regex.Matches(heard, @"[\p{L}\p{N}]+");
+        for (var n = Math.Min(said.Length, spans.Count - 1); n >= 2; n--)
+            if (spans.TakeLast(n).Select(m => WakeWord.Normalize(m.Value)).SequenceEqual(said.Take(n)))
+                return heard[..spans[^n].Index].Trim();
+        return heard;
     }
 
     /// <summary>

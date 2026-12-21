@@ -138,7 +138,7 @@ public sealed class SystemController : ControllerBase
     public async Task<IActionResult> Tts([FromQuery] string text, CancellationToken ct)
     {
         var audio = await _tts.SynthesizeAsync(text, ct);
-        return audio.Length > 0 ? File(audio, "audio/mpeg") : StatusCode(503, new { error = _tts.Status });
+        return audio.Length > 0 ? File(audio, "audio/wav") : StatusCode(503, new { error = _tts.Status });
     }
 
     /// <summary>Certificado da rede local, para instalar como confiável no celular (opcional).</summary>

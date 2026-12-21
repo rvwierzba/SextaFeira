@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Storage;
@@ -15,7 +14,7 @@ namespace SextaFeira.Infrastructure.Voice;
 /// Reconhecimento de fala 100% local com Whisper (whisper.cpp via Whisper.net), acelerado por GPU (Vulkan) quando possível.
 /// Recebe áudio de qualquer dispositivo da rede, então funciona igual no PC, no celular ou no tablet.
 /// </summary>
-public sealed class WhisperSpeechToText : ISpeechToText, IHostedService, IDisposable
+public sealed class WhisperSpeechToText : ISpeechToText, IDisposable
 {
     // Frases que o Whisper costuma "alucinar" em silêncio ou ruído.
     private static readonly string[] Hallucinations =
@@ -39,29 +38,21 @@ public sealed class WhisperSpeechToText : ISpeechToText, IHostedService, IDispos
     public bool IsReady => _factory != null && _loadedModel != null;
     public string Status { get; private set; } = "carregando";
 
-    public Task StartAsync(CancellationToken cancellationToken)
+    /// <summary>Baixa (na primeira vez) e carrega o modelo escolhido.</summary>
+    public async Task PrepareAsync()
     {
-        _ = Task.Run(async () =>
+        try { await EnsureLoadedAsync(CancellationToken.None); }
+        catch (Exception ex)
         {
-            try { await EnsureLoadedAsync(CancellationToken.None); }
-            catch (Exception ex)
-            {
-                Status = $"erro: {ex.Message}";
-                _logger.LogError(ex, "Whisper não carregou.");
-            }
-        }, CancellationToken.None);
-        return Task.CompletedTask;
+            Status = $"erro: {ex.Message}";
+            _logger.LogError(ex, "Whisper não carregou.");
+        }
     }
-
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
     public async Task<TranscriptionResult> TranscribeAsync(ReadOnlyMemory<byte> pcm16Mono16k, CancellationToken ct = default)
     {
         await EnsureLoadedAsync(ct);
-        var samples = new float[pcm16Mono16k.Length / 2];
-        var span = pcm16Mono16k.Span;
-        for (var i = 0; i < samples.Length; i++)
-            samples[i] = (short)(span[2 * i] | (span[2 * i + 1] << 8)) / 32768f;
+        var samples = Pcm.ToFloat(pcm16Mono16k.Span);
 
         var text = new StringBuilder();
         double maxNoSpeech = 0;

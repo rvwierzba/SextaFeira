@@ -34,6 +34,7 @@ public static class WakeWord
 
         // Ordena das mais longas para as mais curtas ("sexta feira" antes de "sexta").
         var candidates = wakeWords.Select(Normalize).Where(w => w.Length > 0).Distinct()
+            .SelectMany(w => w == "sexta feira" ? new[] { w, "sex feira" } : [w]) // erro comum do reconhecedor
             .Select(w => w.Split(' ')).OrderByDescending(w => w.Length).ThenByDescending(w => w.Sum(t => t.Length)).ToList();
         var words = normalized.Split(' ');
 
@@ -60,18 +61,37 @@ public static class WakeWord
 
     private static readonly HashSet<string> Weekdays = ["segunda", "terca", "quarta", "quinta", "sabado", "domingo", "feira"];
 
-    /// <summary>Vocativo no fim: "que horas são, Sexta-Feira?". Exige a vírgula, senão "saio na sexta-feira" ativaria.</summary>
+    /// <summary>Palavras que, antes de "sexta-feira", indicam o dia da semana e não um chamado.</summary>
+    private static readonly HashSet<string> DayContext =
+    [
+        .. Weekdays, "a", "na", "da", "de", "pra", "para", "ate", "e", "ou", "essa", "esta", "nessa", "nesta", "dessa", "desta", "toda",
+        "cada", "uma", "numa", "ultima", "proxima", "outra", "aquela", "naquela", "hoje", "amanha", "desde", "era", "foi", "so", "que",
+    ];
+
+    /// <summary>
+    /// Vocativo no fim: "que horas são, Sexta-Feira?". O reconhecedor nem sempre põe a vírgula: aceita também outra
+    /// pontuação antes do nome ou, sem nenhuma, uma pergunta em que o nome não parece o dia da semana.
+    /// </summary>
     private static bool TryStripTrailing(string transcript, string[] words, List<string[]> candidates, out string command)
     {
         command = transcript.Trim();
-        var comma = transcript.LastIndexOf(',');
-        if (comma <= 0) return false;
+        var body = transcript.TrimEnd(' ', '.', '!', '?', ',');
+        var comma = body.LastIndexOfAny([',', '?', '!', '.', ';']);
+        if (comma <= 0)
+        {
+            if (!transcript.TrimEnd().EndsWith('?')) return false;
+            var named = candidates.FirstOrDefault(w => w.Length > 1 && w.Length < words.Length && w.SequenceEqual(words[^w.Length..]));
+            if (named == null || DayContext.Contains(words[^(named.Length + 1)])) return false;
+            var spoken = Regex.Matches(transcript, @"[\p{L}\p{N}]+");
+            command = transcript[..spoken[^named.Length].Index].TrimEnd(' ', '-') + "?";
+            return true;
+        }
         var tail = Normalize(transcript[comma..]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wake = candidates.FirstOrDefault(w => w.Length > 1 && w.Length == tail.Length);
         if (wake == null || !wake.Zip(tail).All(p => SoundsLike(p.Second, p.First, allowTypo: true))) return false;
         var before = words.Length - tail.Length - 1;
         if (before < 0 || Weekdays.Contains(words[before])) return false; // "quinta, sexta-feira" é lista de dias
-        command = transcript[..comma].Trim();
+        command = transcript[..(transcript[comma] == '?' ? comma + 1 : comma)].Trim();
         return true;
     }
 
@@ -105,6 +125,19 @@ public static class WakeWord
             else { i++; j++; }
         }
         return edits + (a.Length - i) + (b.Length - j) <= 1;
+    }
+
+    internal static int EditDistance(string a, string b)
+    {
+        var row = Enumerable.Range(0, b.Length + 1).ToArray();
+        for (var i = 1; i <= a.Length; i++)
+        {
+            var diagonal = row[0];
+            row[0] = i;
+            for (var j = 1; j <= b.Length; j++)
+                (diagonal, row[j]) = (row[j], Math.Min(Math.Min(row[j] + 1, row[j - 1] + 1), diagonal + (a[i - 1] == b[j - 1] ? 0 : 1)));
+        }
+        return row[^1];
     }
 
     public static bool IsOnlyFiller(string text)

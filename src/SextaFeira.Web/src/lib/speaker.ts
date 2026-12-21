@@ -1,7 +1,8 @@
 /**
  * Fala da assistente neste dispositivo.
  * Toca as frases na ordem em que chegam (streaming): usa o áudio do servidor quando houver,
- * senão a voz neural do próprio sistema (Edge: Francisca Online Natural, Chrome: Google português, iOS: Luciana).
+ * senão a voz em português do próprio sistema. Sem nenhuma das duas, fica só a legenda: ler português com voz
+ * estrangeira sai ininteligível.
  */
 
 interface QueueItem { seq: number; text: string; audioBase64: string | null; }
@@ -20,7 +21,9 @@ export class Speaker {
   private turnId: string | null = null;
   private turnDone = false;
   private expected = 0;
-  private audio: HTMLAudioElement | null = null;
+  // Um elemento só, reaproveitado: o celular libera o som por elemento, no primeiro toque.
+  private readonly audio = new Audio();
+  private endedAt = 0;
   private levelTimer: number | null = null;
   private generation = 0;
   preferredVoices: string[] = ['Francisca', 'Thalita', 'Google português do Brasil', 'Luciana', 'Maria'];
@@ -35,6 +38,8 @@ export class Speaker {
   }
 
   get isSpeaking() { return this.playing; }
+  /** Falando agora ou há instantes: o eco ainda pode estar chegando ao microfone. */
+  get recentlySpoke() { return this.playing || performance.now() - this.endedAt < 500; }
 
   static availableVoices(): SpeechSynthesisVoice[] {
     if (!('speechSynthesis' in window)) return [];
@@ -43,6 +48,10 @@ export class Speaker {
 
   /** Destrava o áudio no celular (precisa ser chamado dentro de um toque/clique). */
   unlock() {
+    if (!this.playing) {
+      this.audio.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQIAAAAAAA==';
+      this.audio.play().catch(() => {});
+    }
     try {
       const u = new SpeechSynthesisUtterance(' ');
       u.volume = 0;
@@ -79,7 +88,8 @@ export class Speaker {
     this.queue = [];
     this.nextSeq = 0;
     this.turnId = null;
-    if (this.audio) { this.audio.pause(); this.audio = null; }
+    this.audio.onended = this.audio.onerror = null;
+    this.audio.pause();
     if ('speechSynthesis' in window) window.speechSynthesis.cancel();
     this.setPlaying(false);
   }
@@ -98,7 +108,7 @@ export class Speaker {
       if (this.queue.some(q => q.seq === this.nextSeq)) this.pump();
       else this.checkFinished();
     };
-    if (item.audioBase64) this.playMp3(item.audioBase64, done, () => this.speakNative(item.text, done));
+    if (item.audioBase64) this.playAudio(item.audioBase64, done, () => this.speakNative(item.text, done));
     else this.speakNative(item.text, done);
   }
 
@@ -109,19 +119,22 @@ export class Speaker {
     }
   }
 
-  private playMp3(b64: string, onEnd: () => void, onError: () => void) {
-    const audio = new Audio(`data:audio/mpeg;base64,${b64}`);
-    this.audio = audio;
-    audio.onended = onEnd;
-    audio.onerror = onError;
-    audio.play().catch(onError);
+  private playAudio(b64: string, onEnd: () => void, onError: () => void) {
+    const gen = this.generation;
+    let settled = false;
+    const once = (next: () => void) => () => { if (!settled && gen === this.generation) { settled = true; next(); } };
+    this.audio.onended = once(onEnd);
+    this.audio.onerror = once(onError);
+    this.audio.src = `data:audio/wav;base64,${b64}`;
+    this.audio.play().catch(once(onError));
   }
 
   private speakNative(text: string, onEnd: () => void) {
     if (!('speechSynthesis' in window)) { onEnd(); return; }
-    const u = new SpeechSynthesisUtterance(text);
     const voice = this.pickVoice();
-    if (voice) u.voice = voice;
+    if (!voice) { onEnd(); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.voice = voice;
     u.lang = 'pt-BR';
     u.rate = this.rate;
     let ended = false;
@@ -148,6 +161,7 @@ export class Speaker {
   private setPlaying(p: boolean) {
     if (this.playing === p) return;
     this.playing = p;
+    if (!p) this.endedAt = performance.now();
     this.opts.onSpeakingChange(p);
     if (this.levelTimer) { clearInterval(this.levelTimer); this.levelTimer = null; }
     if (p && this.opts.onLevel) {

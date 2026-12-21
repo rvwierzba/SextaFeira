@@ -20,7 +20,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 - **Infrastructure**
   - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
   - `Mcp/McpManager`: lê `data/mcp.json`, conecta stdio/HTTP (SDK `ModelContextProtocol`), OAuth com callback em `http://localhost:7891/callback` e tokens em `data/mcp-tokens`.
-  - `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas), `Voice/DeviceTextToSpeech` (o aparelho fala).
+  - `Voice/ParakeetSpeechToText` (padrão, sherpa-onnx na CPU; cai para o Whisper se não carregar), `Voice/LocalTextToSpeech` (sherpa-onnx: Piper/Kokoro, WAV), `Voice/ModelPackage` (baixa e extrai modelos em `data/models`), `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas).
   - `Storage/JsonSettingsStore`, `Storage/FileMemoryStore` (JSON + cosseno sobre embeddings do Ollama).
   - `Storage/FileConversationStore`, `Storage/ReminderStore` (lembretes e listas).
   - `Tools/PublicOnlyHandler`: cliente HTTP que recusa IPs da rede local (SSRF). Use-o em toda ferramenta que receba URL do modelo.
@@ -39,12 +39,19 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 
 ## HUD (`src/SextaFeira.Web`)
 
-- `lib/voiceCapture.ts`: Silero VAD (`@ricky0123/vad-web`, arquivos servidos em `/vad/`, copiados pelo `vite.config.ts`); fim da frase após 850 ms de silêncio; mais exigente enquanto a assistente fala. Plano B: `lib/micCapture.ts` (detecção por volume).
-- `lib/speaker.ts`: fila ordenada de frases; MP3 do servidor se houver, senão `speechSynthesis` com a voz preferida.
+- `lib/voiceCapture.ts`: Silero VAD (`@ricky0123/vad-web`, arquivos servidos em `/vad/`, copiados pelo `vite.config.ts`); fim da frase após 500 ms de silêncio; envia `SpeechStarted` e trechos parciais (`SendPartial`) para a legenda ao vivo; mais exigente enquanto a assistente fala. Plano B: `lib/micCapture.ts` (detecção por volume).
+- `lib/speaker.ts`: fila ordenada de frases; WAV do servidor se houver, senão `speechSynthesis` com a voz preferida.
 - `hooks/useAssistant.ts`: conexão e estados. Falar por cima não corta o áudio no cliente: quem decide é o núcleo (`stopAudio`). `components/hud/BrainSetupCard.tsx`: aparece quando nenhum cérebro está disponível. `components/hud/SettingsPanel.tsx`: tudo configurável.
 
 ## Como estender
 
 - **Nova ferramenta:** adicione um `FunctionTool` em `BuiltinTools.Create` (nome, descrição curta, JSON Schema, handler). Descrições curtas ajudam modelos locais pequenos.
 - **Nova engine:** implemente `IChatEngine` e registre em `Program.cs`; adicione a configuração em `AssistantSettings`.
-- **TTS no servidor:** implemente `ITextToSpeech` retornando MP3 e troque o registro de `DeviceTextToSpeech`.
+- **TTS no servidor:** implemente `ITextToSpeech` retornando WAV e troque o registro de `LocalTextToSpeech`.
+
+## Fluidez da conversa
+
+- **Especulação segura:** o turno começa na primeira pausa, mas a voz e as ferramentas passam por `WaitWhileTalkingAsync`: enquanto a pessoa fala, nada sai. `Turn.Acted` só vira verdadeiro quando o primeiro áudio é enviado ou uma ferramenta vai rodar; antes disso, uma nova fala é juntada ao pedido. `EndOfTurn` dá 2,2 s extras a frases que ficaram no ar.
+- **Corrida de modelos:** `OpenAiCompatibleEngine.ConnectAsync` dispara o reserva se o primeiro não começar em 1,3 s; vence quem responder antes.
+- **Eco:** fala gravada por cima da voz dela só é aceita com o nome, ou se for de quem está conversando, tiver 3+ palavras e não lembrar o que ela disse.
+- **Testado e descartado:** Smart Turn v3.2 (fim de turno por áudio) confundiu 83% das pausas no meio da frase com o fim, em gravações do FLEURS; Kokoro int8 é mais lento que o original na CPU; Chatterbox é só voz e pede GPU.

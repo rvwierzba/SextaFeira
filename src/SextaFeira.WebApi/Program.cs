@@ -80,10 +80,13 @@ builder.Services.AddHostedService<EngineWarmupService>();
 
 // ── Voz ───────────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<WhisperSpeechToText>();
-builder.Services.AddSingleton<ISpeechToText>(sp => sp.GetRequiredService<WhisperSpeechToText>());
-builder.Services.AddHostedService(sp => sp.GetRequiredService<WhisperSpeechToText>());
+builder.Services.AddSingleton<ParakeetSpeechToText>();
+builder.Services.AddSingleton<ISpeechToText>(sp => sp.GetRequiredService<ParakeetSpeechToText>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ParakeetSpeechToText>());
 builder.Services.AddSingleton<CloudTranscriber>();
-builder.Services.AddSingleton<ITextToSpeech, DeviceTextToSpeech>();
+builder.Services.AddSingleton<LocalTextToSpeech>();
+builder.Services.AddSingleton<ITextToSpeech>(sp => sp.GetRequiredService<LocalTextToSpeech>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<LocalTextToSpeech>());
 
 // ── Tempo real ────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<AssistantSessionService>();

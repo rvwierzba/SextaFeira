@@ -25,7 +25,7 @@ public sealed class CloudTranscriber(IHttpClientFactory http, ISettingsStore set
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(TimeSpan.FromSeconds(4));
             using var form = new MultipartFormDataContent();
-            var file = new ByteArrayContent(ToWav(pcm16Mono16k));
+            var file = new ByteArrayContent(Pcm.ToWav(pcm16Mono16k, 16000));
             file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
             form.Add(file, "file", "fala.wav");
             form.Add(new StringContent("whisper-large-v3-turbo"), "model");
@@ -46,15 +46,5 @@ public sealed class CloudTranscriber(IHttpClientFactory http, ISettingsStore set
             logger.LogWarning("Transcrição na nuvem falhou ({Error}); usando só a local por 2 minutos.", ex.Message);
             return null;
         }
-    }
-
-    public static byte[] ToWav(byte[] pcm)
-    {
-        using var ms = new MemoryStream(44 + pcm.Length);
-        using var w = new BinaryWriter(ms);
-        w.Write("RIFF"u8); w.Write(36 + pcm.Length); w.Write("WAVEfmt "u8); w.Write(16);
-        w.Write((short)1); w.Write((short)1); w.Write(16000); w.Write(32000); w.Write((short)2); w.Write((short)16);
-        w.Write("data"u8); w.Write(pcm.Length); w.Write(pcm);
-        return ms.ToArray();
     }
 }

@@ -13,7 +13,10 @@ const FRAME_SAMPLES = (TARGET_RATE * FRAME_MS) / 1000; // 320
 const HISTORY_FRAMES = 150; // ~3 s para estimar o ruído de fundo
 
 export interface MicCaptureOptions {
-  onUtterance: (pcm16: Int16Array, durationMs: number) => void;
+  /** overSpeaker: a gravação começou enquanto a voz da assistente tocava (pode ser eco). */
+  onUtterance: (pcm16: Int16Array, durationMs: number, overSpeaker: boolean) => void;
+  /** Trecho dito até agora, enquanto a pessoa ainda fala, para a legenda aparecer na hora. */
+  onPartial?: (pcm16: Int16Array) => void;
   onSpeechStart?: (strength: number) => void;
   onLevel?: (level: number) => void;
   /** Retorna true enquanto a assistente está falando (o VAD fica mais exigente para não ouvir o alto-falante). */
@@ -64,12 +67,13 @@ export class MicCapture {
   private noiseFloor = 0.004;
   private history: number[] = [];
   private speaking = false;
+  private overSpeaker = false;
   private speechFrames = 0;
   private silenceFrames = 0;
   private preRoll: Float32Array[] = [];
   private current: Float32Array[] = [];
   private readonly preRollFrames = Math.round(300 / FRAME_MS);
-  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
+  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onPartial' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
 
   constructor(options: MicCaptureOptions) {
     this.opts = { endSilenceMs: 800, maxUtteranceMs: 28000, ...options };
@@ -156,6 +160,7 @@ export class MicCapture {
       this.speechFrames = isVoice ? this.speechFrames + 1 : 0;
       if (this.speechFrames >= 5) { // 100 ms de voz contínua (ignora estalos e batidas)
         this.speaking = true;
+        this.overSpeaker = assistantTalking;
         this.silenceFrames = 0;
         this.current = [...this.preRoll];
         this.preRoll = [];
@@ -176,7 +181,7 @@ export class MicCapture {
       this.reset();
       const voicedMs = (frames.length - 8) * FRAME_MS;
       if (voicedMs < 250) return; // estalo / tosse
-      this.opts.onUtterance(toPcm16(frames), frames.length * FRAME_MS);
+      this.opts.onUtterance(toPcm16(frames), frames.length * FRAME_MS, this.overSpeaker);
     }
   }
 }

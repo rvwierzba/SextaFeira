@@ -1,5 +1,23 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.2.0] - 2026-12-21
+
+Entende melhor, responde mais rápido e fala com voz brasileira própria.
+
+**Corrigido**
+- Sotaque estrangeiro: a voz dependia do navegador; agora é gerada no núcleo, sempre em português do Brasil.
+- Gemini sobrecarregado (503) ou lento virava "estou sem cérebro"; agora outro modelo do Gemini corre junto e assume.
+- Ela ouvia a própria voz e respondia a si mesma.
+- Perguntas feitas enquanto ela falava eram ignoradas sem o nome.
+
+**Novo**
+- Reconhecimento com Parakeet (4,7% de erro contra 7,9% do Whisper small) e legenda ao vivo enquanto a pessoa fala.
+- Pausa para pensar não corta o pedido: as partes são juntadas e ela não fala por cima.
+- Escolha do reconhecedor e da voz nas configurações.
+
+**Mudança de comportamento**
+- Primeira execução baixa ~555 MB. A voz padrão (Dii) é só para uso não comercial.
+
 ## [v3.1.0] - 2026-12-21
 
 Corrige a conversação e troca a dependência do Ollama por cérebros gratuitos em fila.

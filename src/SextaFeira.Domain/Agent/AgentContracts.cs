@@ -123,6 +123,8 @@ public interface ISpeechToText
 {
     bool IsReady { get; }
     string Status { get; }
+    /// <summary>Rápido o bastante para transcrever várias vezes enquanto a pessoa ainda fala.</summary>
+    bool IsFast => false;
     /// <summary>Transcreve PCM 16-bit little-endian mono 16 kHz.</summary>
     Task<TranscriptionResult> TranscribeAsync(ReadOnlyMemory<byte> pcm16Mono16k, CancellationToken ct = default);
 }
@@ -130,6 +132,6 @@ public interface ISpeechToText
 public interface ITextToSpeech
 {
     string Status { get; }
-    /// <summary>Retorna áudio MP3 ou vazio se indisponível (o cliente cai para a voz do navegador).</summary>
+    /// <summary>Retorna áudio WAV ou vazio se indisponível (o cliente usa a voz do navegador, se houver uma em português).</summary>
     Task<byte[]> SynthesizeAsync(string text, CancellationToken ct = default);
 }

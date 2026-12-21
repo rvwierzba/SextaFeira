@@ -67,6 +67,7 @@ public sealed class ConversationAgent
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
         var retriedWithoutTools = false;
+        (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
 
         for (var round = 0; round <= MaxToolRounds; round++)
@@ -136,6 +137,7 @@ public sealed class ConversationAgent
             {
                 _logger.LogWarning(failure, "Engine {Engine} falhou.", engine.Id);
                 _router.ReportFailure(engine, failure);
+                if (!engine.IsLocal) cloudFailure ??= (engine, failure);
                 // Passa para o próximo cérebro se esta rodada ainda não disse nada (ferramentas já executadas continuam valendo).
                 if (roundText.Length == 0 && engines.TryDequeue(out var next))
                 {
@@ -145,7 +147,7 @@ public sealed class ConversationAgent
                     continue;
                 }
 
-                var msg = roundText.Length == 0 ? FailureMessage(engine, failure) : "";
+                var msg = roundText.Length == 0 ? FailureMessage(cloudFailure?.Engine ?? engine, cloudFailure?.Error ?? failure) : "";
                 if (msg.Length > 0)
                 {
                     roundText.Append(msg);
@@ -268,6 +270,7 @@ public sealed class ConversationAgent
             {
                 401 or 403 => $"A chave do {engine.DisplayName} foi recusada. Confira nas configurações.",
                 429 => $"O limite do {engine.DisplayName} acabou por enquanto. Tente de novo daqui a pouco.",
+                500 or 502 or 503 or 504 => $"O {engine.DisplayName} está sobrecarregado agora. Tente de novo em um minuto.",
                 413 => $"A conversa ficou grande demais para o plano do {engine.DisplayName}. Comece uma conversa nova.",
                 _ => $"O {engine.DisplayName} respondeu com o erro {(int)code}.",
             }

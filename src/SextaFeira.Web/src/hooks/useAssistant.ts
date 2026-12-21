@@ -32,6 +32,7 @@ export function useAssistant() {
   const [micError, setMicError] = useState<string | null>(null);
   const [level, setLevel] = useState(0);
   const [lastUser, setLastUser] = useState('');
+  const [partial, setPartial] = useState(''); // o que está sendo dito agora
   const [assistantText, setAssistantText] = useState('');
   const [log, setLog] = useState<LogEntry[]>([]);
   const [devices, setDevices] = useState<DeviceSummary[]>([]);
@@ -114,10 +115,15 @@ export function useAssistant() {
       setStatusText(s.detail);
     });
 
-    hub.on('transcript', (t: { deviceId: string; deviceName: string; text: string; accepted: boolean; reason?: string }) => {
+    hub.on('partial', (text: string) => { if (micRef.current?.hearing) setPartial(text); });
+
+    hub.on('transcript', (t: { deviceId: string; deviceName: string; text: string; accepted: boolean; reason?: string; continues?: boolean }) => {
+      if (t.deviceId === device.id) setPartial('');
       if (t.accepted) {
         setLastUser(t.text);
         setAssistantText('');
+        // Completou a frase depois de uma pausa: o pedido inteiro toma o lugar da primeira parte.
+        if (t.continues) setLog(prev => { const i = prev.map(e => e.kind).lastIndexOf('user'); return prev.filter((_, k) => k !== i); });
         pushLog({ kind: 'user', text: t.text, deviceName: t.deviceName });
       } else if (t.text) {
         pushLog({ kind: 'ignored', text: t.text, detail: t.reason, deviceName: t.deviceName });
@@ -200,15 +206,22 @@ export function useAssistant() {
     speakerRef.current?.unlock();
     if (!micRef.current) {
       micRef.current = new VoiceCapture({
-        isAssistantSpeaking: () => speakerRef.current?.isSpeaking ?? false,
+        isAssistantSpeaking: () => speakerRef.current?.recentlySpoke ?? false,
         onLevel: l => { micLevelRef.current = l; },
         // Falar por cima NÃO corta a resposta na hora: o núcleo primeiro entende se era com ela
         // ("Sexta-Feira, ..." ou "para") e só então manda parar. Assim, conversa ao lado não a interrompe.
-        onSpeechStart: () => { if (!busyRef.current && !speakerRef.current?.isSpeaking) setAgentState('LISTENING'); },
-        onUtterance: pcm => {
+        onSpeechStart: () => {
+          const hub = hubRef.current;
+          if (hub?.state === signalR.HubConnectionState.Connected && !speakerRef.current?.recentlySpoke) hub.send('SpeechStarted').catch(() => {});
+          if (!busyRef.current && !speakerRef.current?.isSpeaking) setAgentState('LISTENING'); },
+        onPartial: pcm => {
+          const hub = hubRef.current;
+          if (hub?.state === signalR.HubConnectionState.Connected) hub.send('SendPartial', pcmToBase64(pcm)).catch(() => {});
+        },
+        onUtterance: (pcm, _ms, overSpeaker) => {
           const hub = hubRef.current;
           if (hub?.state !== signalR.HubConnectionState.Connected) return;
-          hub.invoke('SendUtterance', pcmToBase64(pcm)).catch(err => pushLog({ kind: 'notice', text: `Falha ao enviar áudio: ${err}` }));
+          hub.invoke('SendUtterance', pcmToBase64(pcm), overSpeaker).catch(err => pushLog({ kind: 'notice', text: `Falha ao enviar áudio: ${err}` }));
         },
       });
     }
@@ -227,6 +240,7 @@ export function useAssistant() {
 
   const stopMic = useCallback(() => {
     micRef.current?.stop();
+    setPartial('');
     setMicOn(false);
     if (!busyRef.current && !speakerRef.current?.isSpeaking) setAgentState('IDLE');
     setStatusText('Microfone desligado.');
@@ -250,7 +264,7 @@ export function useAssistant() {
   const openConversation = useCallback((id: string) => { hubRef.current?.invoke('OpenConversation', id).catch(() => {}); }, []);
 
   return {
-    device, connection, agentState, statusText, micOn, micError, level, lastUser, assistantText, log, devices, lastLatency,
+    device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain,
   };
 }

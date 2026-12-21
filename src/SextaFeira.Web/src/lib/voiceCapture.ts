@@ -2,6 +2,9 @@ import type { MicVAD } from '@ricky0123/vad-web';
 import { MicCapture, type MicCaptureOptions, toPcm16 } from './micCapture';
 
 const MAX_UTTERANCE_MS = 28000; // o Whisper trabalha com janelas de até 30 s
+const PARTIAL_EVERY_FRAMES = 16; // ~0,5 s
+const PARTIAL_MAX_FRAMES = 312;  // a legenda provisória usa só os últimos ~10 s
+const PRE_ROLL_FRAMES = 13;      // ~400 ms
 const FRAME_MS = 32; // 512 amostras a 16 kHz
 
 /**
@@ -14,12 +17,16 @@ export class VoiceCapture {
   private fallback: MicCapture | null = null;
   private framesInSpeech = 0;
   private inSpeech = false;
+  private heard: Float32Array[] = []; // áudio recente, para a legenda provisória
+  private overSpeaker = false;
   private strict = false;
   private starting = false;
 
   constructor(private readonly opts: MicCaptureOptions) {}
 
   get active() { return this.stream !== null || (this.fallback?.active ?? false); }
+  /** A pessoa está no meio de uma fala. */
+  get hearing() { return this.inSpeech; }
   get usingFallback() { return this.fallback !== null; }
 
   async start(): Promise<void> {
@@ -59,17 +66,17 @@ export class VoiceCapture {
       resumeStream: async () => this.stream!,
       positiveSpeechThreshold: 0.5,
       negativeSpeechThreshold: 0.35,
-      redemptionMs: 850,   // pausa que encerra a frase
+      redemptionMs: 500,   // pausa que encerra a frase (o núcleo junta se a pessoa continuar)
       preSpeechPadMs: 400, // não corta a primeira sílaba
       minSpeechMs: 250,
       submitUserSpeechOnPause: true,
-      onFrameProcessed: (_p, frame) => this.onFrame(frame),
-      onSpeechStart: () => { this.inSpeech = true; this.framesInSpeech = 0; },
+      onFrameProcessed: (p, frame) => { this.onFrame(frame); this.collectPartial(frame, p.isSpeech > 0.35); },
+      onSpeechStart: () => { this.inSpeech = true; this.overSpeaker = this.opts.isAssistantSpeaking?.() ?? false; this.framesInSpeech = 0; },
       onSpeechRealStart: () => this.opts.onSpeechStart?.(1),
       onVADMisfire: () => { this.inSpeech = false; },
       onSpeechEnd: audio => {
         this.inSpeech = false;
-        this.opts.onUtterance(toPcm16([audio]), audio.length / 16);
+        this.opts.onUtterance(toPcm16([audio]), audio.length / 16, this.overSpeaker);
       },
     });
     await this.vad.start();
@@ -94,6 +101,15 @@ export class VoiceCapture {
     }
   }
 
+  private collectPartial(frame: Float32Array, voiced: boolean) {
+    this.heard.push(frame.slice());
+    const max = this.inSpeech ? PARTIAL_MAX_FRAMES : PRE_ROLL_FRAMES;
+    if (this.heard.length > max) this.heard.splice(0, this.heard.length - max);
+    // Na pausa não envia: a transcrição final já vem e não pode ficar esperando a provisória.
+    if (this.inSpeech && voiced && !this.overSpeaker && this.framesInSpeech > 0 && this.framesInSpeech % PARTIAL_EVERY_FRAMES === 0)
+      this.opts.onPartial?.(toPcm16(this.heard));
+  }
+
   stop() {
     this.fallback?.stop();
     this.fallback = null;
@@ -101,6 +117,7 @@ export class VoiceCapture {
     this.vad = null;
     this.inSpeech = false;
     this.strict = false;
+    this.heard = [];
     void vad?.destroy().catch(() => {});
     this.releaseStream();
     this.opts.onLevel?.(0);

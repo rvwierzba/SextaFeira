@@ -49,6 +49,10 @@ public class WakeWordTests
     [InlineData("Sesta-Feira, qual é a capital do Japão?", "qual é a capital do Japão?")]
     [InlineData("Cesta feira, toca música", "toca música")]
     [InlineData("Que horas são, Sexta-Feira?", "Que horas são")]
+    [InlineData("Que horas são? Sexta-feira.", "Que horas são?")] // pontuação real do Parakeet
+    [InlineData("Que horas são sexta-feira?", "Que horas são?")]
+    [InlineData("Olá, sexta-feira você está me ouvindo?", "você está me ouvindo?")]
+    [InlineData("Sex-feira, como está o tempo?", "como está o tempo?")]
     public void Detecta_e_remove_palavra_de_ativacao(string input, string expected)
     {
         Assert.True(WakeWord.TryStrip(input, Words, out var command));

@@ -113,12 +113,15 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
     } catch (e) { setMessage(`Não consegui testar: ${e}`); }
   };
 
-  const testVoice = () => {
+  const testVoice = async () => {
     speaker.preferredVoices = settings?.voice?.preferredVoices ?? speaker.preferredVoices;
     speaker.rate = settings?.voice?.speechRate ?? 1.1;
     speaker.unlock();
     speaker.stop();
-    speaker.enqueue('teste-voz', 0, 'Oi! Essa é a minha voz neste dispositivo.', null);
+    const text = 'Oi! Eu sou a Sexta-Feira. É assim que eu falo.';
+    const audio = await fetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
+    const base64 = audio && btoa(new Uint8Array(audio).reduce((s, b) => s + String.fromCharCode(b), ''));
+    speaker.enqueue('teste-voz', 0, text, base64);
     speaker.finishTurn('teste-voz', 1);
   };
 
@@ -202,22 +205,35 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
               </label>
               <span style={label}>Janela para continuar sem chamar de novo: {settings.voice.followUpWindowSeconds}s</span>
               <input type="range" min={5} max={90} value={settings.voice.followUpWindowSeconds} onChange={e => update('voice.followUpWindowSeconds', Number(e.target.value))} />
-              <span style={label}>Modelo Whisper (precisão × velocidade)</span>
-              <select style={input} value={settings.voice.whisperModel} onChange={e => update('voice.whisperModel', e.target.value)}>
-                {['tiny', 'base', 'small', 'medium', 'large-v3-turbo'].map(m => <option key={m}>{m}</option>)}
+              <span style={label}>Quem entende a sua fala</span>
+              <select style={input} value={settings.voice.recognizer} onChange={e => update('voice.recognizer', e.target.value)}>
+                <option value="parakeet">Parakeet (recomendado: mais preciso e rápido)</option>
+                <option value="whisper">Whisper</option>
               </select>
+              {settings.voice.recognizer === 'whisper' && (
+                <select style={input} aria-label="Tamanho do Whisper" value={settings.voice.whisperModel} onChange={e => update('voice.whisperModel', e.target.value)}>
+                  {['tiny', 'base', 'small', 'medium', 'large-v3-turbo'].map(m => <option key={m}>{m}</option>)}
+                </select>
+              )}
               <label style={{ display: 'flex', gap: 8, fontSize: '0.8rem' }}>
                 <input type="checkbox" checked={settings.voice.cloudTranscription} onChange={e => update('voice.cloudTranscription', e.target.checked)} />
                 <span>Transcrição de alta precisão na Groq (grátis, precisa da chave). Envia para a nuvem só o áudio das falas dirigidas a ela.</span>
               </label>
-              <span style={label}>Voz neste dispositivo</span>
-              <select style={input} value={speaker.pickVoice()?.name ?? ''} onChange={e => update('voice.preferredVoices', [e.target.value, ...settings.voice.preferredVoices.filter((v: string) => v !== e.target.value)])}>
+              <span style={label}>Voz dela ({status.tts.status})</span>
+              <select style={input} value={settings.voice.speaker} onChange={e => update('voice.speaker', e.target.value)}>
+                <option value="dii">Dii, feminina (recomendada; licença só para uso pessoal)</option>
+                <option value="dora">Dora, feminina, mais lenta</option>
+                <option value="alex">Alex, masculina, mais lenta</option>
+                <option value="faber">Faber, masculina</option>
+                <option value="navegador">Voz do navegador</option>
+              </select>
+              {settings.voice.speaker === 'navegador' && <select style={input} value={speaker.pickVoice()?.name ?? ''} onChange={e => update('voice.preferredVoices', [e.target.value, ...settings.voice.preferredVoices.filter((v: string) => v !== e.target.value)])}>
                 {voices.length === 0 && <option>Nenhuma voz em português encontrada</option>}
                 {voices.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
-              </select>
+              </select>}
               <span style={label}>Velocidade da fala: {Number(settings.voice.speechRate).toFixed(2)}×</span>
               <input type="range" min={0.8} max={1.5} step={0.05} value={settings.voice.speechRate} onChange={e => update('voice.speechRate', Number(e.target.value))} />
-              <button style={button} onClick={testVoice}>TESTAR VOZ</button>
+              <button style={button} onClick={testVoice}>TESTAR VOZ (SALVE ANTES)</button>
             </section>
 
             {/* Dispositivos */}

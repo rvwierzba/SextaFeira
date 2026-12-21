@@ -27,7 +27,7 @@ RUN dotnet publish src/SextaFeira.WebApi/SextaFeira.WebApi.csproj -c Release -o 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 # libgomp1: paralelismo do Whisper na CPU · nodejs/npm: servidores MCP via "npx" · git: ferramentas de código
 RUN apt-get update \
- && apt-get install -y --no-install-recommends libgomp1 nodejs npm git ca-certificates tzdata \
+ && apt-get install -y --no-install-recommends libgomp1 bzip2 nodejs npm git ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app ./

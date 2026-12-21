@@ -19,8 +19,14 @@ public sealed class DeviceInfo
     public DateTime FollowUpUntilUtc { get; set; } = DateTime.MinValue;
     /// <summary>O que este dispositivo está falando agora e até quando, no máximo, deve durar.</summary>
     public string SpokenText { get; set; } = "";
+    /// <summary>Última coisa que falou, mesmo que já tenha terminado (o eco chega ao servidor depois).</summary>
+    public string LastSpoken { get; set; } = "";
+    public DateTime LastSpokeAtUtc { get; set; } = DateTime.MinValue;
     public DateTime SpeakingUntilUtc { get; set; } = DateTime.MinValue;
     public bool IsSpeaking => SpokenText.Length > 0 && DateTime.UtcNow < SpeakingUntilUtc;
+    /// <summary>A pessoa está falando agora neste dispositivo (até chegar a fala completa, ou no máximo até esta hora).</summary>
+    public DateTime TalkingUntilUtc { get; set; } = DateTime.MinValue;
+    public bool IsTalking => DateTime.UtcNow < TalkingUntilUtc;
     public void StopSpeaking() { SpokenText = ""; SpeakingUntilUtc = DateTime.MinValue; }
 }
 
@@ -52,7 +58,7 @@ public sealed class AssistantSessionService
         public string Text { get; } = text;
         public bool Addressed { get; } = addressed;
         public Conversation Conversation { get; } = conversation;
-        public DateTime StartedAtUtc { get; } = DateTime.UtcNow;
+        public bool Spoken { get; init; }
         public CancellationTokenSource Cts { get; } = new(TimeSpan.FromMinutes(10));
         /// <summary>Já falou algo ou usou uma ferramenta: não dá mais para refazer do zero.</summary>
         public bool Acted { get; set; }
@@ -115,30 +121,65 @@ public sealed class AssistantSessionService
 
     // Fila por dispositivo com "a mais recente vence": enquanto uma fala é transcrita, só a última que chegar
     // fica esperando. Evita acumular minutos de atraso quando há ruído/mídia de fundo.
-    private sealed class UtteranceSlot { public bool Busy; public (byte[] Pcm, DateTime StartedUtc)? Pending; }
+    private sealed record Utterance(byte[] Pcm, DateTime StartedUtc, bool OverSpeaker);
+    private sealed class UtteranceSlot { public bool Busy; public Utterance? Pending; }
     private readonly ConcurrentDictionary<string, UtteranceSlot> _slots = new();
 
-    public async Task HandleUtteranceAsync(string connectionId, byte[] pcm16)
+    /// <summary>A pessoa começou a falar. Se há uma resposta a caminho, ela espera para não atropelar.</summary>
+    public void SpeechStarted(string connectionId)
     {
-        if (pcm16.Length < MinUtteranceBytes) return;
+        if (_devices.TryGetValue(connectionId, out var device)) device.TalkingUntilUtc = DateTime.UtcNow.AddSeconds(30);
+    }
+
+    private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(15); // TV ligada não pode calá-la para sempre
+
+    /// <summary>Espera a pessoa parar de falar e o que ela disse ser entendido (se completar o pedido, este turno é cancelado).</summary>
+    private async Task WaitWhileTalkingAsync(DeviceInfo device, CancellationToken ct, TimeSpan atLeast = default)
+    {
+        var start = DateTime.UtcNow;
+        while (DateTime.UtcNow - start is var waited && waited < MaxHold &&
+               (waited < atLeast || device.IsTalking || (_slots.TryGetValue(device.ConnectionId, out var slot) && slot.Busy)))
+            await Task.Delay(40, ct);
+    }
+
+    private int _partialBusy;
+
+    /// <summary>Legenda provisória. Uma de cada vez, e nunca enquanto há fala completa esperando transcrição.</summary>
+    public async Task HandlePartialAsync(string connectionId, byte[] pcm16)
+    {
+        if (pcm16.Length < MinUtteranceBytes || !_stt.IsReady || !_stt.IsFast) return;
+        if (_slots.Values.Any(s => s.Busy) || Interlocked.Exchange(ref _partialBusy, 1) == 1) return;
+        try
+        {
+            var text = (await _stt.TranscribeAsync(pcm16)).Text.Trim();
+            if (text.Length > 0) await _hub.Clients.Client(connectionId).SendAsync("partial", text);
+        }
+        catch (Exception ex) { _logger.LogDebug(ex, "Falha na legenda provisória"); }
+        finally { Volatile.Write(ref _partialBusy, 0); }
+    }
+
+    public async Task HandleUtteranceAsync(string connectionId, byte[] pcm16, bool overSpeaker)
+    {
+        if (pcm16.Length < MinUtteranceBytes) { if (_devices.TryGetValue(connectionId, out var d)) d.TalkingUntilUtc = DateTime.MinValue; return; }
         // Quando a pessoa COMEÇOU a falar: é isso que vale para a janela de continuação, não a hora em que a transcrição ficou pronta.
         var startedUtc = DateTime.UtcNow.AddSeconds(-pcm16.Length / 32000.0);
         var slot = _slots.GetOrAdd(connectionId, _ => new UtteranceSlot());
         lock (slot)
         {
+            if (_devices.TryGetValue(connectionId, out var device)) device.TalkingUntilUtc = DateTime.MinValue;
             if (slot.Busy)
             {
                 if (slot.Pending != null) _logger.LogDebug("Descartando fala antiga pendente de {Connection}", connectionId);
-                slot.Pending = (pcm16, startedUtc);
+                slot.Pending = new(pcm16, startedUtc, overSpeaker);
                 return;
             }
             slot.Busy = true;
         }
 
-        (byte[] Pcm, DateTime StartedUtc)? next = (pcm16, startedUtc);
+        Utterance? next = new(pcm16, startedUtc, overSpeaker);
         while (next is { } item)
         {
-            try { await ProcessUtteranceAsync(connectionId, item.Pcm, item.StartedUtc); }
+            try { await ProcessUtteranceAsync(connectionId, item.Pcm, item.StartedUtc, item.OverSpeaker); }
             catch (Exception ex) { _logger.LogWarning(ex, "Falha ao processar fala"); }
             lock (slot)
             {
@@ -149,7 +190,7 @@ public sealed class AssistantSessionService
         }
     }
 
-    private async Task ProcessUtteranceAsync(string connectionId, byte[] pcm16, DateTime startedUtc)
+    private async Task ProcessUtteranceAsync(string connectionId, byte[] pcm16, DateTime startedUtc, bool overSpeaker)
     {
         if (!_devices.TryGetValue(connectionId, out var device)) return;
 
@@ -181,6 +222,8 @@ public sealed class AssistantSessionService
         }
 
         var voice = _settings.Current.Voice;
+        // A gravação pode ter pego o começo da resposta dela depois do que a pessoa disse.
+        if (startedUtc < device.LastSpokeAtUtc) text = ConversationGate.TrimEcho(text, device.LastSpoken);
         Turn? active;
         lock (_turnLock) active = _activeTurn;
         var speaking = device.IsSpeaking;
@@ -189,9 +232,10 @@ public sealed class AssistantSessionService
             voice.RequireWakeWord,
             InFollowUpWindow: startedUtc <= device.FollowUpUntilUtc,
             TurnActive: active != null || speaking,
-            CanContinueTurn: active is { Acted: false } && active.Device == device && !speaking &&
-                             startedUtc - active.StartedAtUtc < TimeSpan.FromSeconds(6),
-            SpokenNow: speaking ? device.SpokenText : ""));
+            CanContinueTurn: active is { Acted: false } && active.Device == device && !speaking,
+            SpokenNow: speaking ? device.SpokenText : overSpeaker ? device.LastSpoken : "",
+            HeardOverSpeaker: overSpeaker,
+            InConversation: speaking || overSpeaker || active?.Device == device));
         _logger.LogInformation("[{Device}] decisão: {Action} {Reason}", device.Name, decision.Action, decision.Reason);
 
         switch (decision.Action)
@@ -221,7 +265,7 @@ public sealed class AssistantSessionService
         }
 
         var continues = decision.Action == GateAction.Continue ? active : null;
-        await StartTurnAsync(device, finalText, decision.Addressed, continues);
+        await StartTurnAsync(device, finalText, decision.Addressed, continues, spoken: true);
     }
 
     public async Task HandleTextAsync(string connectionId, string text)
@@ -280,10 +324,8 @@ public sealed class AssistantSessionService
     }
 
     /// <param name="continues">Turno que esta fala completa (a pessoa fez uma pausa no meio da frase): os dois viram um pedido só.</param>
-    private async Task StartTurnAsync(DeviceInfo device, string text, bool addressed, Turn? continues = null)
+    private async Task StartTurnAsync(DeviceInfo device, string text, bool addressed, Turn? continues = null, bool spoken = false)
     {
-        await SendTranscriptAsync(device, text, true, null);
-
         var idleHours = _settings.Current.NewConversationAfterHours;
         if (idleHours > 0 && Conversation.Count > 0 && !IsTurnActive && DateTime.UtcNow - Conversation.LastActivityUtc > TimeSpan.FromHours(idleHours))
             Conversation = FileConversationStore.CreateNew();
@@ -297,7 +339,7 @@ public sealed class AssistantSessionService
             if (continues is { Acted: true } || continues != _activeTurn) continues = null;
             if (continues != null) { text = $"{continues.Text} {text}"; addressed |= continues.Addressed; }
             _activeTurn?.Cts.Cancel();
-            var turn = new Turn(device, text, addressed, Conversation);
+            var turn = new Turn(device, text, addressed, Conversation) { Spoken = spoken };
             _activeTurn = turn;
             // Espera o turno anterior terminar de se desfazer, senão os dois escreveriam no histórico ao mesmo tempo.
             var previous = _lastTurnTask;
@@ -308,6 +350,7 @@ public sealed class AssistantSessionService
                 await RunTurnAsync(turn);
             });
         }
+        await SendTranscriptAsync(device, text, true, null, continues != null);
     }
 
     private async Task RunTurnAsync(Turn turn)
@@ -325,7 +368,9 @@ public sealed class AssistantSessionService
             {
                 byte[] audio;
                 try { audio = await item.Audio; } catch (OperationCanceledException) { return; } catch { audio = []; }
-                ct.ThrowIfCancellationRequested();
+                await WaitWhileTalkingAsync(device, ct); // a pessoa voltou a falar: não começa por cima
+                lock (_turnLock) { ct.ThrowIfCancellationRequested(); turn.Acted = true; }
+                MarkSpeaking(device, item.Text);
                 await _hub.Clients.All.SendAsync("assistantAudio", new
                 {
                     turnId, seq = item.Seq, text = item.Text, targetDeviceId = device.DeviceId,
@@ -342,10 +387,19 @@ public sealed class AssistantSessionService
 
             ct.ThrowIfCancellationRequested();
             turn.Mark = conversation.Count;
+            if (turn.Spoken)
+            {
+                var unfinished = EndOfTurn.LooksUnfinished(turn.Text);
+                if (unfinished) await _hub.Clients.All.SendAsync("state", new { state = "THINKING", detail = "Pode continuar...", deviceId = device.DeviceId }, ct);
+                await WaitWhileTalkingAsync(device, ct, unfinished ? TimeSpan.FromSeconds(2.2) : default);
+            }
             await foreach (var evt in agent.RunTurnAsync(conversation, turn.Text, context, device.Name, turn.Addressed, ct))
             {
-                if (evt is AgentSentence or AgentToolStarted)
+                if (evt is AgentToolStarted) // a ferramenta só roda depois deste ponto
+                {
+                    await WaitWhileTalkingAsync(device, ct);
                     lock (_turnLock) { ct.ThrowIfCancellationRequested(); turn.Acted = true; }
+                }
                 switch (evt)
                 {
                     case AgentStatus s:
@@ -355,7 +409,6 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text = d.Text }, ct);
                         break;
                     case AgentSentence sentence:
-                        MarkSpeaking(device, sentence.Text);
                         audioQueue.Writer.TryWrite((seq++, sentence.Text, _tts.SynthesizeAsync(sentence.Text, ct)));
                         break;
                     case AgentToolStarted t:
@@ -405,7 +458,9 @@ public sealed class AssistantSessionService
     private static void MarkSpeaking(DeviceInfo device, string text)
     {
         var from = device.SpeakingUntilUtc > DateTime.UtcNow ? device.SpeakingUntilUtc : DateTime.UtcNow.AddSeconds(1);
+        if (device.SpokenText.Length == 0) device.LastSpokeAtUtc = DateTime.UtcNow;
         device.SpokenText = $"{device.SpokenText} {text}".Trim();
+        device.LastSpoken = device.SpokenText;
         device.SpeakingUntilUtc = from.AddMilliseconds(text.Length * 80);
     }
 
@@ -446,8 +501,8 @@ public sealed class AssistantSessionService
     private static readonly string[] Acks = ["Oi! Tô aqui.", "Pode falar.", "Sim?", "Tô ouvindo.", "Fala comigo."];
     private static string PickAcknowledgement() => Acks[Random.Shared.Next(Acks.Length)];
 
-    private Task SendTranscriptAsync(DeviceInfo device, string text, bool accepted, string? reason) =>
-        _hub.Clients.All.SendAsync("transcript", new { deviceId = device.DeviceId, deviceName = device.Name, text, accepted, reason });
+    private Task SendTranscriptAsync(DeviceInfo device, string text, bool accepted, string? reason, bool continues = false) =>
+        _hub.Clients.All.SendAsync("transcript", new { deviceId = device.DeviceId, deviceName = device.Name, text, accepted, reason, continues });
 
     private Task SendIdleIfNoTurnAsync(string connectionId, DeviceInfo device) =>
         IsTurnActive ? Task.CompletedTask : _hub.Clients.Client(connectionId).SendAsync("state", new { state = "IDLE", detail = "", deviceId = device.DeviceId });
