@@ -35,7 +35,7 @@ O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
-Na primeira execução o núcleo baixa o reconhecimento de voz (Parakeet, 488 MB) e a voz (Dii, 67 MB) para `data/models`. O andamento aparece no status; depois disso, a voz funciona sem internet.
+Na primeira execução o núcleo baixa o reconhecimento de voz (Parakeet, 488 MB) e a voz (F1) para `data/models`. O andamento aparece no status; depois disso, a voz funciona sem internet.
 
 ### Outros dispositivos (celular, tablet, outro PC)
 
@@ -123,7 +123,7 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 
 - **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3, local e na CPU (~0,4 s por frase). Em 30 gravações reais de brasileiros (FLEURS) errou 4,7% das palavras, contra 7,9% do Whisper small, em 1/6 do tempo. O Whisper continua disponível em **Configurações → Voz**.
 - **Fim da fala:** depois de 0,5 s de silêncio ela já prepara a resposta. Se você voltar a falar antes de ela começar, as partes viram um pedido só; se a frase ficou no ar ("me lembra de..."), ela espera 2,2 s.
-- **Fala:** voz brasileira gerada no núcleo, igual em todos os aparelhos. Padrão: Dii (feminina, Piper, licença CC BY-NC-SA, **só uso não comercial**). Alternativas: Dora e Alex (Kokoro, Apache 2.0, mais lentas) e Faber (masculina, CC0). Também dá para usar a voz do navegador, se ele tiver uma em português.
+- **Fala:** voz brasileira gerada no núcleo, igual em todos os aparelhos. Padrão: F1 (feminina, Supertonic 3, licença OpenRAIL-M). Alternativas: Dii (feminina, a mais rápida, CC BY-NC-SA: **só uso não comercial**), Dora e Alex (Kokoro, Apache 2.0, mais lentas) e Faber (masculina, CC0). Também dá para usar a voz do navegador, se ele tiver uma em português.
 - **Transcrição de alta precisão (opcional):** refaz com o Whisper large-v3-turbo da Groq só as falas dirigidas a ela. Cada fala consome a cota gratuita de áudio.
 
 ### Como ela sabe que é com ela

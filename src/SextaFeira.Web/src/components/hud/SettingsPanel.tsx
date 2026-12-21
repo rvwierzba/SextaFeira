@@ -221,7 +221,8 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
               </label>
               <span style={label}>Voz dela ({status.tts.status})</span>
               <select style={input} value={settings.voice.speaker} onChange={e => update('voice.speaker', e.target.value)}>
-                <option value="dii">Dii, feminina (recomendada; licença só para uso pessoal)</option>
+                <option value="f1">F1, feminina (recomendada)</option>
+                <option value="dii">Dii, feminina, a mais rápida (licença só para uso pessoal)</option>
                 <option value="dora">Dora, feminina, mais lenta</option>
                 <option value="alex">Alex, masculina, mais lenta</option>
                 <option value="faber">Faber, masculina</option>

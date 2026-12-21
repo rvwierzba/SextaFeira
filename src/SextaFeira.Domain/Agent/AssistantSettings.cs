@@ -59,8 +59,8 @@ public sealed class VoiceSettings
     /// <summary>Velocidade da fala (1.0 = normal).</summary>
     public double SpeechRate { get; set; } = 1.1;
 
-    /// <summary>Voz gerada no servidor: dora, alex, dii ou faber; "navegador" usa a voz de cada aparelho.</summary>
-    public string Speaker { get; set; } = "dii";
+    /// <summary>Voz gerada no servidor: f1, dora, alex, dii ou faber; "navegador" usa a voz de cada aparelho.</summary>
+    public string Speaker { get; set; } = "f1";
 
     /// <summary>Quem transcreve a fala: "parakeet" (mais preciso e rápido) ou "whisper".</summary>
     public string Recognizer { get; set; } = "parakeet";

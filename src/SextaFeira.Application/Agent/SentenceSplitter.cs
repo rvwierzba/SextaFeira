@@ -15,6 +15,7 @@ public sealed class SentenceSplitter
     private readonly StringBuilder _buffer = new();
     private readonly int _minLength;
     private readonly int _softMaxLength;
+    private bool _started;
 
     public SentenceSplitter(int minLength = 8, int softMaxLength = 220)
     {
@@ -25,8 +26,11 @@ public sealed class SentenceSplitter
     public IEnumerable<string> Push(string delta)
     {
         _buffer.Append(delta);
-        while (TryExtract(out var sentence))
+        while (TryExtract(out var sentence) || TryOpening(out sentence))
+        {
+            _started = true;
             yield return sentence;
+        }
     }
 
     public string? Flush()
@@ -34,6 +38,19 @@ public sealed class SentenceSplitter
         var rest = _buffer.ToString().Trim();
         _buffer.Clear();
         return rest.Length > 0 ? rest : null;
+    }
+
+    /// <summary>Se a resposta abre com uma frase longa, a fala já começa na primeira vírgula em vez de esperar o ponto.</summary>
+    private bool TryOpening(out string sentence)
+    {
+        sentence = "";
+        if (_started || _buffer.Length < 50) return false;
+        var text = _buffer.ToString();
+        var comma = text.IndexOf(", ", Math.Min(14, text.Length), StringComparison.Ordinal);
+        if (comma < 0 || comma > text.Length - 20) return false;
+        sentence = text[..(comma + 1)].Trim();
+        _buffer.Remove(0, comma + 1);
+        return true;
     }
 
     private bool TryExtract(out string sentence)

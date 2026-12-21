@@ -17,6 +17,7 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
 
     private static readonly Dictionary<string, Voice> Voices = new()
     {
+        ["f1"] = new("tts-models/sherpa-onnx-supertonic-3-tts-int8-2026-05-11", 0), // Supertonic 3, OpenRAIL-M
         ["dora"] = new("tts-models/kokoro-multi-lang-v1_0", 42),   // Kokoro, Apache 2.0
         ["alex"] = new("tts-models/kokoro-multi-lang-v1_0", 43),
         ["dii"] = new("tts-models/vits-piper-pt_BR-dii-high", 0),  // CC BY-NC-SA: só uso pessoal
@@ -47,7 +48,7 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
     private void OnSettingsChanged(AssistantSettings _) => Task.Run(PrepareAsync);
 
     private Voice? Current => settings.Current.Voice.Speaker == DeviceVoice ? null
-        : Voices.GetValueOrDefault(settings.Current.Voice.Speaker) ?? Voices["dii"];
+        : Voices.GetValueOrDefault(settings.Current.Voice.Speaker) ?? Voices["f1"];
 
     private async Task PrepareAsync()
     {
@@ -61,7 +62,7 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
             var tts = new OfflineTts(BuildConfig(dir));
             _tts?.Dispose();
             (_tts, _loadedPackage) = (tts, voice.Package);
-            tts.Generate("Oi, tudo bem?", 1f, voice.Speaker); // a primeira geração é lenta
+            Generate(tts, voice, "Oi, tudo bem?", 1f); // a primeira geração é lenta
             Status = "pronta";
             logger.LogInformation("Voz pronta: {Voice}.", settings.Current.Voice.Speaker);
         }
@@ -74,9 +75,35 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
         finally { _lock.Release(); }
     }
 
+    private static OfflineTtsGeneratedAudio Generate(OfflineTts tts, Voice voice, string text, float speed)
+    {
+        if (!voice.Package.Contains("supertonic")) return tts.Generate(text, speed, voice.Speaker);
+        var g = new OfflineTtsGenerationConfig
+        {
+            Sid = voice.Speaker,
+            Speed = speed * 1.05f, // o ritmo natural recomendado pelo modelo
+            NumSteps = 5,          // 8 passos quase dobram o tempo
+            SilenceScale = 0.2f,
+            Extra = new System.Collections.Hashtable { ["lang"] = "pt" },
+        };
+        return tts.GenerateWithConfig(text, g, null);
+    }
+
     private static OfflineTtsConfig BuildConfig(string dir)
     {
         var c = new OfflineTtsConfig();
+        if (File.Exists(Path.Combine(dir, "vector_estimator.int8.onnx")))
+        {
+            c.Model.NumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 4); // com 6 fica mais lento
+            c.Model.Supertonic.DurationPredictor = Path.Combine(dir, "duration_predictor.int8.onnx");
+            c.Model.Supertonic.TextEncoder = Path.Combine(dir, "text_encoder.int8.onnx");
+            c.Model.Supertonic.VectorEstimator = Path.Combine(dir, "vector_estimator.int8.onnx");
+            c.Model.Supertonic.Vocoder = Path.Combine(dir, "vocoder.int8.onnx");
+            c.Model.Supertonic.TtsJson = Path.Combine(dir, "tts.json");
+            c.Model.Supertonic.UnicodeIndexer = Path.Combine(dir, "unicode_indexer.bin");
+            c.Model.Supertonic.VoiceStyle = Path.Combine(dir, "voice.bin");
+            return c;
+        }
         c.Model.NumThreads = Math.Clamp(Environment.ProcessorCount / 2, 1, 6);
         var tokens = Path.Combine(dir, "tokens.txt");
         var phonemes = Path.Combine(dir, "espeak-ng-data");
@@ -101,7 +128,7 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
     {
         if (Current is not { } voice || !Regex.IsMatch(text, @"[\p{L}\p{N}]")) return [];
         // Ainda baixando ou carregando: não segura a resposta, vai só a legenda.
-        if (_loadedPackage == null) return [];
+        if (_loadedPackage != voice.Package) return [];
         await _lock.WaitAsync(ct); // atende por ordem de chegada
         try
         {
@@ -109,7 +136,7 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
             var speed = (float)Math.Clamp(settings.Current.Voice.SpeechRate, 0.7, 1.5);
             return await Task.Run(() =>
             {
-                var audio = tts.Generate(text, speed, voice.Speaker);
+                var audio = Generate(tts, voice, text, speed);
                 return Pcm.ToWav(Pcm.FromFloat(audio.Samples), audio.SampleRate);
             }, ct);
         }

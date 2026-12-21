@@ -22,6 +22,15 @@ public class SentenceSplitterTests
     }
 
     [Fact]
+    public void Abertura_longa_comeca_a_ser_falada_na_primeira_virgula()
+    {
+        var s = new SentenceSplitter();
+        Assert.Equal(["Já em São Paulo,"], s.Push("Já em São Paulo, amanhã o dia promete ser de tempestade, com muita ").ToList());
+        Assert.Equal(["amanhã o dia promete ser de tempestade, com muita chuva."], s.Push("chuva. ").ToList()); // só a abertura
+        Assert.Equal(["Estou ouvindo sim, perfeitamente."], new SentenceSplitter().Push("Estou ouvindo sim, perfeitamente. ").ToList());
+    }
+
+    [Fact]
     public void Nao_corta_numeros_decimais_nem_abreviacoes()
     {
         var s = new SentenceSplitter();

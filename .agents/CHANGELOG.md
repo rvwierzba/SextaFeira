@@ -16,7 +16,7 @@ Entende melhor, responde mais rápido e fala com voz brasileira própria.
 - Escolha do reconhecedor e da voz nas configurações.
 
 **Mudança de comportamento**
-- Primeira execução baixa ~555 MB. A voz padrão (Dii) é só para uso não comercial.
+- Primeira execução baixa cerca de 600 MB. A voz padrão é a F1 (Supertonic 3), escolhida pelo usuário entre cinco amostras.
 
 ## [v3.1.0] - 2026-12-21
 
