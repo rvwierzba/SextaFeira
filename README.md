@@ -67,6 +67,8 @@ PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do s
 
 Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
 
+**Do Docker para o Windows:** `./start.ps1 -FromDocker` (uma vez só) para o container e traz chaves, memória, conversas e modelos para `data/`. O que já havia em `data/` vai para uma pasta `backup-...`, e o volume do Docker fica intacto. Direto no Windows ela também abre programas e controla música e volume. Para voltar: feche o terminal dela e rode `docker compose up -d`.
+
 Se o Ollama do host só escuta em `127.0.0.1`, o container não o alcança: inicie-o com `OLLAMA_HOST=0.0.0.0`.
 
 ## Cérebro (LLM)
@@ -89,9 +91,24 @@ As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OP
 
 **Escolha do modelo local:** o Llama 3.1 8B não cabe inteiro em GPUs de 6 GB (parte roda na CPU), então a primeira palavra leva cerca de 3 s. Por isso o padrão é o `qwen3:4b`. Sem placa de vídeo dedicada, prefira Groq ou Gemini. Troque em **Configurações**.
 
-## Serviços (MCP)
+## Serviços
 
-Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O formato é o mesmo do Claude Desktop, Cursor e VS Code:
+Diga "Sexta-feira, se conecta com o Gmail" ou use **Configurações → Serviços**. A tela mostra o que criar e onde; você cola a chave ali e entra na sua conta. **Nunca dite chaves:** elas só entram pela tela, ficam em `data/connections.json` e não passam pelo modelo de IA.
+
+| Serviço | Precisa de | Permissão pedida |
+|---|---|---|
+| Gmail | ID e segredo de cliente do Google | só leitura |
+| Google Agenda | o mesmo cadastro do Gmail | ver a lista de agendas; ver e editar eventos |
+| Notion | só o login | definida pelo Notion |
+| GitHub | token criado por você | a que você der ao token |
+
+O que você lê por ela (e-mails, páginas) vai para o modelo de IA em uso. No plano grátis, o Google pode usar as conversas do Gemini para melhorar os produtos dele.
+
+**Confirmação:** em serviços conectados, só leitura roda direto. Enviar, criar, mudar ou apagar aparece por inteiro na tela e espera o seu "sim" na fala seguinte. "Sim, mas troca o assunto" não executa.
+
+### Outros servidores MCP
+
+Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o mesmo do Claude Desktop, Cursor e VS Code:
 
 ```jsonc
 {
@@ -103,7 +120,7 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 ```
 
 - Servidores **locais** (`command`) rodam como processos filhos.
-- Servidores **remotos** (`url`) com OAuth abrem o login no navegador do PC uma vez; o token fica salvo em `data/mcp-tokens`. É assim que dá para conectar contas sem chave de API, quando o serviço oferece um servidor MCP remoto.
+- Servidores **remotos** (`url`) com OAuth mostram um link de login uma vez; o token fica salvo em `data/mcp-tokens`. É assim que dá para conectar contas sem chave de API, quando o serviço oferece um servidor MCP remoto.
 - As ferramentas aparecem para a assistente como `servidor__ferramenta`.
 
 ## Ferramentas embutidas
@@ -114,13 +131,14 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 | `web_search` / `read_webpage` | Wikipédia + Google Notícias (RSS); opcionalmente seu SearXNG (`SearxngUrl`) |
 | `remember` / `forget` | memória de longo prazo local; as memórias relevantes entram sozinhas no contexto |
 | `switch_brain` | diz ou troca o modelo de IA ("troca para o 3.1 flash lite", "usa o modelo local") |
+| `connect_service` | abre o formulário para conectar um serviço, ou diz quais estão conectados |
 | `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
 | `manage_list` | listas de compras, tarefas etc. |
 | `open_app` | abre um programa instalado (Windows) |
 | `media_control` | tocar/pausar, faixa e volume (Windows) |
 | `system_status` | bateria, memória e disco |
 | `open_on_computer` | abre um link no navegador do PC (inclusive buscas no YouTube) |
-| `code_*`, `restart_myself` | **autoprogramação**: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Nunca faz commit sem você pedir. Só ficam disponíveis quando você fala do código. |
+| `code_*`, `restart_myself` | **autoprogramação**: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Commit e desfazer pedem o seu "sim". Só ficam disponíveis quando você fala do código. |
 
 ## Voz
 

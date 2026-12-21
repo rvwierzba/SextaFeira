@@ -6,11 +6,14 @@
   ./start.ps1              # rede local liberada (celular/tablet podem usar o microfone)
   ./start.ps1 -LocalOnly   # só este computador
   ./start.ps1 -NoBrowser   # não abre a janela do HUD
+  ./start.ps1 -FromDocker  # uma vez só: para o container e traz chaves, memória, conversas e modelos para cá
 #>
 param(
     [switch]$LocalOnly,
     [switch]$NoBrowser,
-    [switch]$RebuildHud
+    [switch]$RebuildHud,
+    [switch]$FromDocker,
+    [string]$Container = 'sextafeira'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -22,6 +25,30 @@ $wwwroot = Join-Path $api 'wwwroot/index.html'
 function Test-Command($name) { $null -ne (Get-Command $name -ErrorAction SilentlyContinue) }
 
 if (-not (Test-Command 'dotnet')) { throw 'Instale o .NET 10 SDK: https://dotnet.microsoft.com/download' }
+
+if ($FromDocker) {
+    docker container inspect $Container *> $null
+    if ($LASTEXITCODE -ne 0) { throw "Não achei o container '$Container'. O Docker está aberto?" }
+    docker stop $Container | Out-Null
+    $data = Join-Path $root 'data'
+    # O que já existia aqui é guardado, não apagado (menos os modelos, que são só downloads).
+    $old = @(Get-ChildItem $data -Exclude 'models', 'backup-*' -ErrorAction SilentlyContinue)
+    if ($old) {
+        $backup = New-Item -ItemType Directory (Join-Path $data "backup-$(Get-Date -Format 'yyyyMMdd-HHmmss')")
+        $old | Move-Item -Destination $backup
+    }
+    New-Item -ItemType Directory -Force $data | Out-Null
+    docker cp "${Container}:/data/." $data
+    if ($LASTEXITCODE -ne 0) { throw 'A cópia falhou. Nada foi apagado do Docker; para voltar a ele: docker compose up -d' }
+    # Dentro do container, este computador tem outro nome.
+    $settings = Join-Path $data 'settings.json'
+    if (Test-Path $settings) { (Get-Content $settings -Raw).Replace('host.docker.internal', 'localhost') | Set-Content $settings -NoNewline }
+    Write-Host '✓ Dados trazidos do Docker. O container ficou parado e o volume dele, intacto.' -ForegroundColor Green
+}
+
+if (Get-NetTCPConnection -State Listen -LocalPort 5000 -ErrorAction SilentlyContinue) {
+    throw 'A porta 5000 já está em uso. Se a Sexta-Feira estiver no Docker, rode uma vez: ./start.ps1 -FromDocker'
+}
 
 # HUD: instala dependências e compila para wwwroot quando faltar ou quando pedido.
 # Também recompila quando o código do HUD é mais novo que o build (ex.: depois de um git pull).

@@ -20,6 +20,7 @@ public static class DataPaths
     public static string Reminders => Path.Combine(Root, "reminders.json");
     public static string Lists => Path.Combine(Root, "lists.json");
     public static string McpConfig => Path.Combine(Root, "mcp.json");
+    public static string Connections => Path.Combine(Root, "connections.json");
     public static string McpTokens => Path.Combine(Root, "mcp-tokens");
     public static string Models => Path.Combine(Root, "models");
     public static string Certs => Path.Combine(Root, "certs");

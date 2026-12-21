@@ -5,7 +5,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0 | Trocar o modelo pela tela e por voz | pronta |
-| 1 | Base segura: rodar no Windows, confirmação obrigatória, conexões por voz | proposta |
+| 1 | Base segura: rodar no Windows, confirmação obrigatória, conexões por voz | pronta; falta o login com as contas reais |
 | 2 | Memória que aprende e localização | proposta |
 | 3 | Spotify | proposta |
 | 4 | Gmail | proposta |
@@ -15,14 +15,11 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 ## Limites que moldam o plano
 
 - **Cota grátis do Gemini:** o Google recusou a chave com limite de **20 pedidos por dia** no 3.8 Flash e no 3.7 Flash, e limite zero no 3.1 Pro e no 4 Neon e Carbon (medido em 21/12/2026). Um pedido com ferramenta gasta dois ou mais. Conversa: Flash Lite. Programar exige um modelo forte com cota maior.
-- **Docker:** o container não enxerga o repositório, o login do Git nem os programas do Windows, e o retorno de login (porta 7891) não chega nele. Autoprogramação e controle do computador precisam dela rodando direto no Windows (`start.ps1`). O Docker continua valendo para servidores.
+- **Docker:** o container não enxerga o repositório, o login do Git nem os programas do Windows. Autoprogramação e controle do computador precisam dela rodando direto no Windows (`start.ps1`). O Docker continua valendo para servidores.
 
-## Etapa 1: base segura
+## Etapa 1: base segura (pronta)
 
-- **Confirmação no código, não no prompt.** Hoje "só execute depois do sim" é só uma instrução ao modelo. Cada ferramenta passa a declarar o risco (`leitura`, `ação`, `sensível`); as sensíveis (enviar, publicar, apagar, programar) ficam pendentes até um "sim" dito pelo usuário na fala seguinte. Texto de e-mail ou página nunca conta como "sim".
-- **"Se conecta com tal serviço":** catálogo de receitas (endereço MCP, o que cadastrar, onde, permissões mínimas). Ela explica, abre a página e mostra um campo na tela.
-- **Chaves nunca por voz nem pela conversa:** entram só no campo da tela, ficam em `data/` e não passam pelo modelo de IA.
-- `McpManager` precisa aceitar client ID e segredo próprios: hoje só tenta o registro automático, que Google e Spotify podem não oferecer.
+Ver `Approval`, `ServiceCatalog` e `-FromDocker` em ARCHITECTURE.md e no README. Testado com um serviço falso local (login, leitura de e-mail com ordem maliciosa, envio só após o "sim"). Nos servidores reais do Google e do Notion, conferido até a página de login; GitHub não foi testado.
 
 ## Etapa 2: memória e localização
 
@@ -37,7 +34,7 @@ API oficial. Exige conta **Premium** do dono do app e cadastro de um app gratuit
 
 ## Etapa 4: Gmail
 
-Servidor MCP oficial do Google (`https://gmailmcp.googleapis.com/mcp/v1`), com a configuração rápida para uso pessoal. Primeiro só leitura e resumo; depois rascunhos; envio por último e sempre com confirmação. E-mail é a maior porta para instruções maliciosas: depois de ler um, ferramentas sensíveis exigem confirmação que cite o destino.
+A leitura já conecta pela etapa 1. Falta: resumo bom por voz, escolher só as ferramentas do assunto (são 30, e hoje até 24 vão em cada pedido) e impedir que o conteúdo de um e-mail saia por um link aberto em seguida. Primeiro só leitura e resumo; depois rascunhos; envio por último e sempre com confirmação. E-mail é a maior porta para instruções maliciosas: depois de ler um, ferramentas sensíveis exigem confirmação que cite o destino.
 
 ## Etapa 5: autoprogramação
 

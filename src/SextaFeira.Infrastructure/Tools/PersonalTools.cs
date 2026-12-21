@@ -77,7 +77,8 @@ public static class PersonalTools
                 }
                 var now = lists.Get(list);
                 return Text(now.Count == 0 ? $"A lista {list} está vazia." : $"Lista {list}: {string.Join(", ", now)}.");
-            });
+            },
+            approval: a => a.Str("action") == "clear" ? $"esvaziar a lista {a.Str("list")}" : null);
     }
 
     private static DateTimeOffset Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, SystemPromptBuilder.BrasiliaTimeZone);

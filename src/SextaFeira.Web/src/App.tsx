@@ -7,6 +7,8 @@ import { VoiceCapsulePill } from './components/hud/VoiceCapsulePill';
 import { SettingsPanel } from './components/hud/SettingsPanel';
 import { BrainSetupCard } from './components/hud/BrainSetupCard';
 import { ModelPicker } from './components/hud/ModelPicker';
+import { ApprovalCard } from './components/hud/ApprovalCard';
+import { ConnectServiceCard } from './components/hud/ConnectServiceCard';
 import { useAssistant } from './hooks/useAssistant';
 
 export const App: React.FC = () => {
@@ -46,6 +48,9 @@ export const App: React.FC = () => {
 
       {a.brain && !a.brain.ready && !logOpen && <BrainSetupCard canConfigure={a.brain.canConfigure} onReady={a.refreshBrain} />}
 
+      {a.connecting && !a.approval && <ConnectServiceCard key={a.connecting} serviceId={a.connecting} onClose={() => a.setConnecting(null)} />}
+      {a.approval && <ApprovalCard request={a.approval} onAnswer={yes => a.sendText(yes ? 'Sim' : 'Não')} />}
+
       <div className="hud-subtitles-anchor">
         <HolographicSubtitles
           lastUserSpeech={a.lastUser}
@@ -68,7 +73,8 @@ export const App: React.FC = () => {
         onInterrupt={a.interrupt}
       />
 
-      <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name} />
+      <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
+        onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />
     </div>
   );
 };

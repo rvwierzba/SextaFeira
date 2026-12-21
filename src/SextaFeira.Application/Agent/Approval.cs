@@ -1,0 +1,79 @@
+using System.Text.Json;
+using SextaFeira.Domain.Agent;
+
+namespace SextaFeira.Application.Agent;
+
+/// <summary>
+/// Confirmação de ações sensíveis. A pergunta e a decisão são do código, nunca do modelo: um texto malicioso
+/// lido num e-mail ou numa página não consegue descrever uma coisa e executar outra, nem dizer "sim" no lugar da pessoa.
+/// </summary>
+public static class Approval
+{
+    private const int SpokenDetails = 4;
+    private const int SpokenChars = 90;
+
+    // Só vale como "sim" uma fala feita apenas destas palavras. "Sim, mas troca o assunto" não executa nada.
+    private static readonly HashSet<string> Yes =
+        ["sim", "pode", "confirmo", "confirma", "confirmado", "confirmar", "claro", "ok", "okay", "manda", "envia", "isso", "beleza", "certeza", "positivo", "aham", "uhum"];
+    private static readonly HashSet<string> Filler =
+        ["sexta", "feira", "por", "favor", "com", "ser", "ta", "bom", "vai", "ai", "la", "e", "mesmo", "tudo", "certo", "faz", "fazer", "mandar", "enviar", "apagar", "publicar", "salvar", "criar", "obrigado", "obrigada"];
+
+    public static bool IsYes(string text)
+    {
+        if (text.Contains('?')) return false;
+        var words = WakeWord.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return words.Length is > 0 and <= 8 && words.Any(Yes.Contains) && words.All(w => Yes.Contains(w) || Filler.Contains(w));
+    }
+
+    /// <summary>Pergunta falada. Diz sempre quem recebe primeiro e avisa quando há mais do que coube na fala.</summary>
+    public static string Question(ApprovalRequest request)
+    {
+        var details = request.Details;
+        var spoken = details.Take(SpokenDetails).Select(d => $"{d.Label}: {Shorten(d.Value)}").ToList();
+        var hidden = details.Count > SpokenDetails || details.Take(SpokenDetails).Any(d => d.Value.Length > SpokenChars);
+        var text = $"Vou {request.Action}.";
+        if (spoken.Count > 0) text += $" {char.ToUpper(spoken[0][0])}{string.Join("; ", spoken)[1..].TrimEnd('.', '!', '?', ' ')}.";
+        return $"{text}{(hidden ? " O restante está na tela." : "")} Posso?";
+    }
+
+    private static string Shorten(string s) => s.Length <= SpokenChars ? s : s[..SpokenChars] + "...";
+
+    // ── Descrição genérica para ferramentas de serviços conectados ───────────
+
+    private static readonly Dictionary<string, string> Words = new()
+    {
+        ["send"] = "enviar", ["create"] = "criar", ["add"] = "adicionar", ["delete"] = "apagar", ["remove"] = "remover", ["update"] = "alterar",
+        ["edit"] = "alterar", ["reply"] = "responder", ["forward"] = "encaminhar", ["trash"] = "mandar para a lixeira", ["untrash"] = "tirar da lixeira",
+        ["mark"] = "marcar", ["respond"] = "responder", ["merge"] = "mesclar", ["push"] = "enviar", ["move"] = "mover", ["duplicate"] = "duplicar",
+        ["message"] = "mensagem", ["email"] = "e-mail", ["thread"] = "conversa", ["draft"] = "rascunho", ["event"] = "evento", ["filter"] = "filtro",
+        ["label"] = "etiqueta", ["labels"] = "etiquetas", ["page"] = "página", ["pages"] = "páginas", ["comment"] = "comentário", ["issue"] = "issue",
+        ["repository"] = "repositório", ["file"] = "arquivo", ["files"] = "arquivos", ["to"] = "para", ["subject"] = "assunto", ["body"] = "texto",
+        ["summary"] = "título", ["title"] = "título", ["cc"] = "cópia para", ["bcc"] = "cópia oculta para", ["starttime"] = "início", ["endtime"] = "fim",
+        ["attendeeemails"] = "convidados", ["attendees"] = "convidados", ["addedattendeeemails"] = "novos convidados", ["description"] = "descrição", ["location"] = "local",
+    };
+
+    // Destino e conteúdo primeiro: é o que a pessoa precisa ouvir antes de dizer "sim".
+    private static readonly string[] First =
+        ["to", "cc", "bcc", "attendeeEmails", "attendees", "addedAttendeeEmails", "owner", "repo", "subject", "summary", "title", "startTime", "body"];
+
+    public static ApprovalRequest Describe(string service, string toolName, JsonElement args)
+    {
+        var action = string.Join(' ', toolName.Split('_', '-').Where(w => w.Length > 0).Select(Translate));
+        var details = args.ValueKind == JsonValueKind.Object
+            ? args.EnumerateObject()
+                .Where(p => p.Value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+                .OrderBy(p => Array.FindIndex(First, f => f.Equals(p.Name, StringComparison.OrdinalIgnoreCase)) is >= 0 and var i ? i : First.Length)
+                .Select(p => new ApprovalDetail(Translate(p.Name), Flatten(p.Value))).ToList()
+            : [];
+        return new ApprovalRequest($"{action} pelo {service}", details);
+    }
+
+    private static string Translate(string word) => Words.GetValueOrDefault(word.ToLowerInvariant(), word);
+
+    private static string Flatten(JsonElement v) => v.ValueKind switch
+    {
+        JsonValueKind.String => v.GetString()!,
+        JsonValueKind.Array when v.EnumerateArray().All(x => x.ValueKind == JsonValueKind.String) => string.Join(", ", v.EnumerateArray().Select(x => x.GetString())),
+        _ => v.ToString(),
+    };
+}

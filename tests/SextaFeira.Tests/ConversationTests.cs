@@ -159,7 +159,7 @@ public class AgentRoutingTests
         public event Action<AssistantSettings>? Changed { add { } remove { } }
     }
 
-    private sealed class NoMemory : IMemoryStore
+    internal sealed class NoMemory : IMemoryStore
     {
         public Task<MemoryItem> SaveAsync(string text, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<MemoryItem>> SearchAsync(string query, int limit = 4, CancellationToken ct = default) => Task.FromResult<IReadOnlyList<MemoryItem>>([]);

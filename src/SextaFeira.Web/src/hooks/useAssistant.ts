@@ -5,6 +5,7 @@ import { pcmToBase64 } from '../lib/micCapture';
 import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
 import { getDevice } from '../lib/device';
+import type { ApprovalInfo } from '../components/hud/ApprovalCard';
 
 export interface LogEntry {
   id: string;
@@ -39,6 +40,8 @@ export function useAssistant() {
   const [lastLatency, setLastLatency] = useState<{ engine: string; model: string; ttftMs: number; totalMs: number } | null>(null);
 
   const [conversation, setConversation] = useState<ConversationInfo | null>(null);
+  const [approval, setApproval] = useState<ApprovalInfo | null>(null); // ação esperando o "sim"
+  const [connecting, setConnecting] = useState<string | null>(null);   // serviço com o formulário aberto
   const [settingsVersion, setSettingsVersion] = useState(0);
   const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
 
@@ -121,6 +124,7 @@ export function useAssistant() {
     hub.on('transcript', (t: { deviceId: string; deviceName: string; text: string; accepted: boolean; reason?: string; continues?: boolean }) => {
       if (t.deviceId === device.id) setPartial('');
       if (t.accepted) {
+        setApproval(null); // só a resposta seguinte vale
         setLastUser(t.text);
         setAssistantText('');
         // Completou a frase depois de uma pausa: o pedido inteiro toma o lugar da primeira parte.
@@ -157,6 +161,8 @@ export function useAssistant() {
     });
 
     hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));
+    hub.on('approval', (a: ApprovalInfo) => setApproval(a));
+    hub.on('connectService', (id: string) => setConnecting(id));
     hub.on('stopAudio', () => speakerRef.current?.stop());
     hub.on('notice', (msg: string) => { pushLog({ kind: 'notice', text: msg }); setStatusText(msg); });
     hub.on('devices', (list: DeviceSummary[]) => setDevices(list));
@@ -164,7 +170,7 @@ export function useAssistant() {
     hub.on('conversation', (c: { id: string; title: string; messages: { role: 'user' | 'assistant'; text: string }[] }) => {
       setConversation({ id: c.id, title: c.title });
       setLog(c.messages.map(m => ({ id: uid(), kind: m.role, text: m.text })));
-      setLastUser(''); setAssistantText('');
+      setLastUser(''); setAssistantText(''); setApproval(null);
     });
     // A fala tinha sido aceita, mas o modelo entendeu que era conversa com outra pessoa.
     hub.on('notForMe', (t: { text: string; targetDeviceId: string }) => {
@@ -268,5 +274,6 @@ export function useAssistant() {
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
+    approval, connecting, setConnecting,
   };
 }

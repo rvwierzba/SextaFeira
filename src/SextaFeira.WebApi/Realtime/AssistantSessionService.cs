@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
+using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.Infrastructure.Voice;
 
@@ -69,7 +70,7 @@ public sealed class AssistantSessionService
     public Conversation Conversation { get; private set; }
 
     public AssistantSessionService(IHubContext<AssistantHub> hub, IServiceScopeFactory scopes, ISpeechToText stt,
-        ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations, CloudTranscriber cloud, ILogger<AssistantSessionService> logger)
+        ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations, CloudTranscriber cloud, ConnectionService connections, ILogger<AssistantSessionService> logger)
     {
         _hub = hub;
         _scopes = scopes;
@@ -80,6 +81,7 @@ public sealed class AssistantSessionService
         _conversations = conversations;
         _cloud = cloud;
         settings.Changed += _ => _hub.Clients.All.SendAsync("settingsChanged");
+        connections.SetupRequested += id => _hub.Clients.All.SendAsync("connectService", id);
         // Retoma a última conversa depois de um reinício.
         Conversation = (conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
     }
@@ -417,6 +419,9 @@ public sealed class AssistantSessionService
                         break;
                     case AgentToolFinished t:
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
+                        break;
+                    case AgentApprovalRequested a:
+                        await _hub.Clients.All.SendAsync("approval", new { a.Request.Action, a.Request.Details }, ct);
                         break;
                     case AgentIgnored:
                         _logger.LogInformation("[{Device}] o modelo entendeu que não era com ela.", device.Name);

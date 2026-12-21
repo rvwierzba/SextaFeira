@@ -1,15 +1,15 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Authentication;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
+using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Storage;
 
@@ -24,22 +24,35 @@ public sealed class McpServerConfig
     public string? Url { get; set; }
     public Dictionary<string, string>? Headers { get; set; }
     public bool Disabled { get; set; }
+    /// <summary>Cadastro próprio no serviço, para os que não aceitam registro automático (Google).</summary>
+    public string? ClientId { get; set; }
+    public string? ClientSecret { get; set; }
+    /// <summary>Permissões pedidas no login. Sem isto, a biblioteca pede TODAS as que o serviço oferece.</summary>
+    public string[]? Scopes { get; set; }
+    public Dictionary<string, string>? LoginParameters { get; set; }
+    /// <summary>Ferramenta de leitura chamada ao conectar, para serviços que só pedem login na primeira chamada.</summary>
+    public string? LoginProbe { get; set; }
+    /// <summary>Ver <see cref="GoogleLoginHandler"/>.</summary>
+    public bool GoogleLogin { get; set; }
 }
 
 public sealed record McpServerStatus(string Name, string Transport, string State, string Detail, int ToolCount, string? PendingLoginUrl);
 
 /// <summary>
 /// Conecta aos servidores MCP declarados em data/mcp.json e expõe as ferramentas deles para a assistente.
-/// Servidores remotos (HTTP) com OAuth abrem o login no navegador do computador uma única vez; os tokens ficam salvos.
+/// Servidores remotos (HTTP) com OAuth pedem login uma única vez, por um link na tela; os tokens ficam salvos.
 /// </summary>
 public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
 {
-    private const int OAuthCallbackPort = 7891;
+    private static readonly TimeSpan LoginTime = TimeSpan.FromMinutes(10); // cadastrar e entrar no serviço leva um tempo
     private static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true, WriteIndented = true };
 
     private readonly ILogger<McpManager> _logger;
     private readonly ILoggerFactory _loggerFactory;
     private readonly ConcurrentDictionary<string, Connection> _connections = new(StringComparer.OrdinalIgnoreCase);
+    private readonly IConfiguration _config;
+    private readonly ConnectionStore _store;
+    private readonly LoginCallbacks _logins;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
 
     private sealed class Connection
@@ -51,10 +64,20 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         public string State { get; set; } = "conectando";
         public string Detail { get; set; } = "";
         public string? PendingLoginUrl { get; set; }
+        /// <summary>Alguém está na tela pedindo para conectar. Ao ligar o computador, ela não abre logins sozinha.</summary>
+        public bool Interactive { get; init; }
+        public CancellationTokenSource Cts { get; } = new();
     }
 
-    public McpManager(ILogger<McpManager> logger, ILoggerFactory loggerFactory)
+    /// <summary>Endereço de retorno do login. Usa a porta do próprio servidor, que também está aberta no Docker.</summary>
+    public string CallbackUrl { get; }
+
+    public McpManager(ILogger<McpManager> logger, ILoggerFactory loggerFactory, ConnectionStore store, LoginCallbacks logins, IConfiguration config)
     {
+        CallbackUrl = $"http://localhost:{config["HttpPort"] ?? "5000"}/oauth/callback";
+        _config = config;
+        _store = store;
+        _logins = logins;
         _logger = logger;
         _loggerFactory = loggerFactory;
     }
@@ -70,7 +93,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
     public Task StartAsync(CancellationToken cancellationToken)
     {
         EnsureConfigExists();
-        _ = Task.Run(() => ReloadAsync(CancellationToken.None), CancellationToken.None);
+        _ = Task.Run(() => ReloadAsync(interactive: false), CancellationToken.None);
         return Task.CompletedTask;
     }
 
@@ -83,42 +106,76 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         // Valida antes de salvar.
         _ = ParseConfig(json);
         await File.WriteAllTextAsync(DataPaths.McpConfig, json, ct);
-        await ReloadAsync(ct);
+        await ReloadAsync();
     }
 
-    public async Task ReloadAsync(CancellationToken ct)
+    /// <summary>Reconecta tudo. Volta assim que começa: o login de um serviço pode levar minutos.</summary>
+    public async Task ReloadAsync(bool interactive = true)
     {
-        await _reloadLock.WaitAsync(ct);
+        await _reloadLock.WaitAsync();
         try
         {
-            foreach (var c in _connections.Values)
-                if (c.Client != null) await SafeDispose(c.Client);
-            _connections.Clear();
+            foreach (var name in _connections.Keys) await StopAsync(name);
 
-            Dictionary<string, McpServerConfig> servers;
+            Dictionary<string, McpServerConfig> servers = new(StringComparer.OrdinalIgnoreCase);
             try { servers = ParseConfig(ReadConfigText()); }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "data/mcp.json inválido.");
-                return;
-            }
+            catch (Exception ex) { _logger.LogWarning(ex, "data/mcp.json inválido."); }
+            foreach (var service in _store.Connected()) servers[service.Id] = ConfigFor(service);
 
-            var tasks = servers.Where(s => !s.Value.Disabled).Select(s => ConnectAsync(s.Key, s.Value, ct));
-            Changed?.Invoke();
-            await Task.WhenAll(tasks);
+            foreach (var (name, config) in servers.Where(s => !s.Value.Disabled)) Start(name, config, interactive);
         }
-        finally
-        {
-            _reloadLock.Release();
-            Changed?.Invoke();
-        }
+        finally { _reloadLock.Release(); }
+        Changed?.Invoke();
     }
 
-    private async Task ConnectAsync(string name, McpServerConfig config, CancellationToken ct)
+    public async Task StartServiceAsync(ServiceRecipe service, bool interactive)
     {
-        var conn = new Connection { Name = name, Transport = config.Url != null ? "http" : "stdio" };
-        _connections[name] = conn;
+        await _reloadLock.WaitAsync();
+        try
+        {
+            await StopAsync(service.Id);
+            Start(service.Id, ConfigFor(service), interactive);
+        }
+        finally { _reloadLock.Release(); }
+    }
 
+    /// <summary>Desconecta e esquece o login.</summary>
+    public async Task StopServiceAsync(ServiceRecipe service)
+    {
+        await _reloadLock.WaitAsync();
+        try { await StopAsync(service.Id); File.Delete(TokenPath(service.Id)); }
+        finally { _reloadLock.Release(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>ServiceUrls:github=https://... troca o endereço oficial (servidor da empresa, testes).</summary>
+    private McpServerConfig ConfigFor(ServiceRecipe service)
+    {
+        var config = service.ToConfig(_store.Secrets(service));
+        if (_config[$"ServiceUrls:{service.Id}"] is { Length: > 0 } url) config.Url = url;
+        return config;
+    }
+
+    private static string TokenPath(string name) => Path.Combine(DataPaths.McpTokens, Sanitize(name) + ".json");
+
+    private async Task StopAsync(string name)
+    {
+        if (!_connections.TryRemove(name, out var old)) return;
+        old.Cts.Cancel();
+        if (old.Client != null) await SafeDispose(old.Client);
+    }
+
+    private void Start(string name, McpServerConfig config, bool interactive)
+    {
+        var conn = new Connection { Name = name, Transport = config.Url != null ? "http" : "stdio", Interactive = interactive };
+        _connections[name] = conn;
+        _ = Task.Run(() => ConnectAsync(conn, config, conn.Cts.Token));
+    }
+
+    private async Task ConnectAsync(Connection conn, McpServerConfig config, CancellationToken ct)
+    {
+        var name = conn.Name;
+        McpClient? client = null;
         try
         {
             IClientTransport transport = config.Url != null
@@ -129,14 +186,17 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
                     AdditionalHeaders = config.Headers,
                     OAuth = new ClientOAuthOptions
                     {
-                        RedirectUri = new Uri($"http://localhost:{OAuthCallbackPort}/callback"),
-#pragma warning disable MCP9007 // O substituto (AuthorizationCallbackHandler) ainda muda entre versões do SDK; o fluxo atual funciona.
-                        AuthorizationRedirectDelegate = (authUri, redirectUri, token) => HandleBrowserLoginAsync(conn, authUri, redirectUri, token),
-#pragma warning restore MCP9007
+                        RedirectUri = new Uri(CallbackUrl),
+                        AuthorizationCallbackHandler = async (login, token) => await LoginAsync(conn, login.AuthorizationUri, token),
+                        ClientId = config.ClientId,
+                        ClientSecret = config.ClientSecret,
+                        ScopeSelector = config.Scopes is { } scopes ? _ => scopes : null,
+                        AdditionalAuthorizationParameters = config.LoginParameters ?? [],
                         DynamicClientRegistration = new() { ClientName = "Sexta-Feira" },
-                        TokenCache = new FileTokenCache(Path.Combine(DataPaths.McpTokens, Sanitize(name) + ".json")),
+                        TokenCache = new FileTokenCache(TokenPath(name)),
                     },
-                }, _loggerFactory)
+                }, config.GoogleLogin ? new HttpClient(new GoogleLoginHandler()) { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
+                    _loggerFactory, ownsHttpClient: true)
                 : new StdioClientTransport(new StdioClientTransportOptions
                 {
                     Name = name,
@@ -146,13 +206,16 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
                 }, _loggerFactory);
 
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            timeout.CancelAfter(TimeSpan.FromMinutes(3)); // inclui o tempo do login no navegador
-            var client = await McpClient.CreateAsync(transport, new McpClientOptions
+            timeout.CancelAfter(conn.Interactive ? LoginTime : TimeSpan.FromMinutes(2));
+            client = await McpClient.CreateAsync(transport, new McpClientOptions
             {
                 ClientInfo = new Implementation { Name = "sexta-feira", Version = "3.0" }
             }, _loggerFactory, timeout.Token);
 
             var tools = await client.ListToolsAsync(cancellationToken: timeout.Token);
+            if (config.LoginProbe is { } probe && await client.CallToolAsync(probe, cancellationToken: timeout.Token) is { IsError: true } refused)
+                throw new InvalidOperationException(string.Join(" ", refused.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+            ct.ThrowIfCancellationRequested();
             conn.Client = client;
             conn.Tools = tools.Select(t => (ITool)new McpTool(name, t)).ToList();
             conn.State = "conectado";
@@ -162,51 +225,29 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         }
         catch (Exception ex)
         {
-            conn.State = "erro";
-            conn.Detail = ex.InnerException?.Message ?? ex.Message;
+            if (client != null) await SafeDispose(client);
+            conn.PendingLoginUrl = null;
+            conn.State = ex.GetBaseException() is LoginNeededException ? "precisa de login" : "erro";
+            conn.Detail = ex is OperationCanceledException ? "Demorou demais. Tente conectar de novo." : ex.GetBaseException() is System.Net.Sockets.SocketException or IOException ? "O serviço não respondeu. Confira a internet e tente de novo." : ex.GetBaseException().Message;
             _logger.LogWarning(ex, "Falha ao conectar no servidor MCP {Server}", name);
         }
         Changed?.Invoke();
     }
 
-    /// <summary>Abre o login OAuth no navegador do computador e espera o retorno em http://localhost:7891/callback.</summary>
-    private async Task<string?> HandleBrowserLoginAsync(Connection conn, Uri authorizationUri, Uri redirectUri, CancellationToken ct)
+    private sealed class LoginNeededException() : Exception("O login venceu. Conecte de novo nas configurações.");
+
+    /// <summary>Abre o login no navegador do computador e espera o retorno em <see cref="CallbackUrl"/>.</summary>
+    private async Task<AuthorizationResult> LoginAsync(Connection conn, Uri authorizationUri, CancellationToken ct)
     {
-        conn.State = "aguardando login";
+        if (!conn.Interactive) throw new LoginNeededException();
+        conn.Detail = "Entre na sua conta pelo link.";
         conn.PendingLoginUrl = authorizationUri.ToString();
-        conn.Detail = "Faça login na janela do navegador que abriu no computador.";
+        conn.State = "aguardando login";
         Changed?.Invoke();
-
-        using var listener = new HttpListener();
-        listener.Prefixes.Add($"{redirectUri.GetLeftPart(UriPartial.Authority)}/");
-        listener.Start();
-        try { Process.Start(new ProcessStartInfo(authorizationUri.ToString()) { UseShellExecute = true }); }
-        catch (Exception ex) { _logger.LogWarning(ex, "Não consegui abrir o navegador; use o link no HUD."); }
-
-        while (!ct.IsCancellationRequested)
-        {
-            var ctxTask = listener.GetContextAsync();
-            var done = await Task.WhenAny(ctxTask, Task.Delay(Timeout.Infinite, ct));
-            if (done != ctxTask) break;
-            var ctx = await ctxTask;
-            var code = ctx.Request.QueryString["code"];
-            var error = ctx.Request.QueryString["error"];
-            var html = code != null
-                ? "<h2>Pronto! A Sexta-Feira já está conectada. Pode fechar esta aba.</h2>"
-                : $"<h2>Login não concluído: {WebUtility.HtmlEncode(error ?? "sem código")}</h2>";
-            var bytes = Encoding.UTF8.GetBytes($"<html><body style='font-family:sans-serif;background:#050a14;color:#cfefff'>{html}</body></html>");
-            ctx.Response.ContentType = "text/html; charset=utf-8";
-            await ctx.Response.OutputStream.WriteAsync(bytes, ct);
-            ctx.Response.Close();
-            if (code != null || error != null)
-            {
-                conn.PendingLoginUrl = null;
-                conn.State = "conectando";
-                Changed?.Invoke();
-                return code;
-            }
-        }
-        return null;
+        var result = await _logins.WaitAsync(authorizationUri, ct);
+        conn.PendingLoginUrl = null;
+        conn.State = "conectando";
+        return result;
     }
 
     private static Dictionary<string, McpServerConfig> ParseConfig(string json)
@@ -259,9 +300,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        foreach (var c in _connections.Values)
-            if (c.Client != null) await SafeDispose(c.Client);
-        _connections.Clear();
+        foreach (var name in _connections.Keys) await StopAsync(name);
     }
 }
 
@@ -269,10 +308,12 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
 internal sealed class McpTool : ITool
 {
     private readonly McpClientTool _tool;
+    private readonly string _server;
 
     public McpTool(string server, McpClientTool tool)
     {
         _tool = tool;
+        _server = server;
         Source = "mcp:" + server;
         var name = $"{McpManager.Sanitize(server)}__{McpManager.Sanitize(tool.Name)}";
         if (name.Length > 64) name = name[..64];
@@ -284,6 +325,13 @@ internal sealed class McpTool : ITool
 
     public ToolSpec Spec { get; }
     public string Source { get; }
+
+    /// <summary>
+    /// Só o que o serviço declara como leitura roda direto. Os outros rótulos não bastam: o Google marca como
+    /// inofensivo criar evento (que manda convite) e criar filtro de e-mail.
+    /// </summary>
+    public ApprovalRequest? RequiresApproval(JsonElement arguments) =>
+        _tool.ProtocolTool.Annotations?.ReadOnlyHint == true ? null : Approval.Describe(_server, _tool.ProtocolTool.Name, arguments);
 
     public async Task<string> InvokeAsync(JsonElement arguments, ToolContext context, CancellationToken ct)
     {

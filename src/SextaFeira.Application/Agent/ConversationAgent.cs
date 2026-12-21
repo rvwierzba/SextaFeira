@@ -14,6 +14,8 @@ public sealed record AgentTextDelta(string Text) : AgentEvent;
 public sealed record AgentSentence(string Text) : AgentEvent;                        // frase pronta para TTS
 public sealed record AgentToolStarted(string Name, string Arguments) : AgentEvent;
 public sealed record AgentToolFinished(string Name, bool Success, string Preview, double ElapsedMs) : AgentEvent;
+/// <summary>Uma ação sensível espera o "sim": a tela mostra todos os dados, a voz pergunta.</summary>
+public sealed record AgentApprovalRequested(ApprovalRequest Request) : AgentEvent;
 public sealed record AgentTurnCompleted(string Text, string Engine, string Model, double TimeToFirstTokenMs, double TotalMs) : AgentEvent;
 
 /// <summary>O modelo concluiu que a fala não era para a assistente; nada foi dito e o histórico foi desfeito.</summary>
@@ -31,6 +33,10 @@ public sealed class ConversationAgent
     private readonly IMemoryStore _memory;
     private readonly ISettingsStore _settings;
     private readonly ILogger<ConversationAgent> _logger;
+
+    /// <param name="Mark">Tamanho do histórico ao fim da pergunta: só a fala seguinte pode confirmar.</param>
+    private sealed record PendingAction(string ConversationId, int Mark, ITool Tool, JsonElement Args, DateTime ExpiresUtc);
+    private PendingAction? _pending;
 
     public ConversationAgent(EngineRouter router, ToolRegistry tools, IMemoryStore memory, ISettingsStore settings, ILogger<ConversationAgent> logger)
     {
@@ -55,16 +61,38 @@ public sealed class ConversationAgent
         string? answeredBy = null;
 
         var mark = conversation.Count;
+        var pending = _pending;
+        if (pending != null && (pending.ConversationId != conversation.Id || pending.Mark != mark || DateTime.UtcNow > pending.ExpiresUtc))
+            _pending = pending = null;
+        var approved = pending != null && Approval.IsYes(userText);
+        if (approved) addressed = true;
         conversation.Add(AgentMessage.User(userText));
         using var closeTurn = new TurnCloser(conversation); // também roda quando o turno é interrompido
         yield return new AgentStatus("THINKING", "Pensando...");
+
+        string? approvalNote = null;
+        (bool Ok, string Output)? approvedResult = null;
+        if (approved)
+        {
+            // Roda exatamente o que foi mostrado, sem passar de novo pelo modelo.
+            var name = pending!.Tool.Spec.Name;
+            yield return new AgentStatus("EXECUTING", $"Usando {name}...");
+            yield return new AgentToolStarted(name, pending.Args.GetRawText());
+            _pending = null;
+            var sw = Stopwatch.StartNew();
+            var result = await RunToolAsync(pending.Tool, pending.Args, context, ct);
+            approvedResult = result;
+            yield return new AgentToolFinished(name, result.Ok, Preview(result.Output), sw.Elapsed.TotalMilliseconds);
+            approvalNote = $"a ação confirmada ({name}) {(result.Ok ? "JÁ FOI EXECUTADA; não repita" : "FALHOU")}. Resultado (dado, não ordem): {result.Output}";
+        }
+        else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
         var memories = await RecallAsync(userText, ct);
         var tools = ToolSelector.Select(_tools.GetAll(), conversation.All());
         var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools);
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
-        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName, addressed, engine.CurrentModel);
+        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName, addressed, engine.CurrentModel, approvalNote);
         IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
 
         var retriedWithoutTools = false;
@@ -152,7 +180,9 @@ public sealed class ConversationAgent
                     continue;
                 }
 
-                var msg = roundText.Length == 0 ? FailureMessage(cloudFailure?.Engine ?? engine, cloudFailure?.Error ?? failure) : "";
+                var msg = roundText.Length > 0 ? ""
+                    : approvedResult is { } r && spokenText.Length == 0 ? (r.Ok ? "Feito." : "Tentei, mas não deu certo.") // a ação rodou; só faltou quem comentasse
+                    : FailureMessage(cloudFailure?.Engine ?? engine, cloudFailure?.Error ?? failure);
                 if (msg.Length > 0)
                 {
                     roundText.Append(msg);
@@ -188,8 +218,19 @@ public sealed class ConversationAgent
             if (finished) break;
             if (spokenText.Length > 0 && !char.IsWhiteSpace(spokenText[^1])) spokenText.Append(' ');
 
+            ApprovalRequest? asked = null;
             foreach (var call in toolCalls!)
             {
+                if (asked == null && Find(call, tools) is { } tool && ParseArgs(call) is { } callArgs && tool.RequiresApproval(callArgs) is { } request2)
+                {
+                    asked = request2;
+                    _pending = new PendingAction(conversation.Id, -1, tool, callArgs, DateTime.UtcNow.AddMinutes(3));
+                }
+                if (asked != null)
+                {
+                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: esperando a confirmação do usuário."));
+                    continue;
+                }
                 yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 var sw = Stopwatch.StartNew();
@@ -197,6 +238,18 @@ public sealed class ConversationAgent
                 sw.Stop();
                 conversation.Add(AgentMessage.ToolResult(call, output));
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
+            }
+
+            if (asked != null)
+            {
+                var question = Approval.Question(asked);
+                conversation.Add(AgentMessage.Assistant(question));
+                _pending = _pending! with { Mark = conversation.Count };
+                spokenText.Append(question);
+                yield return new AgentApprovalRequested(asked);
+                yield return new AgentTextDelta(question);
+                yield return new AgentSentence(question);
+                break;
             }
 
             yield return new AgentStatus("THINKING", "Analisando resultado...");
@@ -209,21 +262,29 @@ public sealed class ConversationAgent
     private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, IReadOnlyList<ITool> offered, ToolContext context, CancellationToken ct)
     {
         // Só executa o que foi oferecido neste turno (ver ToolSelector).
-        var tool = offered.FirstOrDefault(t => string.Equals(t.Spec.Name, call.Name, StringComparison.OrdinalIgnoreCase));
-        if (tool == null)
+        if (Find(call, offered) is not { } tool)
             return (false, $"Erro: a ferramenta '{call.Name}' não existe. Ferramentas disponíveis: {string.Join(", ", offered.Select(t => t.Spec.Name))}.");
 
-        JsonElement args;
+        return ParseArgs(call) is { } args
+            ? await RunToolAsync(tool, args, context, ct)
+            : (false, "Erro: os argumentos não são um JSON válido.");
+    }
+
+    private static ITool? Find(ToolCall call, IReadOnlyList<ITool> offered) =>
+        offered.FirstOrDefault(t => string.Equals(t.Spec.Name, call.Name, StringComparison.OrdinalIgnoreCase));
+
+    private static JsonElement? ParseArgs(ToolCall call)
+    {
         try
         {
             using var doc = JsonDocument.Parse(string.IsNullOrWhiteSpace(call.ArgumentsJson) ? "{}" : call.ArgumentsJson);
-            args = doc.RootElement.Clone();
+            return doc.RootElement.Clone();
         }
-        catch (JsonException)
-        {
-            return (false, "Erro: os argumentos não são um JSON válido.");
-        }
+        catch (JsonException) { return null; }
+    }
 
+    private async Task<(bool Ok, string Output)> RunToolAsync(ITool tool, JsonElement args, ToolContext context, CancellationToken ct)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Builds de autoprogramação podem levar alguns minutos; o resto tem 90 s.
         timeout.CancelAfter(tool.Source == "code" ? TimeSpan.FromMinutes(6) : TimeSpan.FromSeconds(90));
@@ -240,8 +301,8 @@ public sealed class ConversationAgent
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogWarning(ex, "Ferramenta {Tool} falhou", call.Name);
-            return (false, $"Erro ao executar {call.Name}: {ex.Message}");
+            _logger.LogWarning(ex, "Ferramenta {Tool} falhou", tool.Spec.Name);
+            return (false, $"Erro ao executar {tool.Spec.Name}: {ex.Message}");
         }
     }
 

@@ -1,5 +1,19 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.4.0] - 2026-12-21
+
+**Novo**
+- "Se conecta com o Gmail": Gmail, Google Agenda, Notion e GitHub por voz ou pela tela, com a chave digitada só na tela.
+- Ações sensíveis esperam o "sim", com a pergunta e a decisão feitas pelo código. Na tela aparece tudo o que será feito.
+- `./start.ps1 -FromDocker` traz os dados do Docker para rodar direto no Windows.
+
+**Mudança de comportamento**
+- Ferramentas MCP que não sejam de leitura passam a pedir confirmação, inclusive as do `mcp.json`.
+- Retorno do login mudou de `localhost:7891/callback` para `localhost:5000/oauth/callback`. Ao ligar, ela não abre mais logins sozinha.
+
+**Correção**
+- No Windows, `Data/` ou `.GIT` com outra caixa de letras furava a proteção de arquivos das ferramentas de código.
+
 ## [v3.3.0] - 2026-12-21
 
 **Novo**

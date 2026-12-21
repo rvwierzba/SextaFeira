@@ -68,10 +68,14 @@ builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
     BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>())
         .Concat(PersonalTools.Create(sp.GetRequiredService<ReminderStore>(), sp.GetRequiredService<ListStore>()))
         .Append(sp.GetRequiredService<BrainSelector>().CreateTool())
+        .Append(sp.GetRequiredService<ConnectionService>().CreateTool())
         .Concat(ComputerTools.Create())
         .Concat(sp.GetRequiredService<CodeTools>().Create())
         .ToList());
 
+builder.Services.AddSingleton(_ => new ConnectionStore());
+builder.Services.AddSingleton<LoginCallbacks>();
+builder.Services.AddSingleton<ConnectionService>();
 builder.Services.AddSingleton<McpManager>();
 builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<McpManager>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<McpManager>());

@@ -143,7 +143,7 @@ public sealed class SystemController : ControllerBase
     [HttpPost("mcp/reload")]
     public async Task<IActionResult> ReloadMcp(CancellationToken ct)
     {
-        await _mcp.ReloadAsync(ct);
+        await _mcp.ReloadAsync();
         return Ok(_mcp.GetStatus());
     }
 

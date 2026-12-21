@@ -96,8 +96,14 @@ public interface ITool
     ToolSpec Spec { get; }
     /// <summary>Origem da ferramenta (ex.: "builtin", "code", "mcp:spotify").</summary>
     string Source { get; }
+    /// <summary>Não nulo quando a ação é sensível (enviar, publicar, apagar): só roda depois do "sim" da pessoa.</summary>
+    ApprovalRequest? RequiresApproval(JsonElement arguments) => null;
     Task<string> InvokeAsync(JsonElement arguments, ToolContext context, CancellationToken ct);
 }
+
+public sealed record ApprovalDetail(string Label, string Value);
+/// <param name="Action">O que será feito, no infinitivo: "apagar a lista compras".</param>
+public sealed record ApprovalRequest(string Action, IReadOnlyList<ApprovalDetail> Details);
 
 /// <summary>Fonte dinâmica de ferramentas (ex.: servidores MCP conectados).</summary>
 public interface IToolProvider

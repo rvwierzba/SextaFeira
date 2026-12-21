@@ -7,18 +7,24 @@ namespace SextaFeira.Infrastructure.Tools;
 public sealed class FunctionTool : ITool
 {
     private readonly Func<JsonElement, ToolContext, CancellationToken, Task<string>> _handler;
+    private readonly Func<JsonElement, string?>? _approval;
 
     public FunctionTool(string source, string name, string description, string parametersSchemaJson,
-        Func<JsonElement, ToolContext, CancellationToken, Task<string>> handler)
+        Func<JsonElement, ToolContext, CancellationToken, Task<string>> handler,
+        Func<JsonElement, string?>? approval = null)
     {
         Source = source;
         using var doc = JsonDocument.Parse(parametersSchemaJson);
         Spec = new ToolSpec(name, description, doc.RootElement.Clone());
         _handler = handler;
+        _approval = approval;
     }
 
     public ToolSpec Spec { get; }
     public string Source { get; }
+
+    public ApprovalRequest? RequiresApproval(JsonElement arguments) =>
+        _approval?.Invoke(arguments) is { } action ? new ApprovalRequest(action, []) : null;
 
     public Task<string> InvokeAsync(JsonElement arguments, ToolContext context, CancellationToken ct) =>
         _handler(arguments, context, ct);

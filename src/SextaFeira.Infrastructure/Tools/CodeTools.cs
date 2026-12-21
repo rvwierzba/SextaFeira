@@ -164,7 +164,8 @@ public sealed class CodeTools
                 if (tracked == 0) { await RunAsync("git", $"checkout -- \"{rel}\"", ct); return "Arquivo restaurado."; }
                 if (File.Exists(full)) { File.Delete(full); return "Arquivo novo removido."; }
                 return "Nada para desfazer.";
-            });
+            },
+            approval: a => a.Str("path") is { Length: > 0 } p ? $"descartar as mudanças não salvas em {p}" : "descartar TODAS as mudanças não salvas do código, inclusive as suas");
 
         yield return new FunctionTool("code", "code_commit",
             "Faz commit de todas as mudanças. SÓ use quando o usuário pedir explicitamente para salvar/commitar.",
@@ -175,7 +176,8 @@ public sealed class CodeTools
                 var msg = a.Required("message").Replace("\"", "'");
                 var (code, output) = await RunAsync("git", $"commit -m \"{msg}\"", ct);
                 return code == 0 ? "Commit feito." : $"Commit falhou: {output}";
-            });
+            },
+            approval: a => $"fazer commit de todas as mudanças, com a mensagem: {a.Str("message")}");
 
         yield return new FunctionTool("code", "restart_myself",
             "Reinicia o seu próprio servidor para aplicar mudanças no backend (só funciona quando iniciado pelo start.ps1). Rode code_build antes.",
@@ -199,7 +201,7 @@ public sealed class CodeTools
         if (!full.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && full != root)
             throw new UnauthorizedAccessException("Caminho fora do repositório.");
         var rel = Path.GetRelativePath(root, full);
-        if (rel.StartsWith(".git") || rel.Split(Path.DirectorySeparatorChar).Contains("data"))
+        if (rel.StartsWith(".git", StringComparison.OrdinalIgnoreCase) || rel.Split(Path.DirectorySeparatorChar).Contains("data", StringComparer.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Esse caminho é protegido.");
         return full;
     }

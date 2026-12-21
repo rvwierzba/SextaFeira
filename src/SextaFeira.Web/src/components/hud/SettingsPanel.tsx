@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { X, RefreshCw, Save, Cpu, Cloud, Mic, Plug, Smartphone, Brain } from 'lucide-react';
 import { Speaker } from '../../lib/speaker';
 import { renameDevice } from '../../lib/device';
+import type { ServiceInfo } from './ConnectServiceCard';
 import type { DeviceSummary } from '../../hooks/useAssistant';
 
 interface EngineStatus { id: string; displayName: string; isLocal: boolean; model: string; available: boolean; detail: string; models?: string[] | null; }
@@ -23,6 +24,7 @@ interface Props {
   speaker: Speaker;
   devices: DeviceSummary[];
   deviceName: string;
+  onConnect: (serviceId: string) => void;
 }
 
 const card: React.CSSProperties = { padding: 14, display: 'flex', flexDirection: 'column', gap: 10 };
@@ -40,9 +42,10 @@ const ENGINE_KEYS: Record<string, 'Groq' | 'OpenAI' | 'Anthropic' | 'Gemini' | '
   ollama: 'Ollama', groq: 'Groq', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
 };
 
-export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName }) => {
+export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect }) => {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [settings, setSettings] = useState<any>(null);
+  const [services, setServices] = useState<ServiceInfo[]>([]);
   const [mcpText, setMcpText] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -59,6 +62,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
         fetch('/api/mcp/config').then(r => (r.ok ? r.text() : '')),
       ]);
       setStatus(st); setSettings(se); setMcpText(mc);
+      if (st.canConfigure) fetch('/api/connections').then(r => r.json()).then(c => setServices(c.services)).catch(() => {});
       for (const e of (st as SystemStatus).engines.filter(x => !x.isLocal && x.available))
         fetch(`/api/brain?engine=${e.id}`).then(r => r.json()).then(b => setModels(m => ({ ...m, [e.id]: b.models ?? [] }))).catch(() => {});
     } catch (e) {
@@ -262,15 +266,22 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
 
             {/* MCP */}
             <section className="hud-panel" style={{ ...card, gridColumn: '1 / -1' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Plug size={14} color="#00f0ff" /> <strong>Serviços conectados (MCP)</strong>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Plug size={14} color="#00f0ff" /> <strong>Serviços</strong>
                 <span style={{ fontSize: '0.72rem', color: '#7fa8c0' }}>{status.tools.length} ferramentas disponíveis no total</span></div>
-              {status.mcp.length === 0 && <div style={{ fontSize: '0.8rem', color: '#7fa8c0' }}>Nenhum servidor ativo. Edite o JSON abaixo (mesmo formato do Claude Desktop/Cursor) e tire o "_" do nome para ativar.</div>}
-              {status.mcp.map(m => (
+              {services.length === 0 && <div style={{ fontSize: '0.8rem', color: '#7fa8c0' }}>Conecte serviços no computador principal.</div>}
+              {services.map(s => (
+                <div key={s.id} style={{ fontSize: '0.85rem', display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button style={button} onClick={() => onConnect(s.id)}>{s.state === 'desconectado' ? 'CONECTAR' : 'ABRIR'}</button>
+                  <strong>{s.name}</strong> <span style={{ color: '#7fa8c0' }}>{s.state === 'desconectado' ? s.does : s.state}</span>
+                </div>
+              ))}
+              <span style={label}>Outros servidores MCP (avançado, mesmo formato do Claude Desktop e do Cursor)</span>
+              {status.mcp.filter(m => !services.some(s => s.id === m.name)).map(m => (
                 <div key={m.name} style={{ fontSize: '0.82rem', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
                   <strong>{m.name}</strong> <span className="hud-badge">{m.transport}</span>
                   <span className={`hud-badge ${m.state === 'conectado' ? 'hud-badge-success' : m.state === 'erro' ? 'hud-badge-danger' : 'hud-badge-warning'}`}>{m.state}</span>
                   <span style={{ color: '#7fa8c0' }}>{m.detail}</span>
-                  {m.pendingLoginUrl && <a href={m.pendingLoginUrl} target="_blank" rel="noreferrer" style={{ color: '#ffd27f' }}>fazer login</a>}
+                  {m.pendingLoginUrl && <a href={m.pendingLoginUrl} target="_blank" rel="noopener noreferrer" style={{ color: '#ffd27f' }}>fazer login</a>}
                 </div>
               ))}
               <textarea style={{ ...input, minHeight: 180, resize: 'vertical' }} value={mcpText} onChange={e => setMcpText(e.target.value)} spellCheck={false} />
