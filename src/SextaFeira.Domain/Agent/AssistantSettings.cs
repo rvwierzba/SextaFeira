@@ -8,19 +8,24 @@ public sealed class AssistantSettings
     public string AssistantName { get; set; } = "Sexta-Feira";
     public string UserName { get; set; } = "";
 
-    /// <summary>Engine ativa: "ollama" (padrão, local), "openai", "anthropic" ou "gemini".</summary>
-    public string ActiveEngine { get; set; } = "ollama";
+    /// <summary>"auto" (padrão: Groq e Gemini gratuitos se houver chave, depois Ollama local) ou uma engine fixa:
+    /// "groq", "gemini", "ollama", "openai", "anthropic".</summary>
+    public string ActiveEngine { get; set; } = "auto";
 
     /// <summary>Se a engine em nuvem falhar, responde com o modelo local.</summary>
     public bool FallbackToLocal { get; set; } = true;
 
     public OllamaSettings Ollama { get; set; } = new();
+    public CloudEngineSettings Groq { get; set; } = new() { Model = "openai/gpt-oss-120b", BaseUrl = "https://api.groq.com/openai/v1" };
     public CloudEngineSettings OpenAI { get; set; } = new() { Model = "gpt-4o-mini", BaseUrl = "https://api.openai.com/v1" };
     public CloudEngineSettings Anthropic { get; set; } = new() { Model = "claude-opus-5-5", BaseUrl = "https://api.anthropic.com" };
-    public CloudEngineSettings Gemini { get; set; } = new() { Model = "gemini-2.5-flash", BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai" };
+    public CloudEngineSettings Gemini { get; set; } = new() { Model = "gemini-3.8-flash", BaseUrl = "https://generativelanguage.googleapis.com/v1beta/openai" };
 
     /// <summary>Opcional: URL de um SearXNG próprio (ex.: http://localhost:8080) para busca web completa sem chave.</summary>
     public string SearxngUrl { get; set; } = "";
+
+    /// <summary>Depois de quantas horas parada a próxima fala começa uma conversa nova (0 = nunca).</summary>
+    public int NewConversationAfterHours { get; set; } = 6;
 
     public VoiceSettings Voice { get; set; } = new();
     public SelfCodeSettings SelfCode { get; set; } = new();
@@ -30,7 +35,7 @@ public sealed class OllamaSettings
 {
     public string BaseUrl { get; set; } = "http://localhost:11434";
     /// <summary>Modelo de chat. Precisa suportar tool calling (llama3.1, qwen2.5, qwen3, mistral-nemo...).</summary>
-    public string Model { get; set; } = "llama3.1:8b";
+    public string Model { get; set; } = "qwen3:4b";
     public string EmbeddingModel { get; set; } = "nomic-embed-text";
     public int ContextLength { get; set; } = 6144;
     /// <summary>Mantém o modelo carregado na GPU entre turnos (evita 5-10 s de recarga).</summary>
@@ -57,13 +62,19 @@ public sealed class VoiceSettings
     /// <summary>Modelo Whisper local: tiny, base, small, medium, large-v3-turbo.</summary>
     public string WhisperModel { get; set; } = "small";
 
+    /// <summary>
+    /// Refaz com o Whisper large-v3-turbo da Groq (gratuito) a transcrição das falas dirigidas à assistente.
+    /// Desligado por padrão porque envia esse áudio para a nuvem. Conversas ignoradas nunca saem do computador.
+    /// </summary>
+    public bool CloudTranscription { get; set; } = false;
+
     public List<string> WakeWords { get; set; } = ["sexta-feira", "sexta feira", "sexta", "sextafeira", "friday"];
 
     /// <summary>Exige a palavra de ativação para iniciar uma conversa.</summary>
     public bool RequireWakeWord { get; set; } = true;
 
     /// <summary>Depois de uma resposta, por quantos segundos dá para continuar falando sem repetir a palavra de ativação.</summary>
-    public int FollowUpWindowSeconds { get; set; } = 25;
+    public int FollowUpWindowSeconds { get; set; } = 15;
 }
 
 public sealed class SelfCodeSettings

@@ -48,6 +48,7 @@ public class WakeWordTests
     [InlineData("Hey Friday, what's up", "what's up")]
     [InlineData("Sesta-Feira, qual é a capital do Japão?", "qual é a capital do Japão?")]
     [InlineData("Cesta feira, toca música", "toca música")]
+    [InlineData("Que horas são, Sexta-Feira?", "Que horas são")]
     public void Detecta_e_remove_palavra_de_ativacao(string input, string expected)
     {
         Assert.True(WakeWord.TryStrip(input, Words, out var command));
@@ -59,6 +60,8 @@ public class WakeWordTests
     [InlineData("vamos sair na sexta-feira à noite")]
     [InlineData("que horas são?")]
     [InlineData("festa hoje à noite?")]
+    [InlineData("a loja abre quinta, sexta-feira")]
+    [InlineData("eu viajo na sexta-feira")]
     [InlineData("testa esse código pra mim")]
     public void Nao_ativa_quando_sexta_e_so_um_dia_da_semana(string input)
     {

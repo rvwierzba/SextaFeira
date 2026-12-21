@@ -16,42 +16,15 @@ public sealed record AgentToolStarted(string Name, string Arguments) : AgentEven
 public sealed record AgentToolFinished(string Name, bool Success, string Preview, double ElapsedMs) : AgentEvent;
 public sealed record AgentTurnCompleted(string Text, string Engine, string Model, double TimeToFirstTokenMs, double TotalMs) : AgentEvent;
 
-/// <summary>Histórico de uma conversa (compartilhado por todos os dispositivos do usuário).</summary>
-public sealed class Conversation
-{
-    private readonly List<AgentMessage> _messages = [];
-    private readonly object _lock = new();
-
-    public string Id { get; }
-    public DateTime LastActivityUtc { get; private set; } = DateTime.UtcNow;
-
-    public Conversation(string id) => Id = id;
-
-    public void Add(AgentMessage message)
-    {
-        lock (_lock) { _messages.Add(message); LastActivityUtc = DateTime.UtcNow; }
-    }
-
-    public IReadOnlyList<AgentMessage> Snapshot(int maxMessages)
-    {
-        lock (_lock)
-        {
-            if (_messages.Count <= maxMessages) return _messages.ToList();
-            // Corta no início de uma mensagem do usuário para nunca deixar um resultado de ferramenta órfão.
-            var start = _messages.Count - maxMessages;
-            while (start < _messages.Count && _messages[start].Role != Roles.User) start++;
-            return _messages.Skip(start).ToList();
-        }
-    }
-
-    public void Clear() { lock (_lock) _messages.Clear(); }
-}
+/// <summary>O modelo concluiu que a fala não era para a assistente; nada foi dito e o histórico foi desfeito.</summary>
+public sealed record AgentIgnored : AgentEvent;
 
 public sealed class ConversationAgent
 {
     private const int MaxToolRounds = 6;
-    private const int MaxHistoryMessages = 30;
-    private const int MaxToolOutputChars = 6000;
+    private const int MaxHistoryMessages = 24;
+    private const int MaxToolOutputChars = 4000;
+    private const int MaxCodeOutputChars = 12000;
 
     private readonly EngineRouter _router;
     private readonly ToolRegistry _tools;
@@ -73,23 +46,26 @@ public sealed class ConversationAgent
         string userText,
         ToolContext context,
         string? deviceName = null,
+        bool addressed = true,
         [EnumeratorCancellation] CancellationToken ct = default)
     {
         var settings = _settings.Current;
         var total = Stopwatch.StartNew();
         double ttft = -1;
 
+        var mark = conversation.Count;
         conversation.Add(AgentMessage.User(userText));
+        using var closeTurn = new TurnCloser(conversation); // também roda quando o turno é interrompido
         yield return new AgentStatus("THINKING", "Pensando...");
 
         var memories = await RecallAsync(userText, ct);
-        var tools = _tools.GetAll();
+        var tools = ToolSelector.Select(_tools.GetAll(), conversation.All());
         var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools);
-        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName);
+        var contextNote = SystemPromptBuilder.BuildContextNote(settings, memories, deviceName, addressed);
         IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
 
-        var engine = _router.ResolveActive();
-        var usedFallback = false;
+        var engines = new Queue<IChatEngine>(_router.ResolveChain());
+        var engine = engines.Dequeue();
         var retriedWithoutTools = false;
         var spokenText = new StringBuilder();
 
@@ -102,6 +78,8 @@ public sealed class ConversationAgent
             List<ToolCall>? toolCalls = null;
             EngineStateCaptured? engineState = null;
             Exception? failure = null;
+            // Só na primeira rodada, e só se a pessoa não chamou pelo nome.
+            var marker = new IgnoreMarker(enabled: !addressed && round == 0);
 
             await using (var enumerator = engine.StreamChatAsync(request, ct).GetAsyncEnumerator(ct))
             {
@@ -120,9 +98,11 @@ public sealed class ConversationAgent
                     {
                         case TextDelta d when d.Text.Length > 0:
                             if (ttft < 0) ttft = total.Elapsed.TotalMilliseconds;
-                            roundText.Append(d.Text);
-                            yield return new AgentTextDelta(d.Text);
-                            foreach (var sentence in splitter.Push(d.Text))
+                            var visible = marker.Push(d.Text);
+                            if (visible.Length == 0) break;
+                            roundText.Append(visible);
+                            yield return new AgentTextDelta(visible);
+                            foreach (var sentence in splitter.Push(visible))
                             {
                                 var clean = SpeechText.Clean(sentence);
                                 if (clean.Length > 0) yield return new AgentSentence(clean);
@@ -138,22 +118,34 @@ public sealed class ConversationAgent
                 }
             }
 
+            if (marker.Ignored && failure == null)
+            {
+                conversation.TruncateTo(mark);
+                yield return new AgentIgnored();
+                yield break;
+            }
+            if (marker.Flush() is { Length: > 0 } held)
+            {
+                roundText.Append(held);
+                yield return new AgentTextDelta(held);
+                foreach (var sentence in splitter.Push(held))
+                    if (SpeechText.Clean(sentence) is { Length: > 0 } clean) yield return new AgentSentence(clean);
+            }
+
             if (failure != null)
             {
                 _logger.LogWarning(failure, "Engine {Engine} falhou.", engine.Id);
-                // Fallback para o modelo local apenas se nada foi dito ainda neste turno.
-                if (!engine.IsLocal && settings.FallbackToLocal && !usedFallback && roundText.Length == 0 && spokenText.Length == 0)
+                _router.ReportFailure(engine, failure);
+                // Passa para o próximo cérebro se esta rodada ainda não disse nada (ferramentas já executadas continuam valendo).
+                if (roundText.Length == 0 && engines.TryDequeue(out var next))
                 {
-                    usedFallback = true;
-                    engine = _router.Local;
-                    yield return new AgentStatus("THINKING", $"{failure.Message} — usando o modelo local.");
-                    round--; // repete a rodada com a engine local
+                    yield return new AgentStatus("THINKING", $"{engine.DisplayName} falhou; tentando {next.DisplayName}...");
+                    engine = next;
+                    round--;
                     continue;
                 }
 
-                var msg = roundText.Length == 0
-                    ? $"Desculpa, não consegui falar com o modelo {engine.DisplayName}. {ShortError(failure)}"
-                    : "";
+                var msg = roundText.Length == 0 ? FailureMessage(engine, failure) : "";
                 if (msg.Length > 0)
                 {
                     roundText.Append(msg);
@@ -194,7 +186,7 @@ public sealed class ConversationAgent
                 yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 var sw = Stopwatch.StartNew();
-                var (ok, output) = await ExecuteToolAsync(call, context, ct);
+                var (ok, output) = await ExecuteToolAsync(call, tools, context, ct);
                 sw.Stop();
                 conversation.Add(AgentMessage.ToolResult(call, output));
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
@@ -207,11 +199,12 @@ public sealed class ConversationAgent
         yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
     }
 
-    private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, ToolContext context, CancellationToken ct)
+    private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, IReadOnlyList<ITool> offered, ToolContext context, CancellationToken ct)
     {
-        var tool = _tools.Find(call.Name);
+        // Só executa o que foi oferecido neste turno (ver ToolSelector).
+        var tool = offered.FirstOrDefault(t => string.Equals(t.Spec.Name, call.Name, StringComparison.OrdinalIgnoreCase));
         if (tool == null)
-            return (false, $"Erro: a ferramenta '{call.Name}' não existe. Ferramentas disponíveis: {string.Join(", ", _tools.GetAll().Select(t => t.Spec.Name))}.");
+            return (false, $"Erro: a ferramenta '{call.Name}' não existe. Ferramentas disponíveis: {string.Join(", ", offered.Select(t => t.Spec.Name))}.");
 
         JsonElement args;
         try
@@ -230,8 +223,9 @@ public sealed class ConversationAgent
         try
         {
             var output = await tool.InvokeAsync(args, context, timeout.Token);
-            if (output.Length > MaxToolOutputChars) output = output[..MaxToolOutputChars] + "\n…(saída truncada)";
-            return (true, output);
+            var limit = tool.Source == "code" ? MaxCodeOutputChars : MaxToolOutputChars;
+            if (output.Length > limit) output = output[..limit] + "\n…(saída truncada)";
+            return (!output.StartsWith("Erro", StringComparison.Ordinal), output);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
@@ -265,6 +259,23 @@ public sealed class ConversationAgent
 
     private static string Preview(string s) => s.Length <= 160 ? s : s[..160] + "…";
 
-    private static string ShortError(Exception ex) =>
-        ex is HttpRequestException ? "O serviço não respondeu." : ex.Message.Length > 120 ? ex.Message[..120] : ex.Message;
+    private static string FailureMessage(IChatEngine engine, Exception ex)
+    {
+        if (engine.IsLocal)
+            return "Estou sem cérebro no momento: nenhum modelo de linguagem respondeu. Abra as configurações e cole uma chave gratuita da Groq ou do Gemini, ou instale o Ollama.";
+        return ex is HttpRequestException { StatusCode: { } code }
+            ? (int)code switch
+            {
+                401 or 403 => $"A chave do {engine.DisplayName} foi recusada. Confira nas configurações.",
+                429 => $"O limite do {engine.DisplayName} acabou por enquanto. Tente de novo daqui a pouco.",
+                413 => $"A conversa ficou grande demais para o plano do {engine.DisplayName}. Comece uma conversa nova.",
+                _ => $"O {engine.DisplayName} respondeu com o erro {(int)code}.",
+            }
+            : $"Não consegui falar com o {engine.DisplayName}. Pode ser a internet.";
+    }
+
+    private sealed class TurnCloser(Conversation conversation) : IDisposable
+    {
+        public void Dispose() => conversation.CloseOpenTurn();
+    }
 }

@@ -30,7 +30,9 @@ public sealed class AssistantHub : Hub
 
     public void PlaybackFinished() => _session.PlaybackFinished(Context.ConnectionId);
 
-    public Task ClearConversation() => _session.ClearConversationAsync();
+    public Task NewConversation() => _session.NewConversationAsync();
+
+    public Task<bool> OpenConversation(string id) => _session.OpenConversationAsync(id);
 
     public override Task OnDisconnectedAsync(Exception? exception) => _session.UnregisterAsync(Context.ConnectionId);
 }

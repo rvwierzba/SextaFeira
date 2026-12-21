@@ -8,6 +8,7 @@ interface EngineStatus { id: string; displayName: string; isLocal: boolean; mode
 interface McpStatus { name: string; transport: string; state: string; detail: string; toolCount: number; pendingLoginUrl?: string | null; }
 interface SystemStatus {
   activeEngine: string;
+  canConfigure: boolean;
   engines: EngineStatus[];
   stt: { ready: boolean; status: string };
   tts: { status: string };
@@ -35,8 +36,8 @@ const button: React.CSSProperties = {
   padding: '7px 12px', cursor: 'pointer', fontFamily: 'var(--hud-font-orbitron)', fontSize: '0.68rem', display: 'inline-flex', alignItems: 'center', gap: 6,
 };
 
-const ENGINE_KEYS: Record<string, 'OpenAI' | 'Anthropic' | 'Gemini' | 'Ollama'> = {
-  ollama: 'Ollama', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
+const ENGINE_KEYS: Record<string, 'Groq' | 'OpenAI' | 'Anthropic' | 'Gemini' | 'Ollama'> = {
+  ollama: 'Ollama', groq: 'Groq', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
 };
 
 export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName }) => {
@@ -53,7 +54,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
       const [st, se, mc] = await Promise.all([
         fetch('/api/status').then(r => r.json()),
         fetch('/api/settings').then(r => r.json()),
-        fetch('/api/mcp/config').then(r => r.text()),
+        fetch('/api/mcp/config').then(r => (r.ok ? r.text() : '')),
       ]);
       setStatus(st); setSettings(se); setMcpText(mc);
     } catch (e) {
@@ -104,6 +105,14 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
     refresh();
   };
 
+  const testEngine = async (id: string) => {
+    setMessage('Testando...');
+    try {
+      const r = await fetch(`/api/engines/${id}/test`, { method: 'POST' }).then(x => x.json());
+      setMessage(`${id}: ${r.detail ?? r.error}`);
+    } catch (e) { setMessage(`Não consegui testar: ${e}`); }
+  };
+
   const testVoice = () => {
     speaker.preferredVoices = settings?.voice?.preferredVoices ?? speaker.preferredVoices;
     speaker.rate = settings?.voice?.speechRate ?? 1.1;
@@ -127,6 +136,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
           </div>
         </div>
 
+        {status && !status.canConfigure && <div role="note" style={{ padding: '8px 16px', color: '#9fc3d8', fontSize: '0.82rem' }}>Neste aparelho as configurações são só para consulta. Para alterar, abra http://localhost:5000 no computador principal.</div>}
         {message && <div style={{ padding: '8px 16px', color: '#ffd27f', fontSize: '0.82rem' }}>{message}</div>}
         {!settings || !status ? <div style={{ padding: 24, color: '#7fa8c0' }}>Carregando...</div> : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12, padding: 12 }}>
@@ -135,6 +145,12 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
             <section className="hud-panel" style={card}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Brain size={14} color="#00f0ff" /> <strong>Cérebro (LLM)</strong></div>
               <span style={label}>Engine ativa</span>
+              <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: '0.85rem' }}>
+                <input type="radio" name="engine" checked={settings.activeEngine === 'auto'} onChange={() => update('activeEngine', 'auto')} />
+                <span>Automático (recomendado)
+                  <div style={{ fontSize: '0.72rem', color: '#7fa8c0' }}>Usa os gratuitos: Groq, depois Gemini, depois o modelo local. Troca sozinha se um atingir o limite. Nunca usa serviço pago.</div>
+                </span>
+              </label>
               {status.engines.map(e => (
                 <label key={e.id} style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: '0.85rem' }}>
                   <input type="radio" name="engine" checked={settings.activeEngine === e.id} onChange={() => update('activeEngine', e.id)} />
@@ -160,7 +176,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                   .filter(m => !m.includes('embed'))
                   .map(m => <option key={m} value={m}>{m}</option>)}
               </select>
-              {(['openai', 'anthropic', 'gemini'] as const).map(id => {
+              {(['groq', 'gemini', 'openai', 'anthropic'] as const).map(id => {
                 const key = ENGINE_KEYS[id].charAt(0).toLowerCase() + ENGINE_KEYS[id].slice(1);
                 const cfg = settings[key];
                 return (
@@ -168,6 +184,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                     <span style={{ ...label, gridColumn: '1 / -1' }}>{status.engines.find(e => e.id === id)?.displayName}</span>
                     <input style={input} placeholder="modelo" value={cfg.model} onChange={e => update(`${key}.model`, e.target.value)} />
                     <input style={input} placeholder="chave da API" type="password" value={cfg.apiKey} onChange={e => update(`${key}.apiKey`, e.target.value)} />
+                    <button style={{ ...button, gridColumn: '1 / -1', justifyContent: 'center' }} disabled={!status.canConfigure} onClick={() => testEngine(id)}>TESTAR (SALVE ANTES)</button>
                   </div>
                 );
               })}
@@ -189,6 +206,10 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
               <select style={input} value={settings.voice.whisperModel} onChange={e => update('voice.whisperModel', e.target.value)}>
                 {['tiny', 'base', 'small', 'medium', 'large-v3-turbo'].map(m => <option key={m}>{m}</option>)}
               </select>
+              <label style={{ display: 'flex', gap: 8, fontSize: '0.8rem' }}>
+                <input type="checkbox" checked={settings.voice.cloudTranscription} onChange={e => update('voice.cloudTranscription', e.target.checked)} />
+                <span>Transcrição de alta precisão na Groq (grátis, precisa da chave). Envia para a nuvem só o áudio das falas dirigidas a ela.</span>
+              </label>
               <span style={label}>Voz neste dispositivo</span>
               <select style={input} value={speaker.pickVoice()?.name ?? ''} onChange={e => update('voice.preferredVoices', [e.target.value, ...settings.voice.preferredVoices.filter((v: string) => v !== e.target.value)])}>
                 {voices.length === 0 && <option>Nenhuma voz em português encontrada</option>}
@@ -231,13 +252,13 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                 </div>
               ))}
               <textarea style={{ ...input, minHeight: 180, resize: 'vertical' }} value={mcpText} onChange={e => setMcpText(e.target.value)} spellCheck={false} />
-              <div><button style={button} onClick={saveMcp}><Plug size={12} /> SALVAR E RECONECTAR MCP</button></div>
+              <div><button style={button} onClick={saveMcp} disabled={!status.canConfigure}><Plug size={12} /> SALVAR E RECONECTAR MCP</button></div>
             </section>
           </div>
         )}
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '0 16px 16px' }}>
-          <button style={{ ...button, opacity: saving ? 0.6 : 1 }} onClick={save} disabled={saving || !settings}><Save size={12} /> SALVAR CONFIGURAÇÕES</button>
+          <button style={{ ...button, opacity: saving ? 0.6 : 1 }} onClick={save} disabled={saving || !settings || !status?.canConfigure}><Save size={12} /> SALVAR CONFIGURAÇÕES</button>
         </div>
       </div>
     </div>

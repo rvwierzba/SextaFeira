@@ -52,6 +52,8 @@ public sealed class SystemController : ControllerBase
         return Ok(new
         {
             activeEngine = _router.ResolveActive().Id,
+            brainReady = _router.ResolveChain().Any(e => engines.First(x => x.Id == e.Id).Available),
+            canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext),
             engines,
             stt = new { ready = _stt.IsReady, status = _stt.Status },
             tts = new { status = _tts.Status },
@@ -72,15 +74,37 @@ public sealed class SystemController : ControllerBase
     {
         var current = _settings.Current;
         // Campos mascarados significam "não alterar".
+        incoming.Groq.ApiKey = Unmask(incoming.Groq.ApiKey, current.Groq.ApiKey);
         incoming.OpenAI.ApiKey = Unmask(incoming.OpenAI.ApiKey, current.OpenAI.ApiKey);
         incoming.Anthropic.ApiKey = Unmask(incoming.Anthropic.ApiKey, current.Anthropic.ApiKey);
         incoming.Gemini.ApiKey = Unmask(incoming.Gemini.ApiKey, current.Gemini.ApiKey);
-        if (_router.Find(incoming.ActiveEngine) == null)
+        if (incoming.ActiveEngine != EngineRouter.Auto && _router.Find(incoming.ActiveEngine) == null)
             return BadRequest(new { error = $"Engine desconhecida: {incoming.ActiveEngine}" });
 
         await _settings.SaveAsync(incoming, ct);
         return Ok(MaskKeys(JsonSettingsStore.Clone(incoming)));
     }
+
+    /// <summary>Faz um pedido mínimo de verdade ao cérebro escolhido, para validar chave e modelo.</summary>
+    [HttpPost("engines/{id}/test")]
+    public async Task<IActionResult> TestEngine(string id, CancellationToken ct)
+    {
+        if (_router.Find(id) is not { } engine) return NotFound(new { error = "Engine desconhecida." });
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(60));
+            var text = new System.Text.StringBuilder();
+            await foreach (var e in engine.StreamChatAsync(new ChatRequest("Responda em português.", [AgentMessage.User("Diga apenas: funcionando")], [], MaxTokens: 200), timeout.Token))
+                if (e is TextDelta d) text.Append(d.Text);
+            return Ok(new { ok = text.Length > 0, detail = text.Length > 0 ? $"Respondeu em {sw.Elapsed.TotalSeconds:0.0} s." : "Conectou, mas a resposta veio vazia." });
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested) { return Ok(new { ok = false, detail = ex.Message }); }
+    }
+
+    [HttpGet("conversations")]
+    public IActionResult Conversations() => Ok(new { current = _session.Conversation.Id, items = _session.ListConversations() });
 
     [HttpGet("mcp/config")]
     public IActionResult GetMcpConfig() => Content(_mcp.ReadConfigText(), "application/json");
@@ -126,6 +150,7 @@ public sealed class SystemController : ControllerBase
 
     private static AssistantSettings MaskKeys(AssistantSettings s)
     {
+        s.Groq.ApiKey = MaskKey(s.Groq.ApiKey);
         s.OpenAI.ApiKey = MaskKey(s.OpenAI.ApiKey);
         s.Anthropic.ApiKey = MaskKey(s.Anthropic.ApiKey);
         s.Gemini.ApiKey = MaskKey(s.Gemini.ApiKey);

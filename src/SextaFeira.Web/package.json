@@ -9,13 +9,15 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@microsoft/signalr": "^8.0.7",
+    "@ricky0123/vad-web": "0.0.31",
+    "@types/three": "^0.169.0",
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.453.0",
+    "onnxruntime-web": "1.31.1",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.169.0",
-    "@types/three": "^0.169.0",
-    "@microsoft/signalr": "^8.0.7",
-    "lucide-react": "^0.453.0",
-    "clsx": "^2.1.1"
+    "three": "^0.169.0"
   },
   "devDependencies": {
     "@types/react": "^18.3.11",

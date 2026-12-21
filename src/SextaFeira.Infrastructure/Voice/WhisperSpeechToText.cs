@@ -107,7 +107,7 @@ public sealed class WhisperSpeechToText : ISpeechToText, IHostedService, IDispos
 
     private const string Prompt = "Sexta-Feira, assistente pessoal. Conversa em português do Brasil.";
 
-    private static bool IsHallucination(string text)
+    internal static bool IsHallucination(string text)
     {
         var t = text.Trim().ToLowerInvariant();
         if (t.Length == 0) return true;
@@ -115,7 +115,9 @@ public sealed class WhisperSpeechToText : ISpeechToText, IHostedService, IDispos
         var withoutTags = Regex.Replace(t, @"\[[^\]]*\]|\([^)]*\)|\*[^*]*\*|♪", "").Trim(' ', '.', ',', '!', '?', '-');
         if (withoutTags.Length == 0) return true;
         // Em silêncio o Whisper às vezes "lê" o próprio texto-guia.
-        if (Prompt.ToLowerInvariant().Contains(t.TrimEnd('.', '!', ' '))) return true;
+        // (Só frases longas: o nome "Sexta-Feira" sozinho também está no texto-guia e é a chamada mais comum.)
+        var bare = t.TrimEnd('.', '!', ' ');
+        if (bare.Length >= 24 && Prompt.Contains(bare, StringComparison.OrdinalIgnoreCase)) return true;
         return Hallucinations.Any(h => t == h || (h.Length > 12 && t.Contains(h)));
     }
 

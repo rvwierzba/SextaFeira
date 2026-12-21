@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as signalR from '@microsoft/signalr';
 import { AgentVisualState } from '../components/3d/HologramCoreCanvas';
-import { MicCapture, pcmToBase64 } from '../lib/micCapture';
+import { pcmToBase64 } from '../lib/micCapture';
+import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
 import { getDevice } from '../lib/device';
 
@@ -15,6 +16,8 @@ export interface LogEntry {
 }
 
 export interface DeviceSummary { deviceId: string; name: string; kind: string; micActive: boolean; }
+
+export interface ConversationInfo { id: string; title: string; }
 
 type ConnState = 'connecting' | 'online' | 'offline';
 
@@ -34,8 +37,11 @@ export function useAssistant() {
   const [devices, setDevices] = useState<DeviceSummary[]>([]);
   const [lastLatency, setLastLatency] = useState<{ engine: string; model: string; ttftMs: number; totalMs: number } | null>(null);
 
+  const [conversation, setConversation] = useState<ConversationInfo | null>(null);
+  const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
+
   const hubRef = useRef<signalR.HubConnection | null>(null);
-  const micRef = useRef<MicCapture | null>(null);
+  const micRef = useRef<VoiceCapture | null>(null);
   const speakerRef = useRef<Speaker | null>(null);
   const busyRef = useRef(false); // há um turno em andamento
   const currentTurnRef = useRef<string | null>(null);
@@ -69,6 +75,24 @@ export function useAssistant() {
     const t = window.setInterval(() => setLevel(Math.max(micLevelRef.current, speakLevelRef.current)), 60);
     return () => clearInterval(t);
   }, []);
+
+  const refreshBrain = useCallback(async () => {
+    try {
+      const s = await fetch('/api/status').then(r => r.json());
+      setBrain({ ready: s.brainReady, canConfigure: s.canConfigure });
+    } catch { /* sem conexão: o indicador de conexão já mostra */ }
+  }, []);
+
+  // Voz e velocidade salvas valem desde o início, não só depois de abrir as configurações.
+  useEffect(() => {
+    if (connection !== 'online') return;
+    refreshBrain();
+    fetch('/api/settings').then(r => r.json()).then(s => {
+      if (!speakerRef.current) return;
+      speakerRef.current.preferredVoices = s.voice.preferredVoices;
+      speakerRef.current.rate = s.voice.speechRate;
+    }).catch(() => {});
+  }, [connection, refreshBrain]);
 
   // ── Conexão ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -128,7 +152,23 @@ export function useAssistant() {
     hub.on('stopAudio', () => speakerRef.current?.stop());
     hub.on('notice', (msg: string) => { pushLog({ kind: 'notice', text: msg }); setStatusText(msg); });
     hub.on('devices', (list: DeviceSummary[]) => setDevices(list));
-    hub.on('conversationCleared', () => { setLog([]); setLastUser(''); setAssistantText(''); });
+    // Conversa atual: ao conectar, ao trocar ou ao começar uma nova.
+    hub.on('conversation', (c: { id: string; title: string; messages: { role: 'user' | 'assistant'; text: string }[] }) => {
+      setConversation({ id: c.id, title: c.title });
+      setLog(c.messages.map(m => ({ id: uid(), kind: m.role, text: m.text })));
+      setLastUser(''); setAssistantText('');
+    });
+    // A fala tinha sido aceita, mas o modelo entendeu que era conversa com outra pessoa.
+    hub.on('notForMe', (t: { text: string; targetDeviceId: string }) => {
+      busyRef.current = false;
+      setLastUser('');
+      setLog(prev => {
+        const i = prev.map(e => e.kind === 'user').lastIndexOf(true);
+        return i < 0 ? prev : prev.map((e, k) => (k === i ? { ...e, kind: 'ignored' as const, detail: 'não parecia ser comigo' } : e));
+      });
+      setAgentState(micRef.current?.active ? 'LISTENING' : 'IDLE');
+      setStatusText(micRef.current?.active ? 'Ouvindo...' : 'Pronta.');
+    });
 
     hub.onreconnecting(() => { setConnection('connecting'); setStatusText('Reconectando...'); });
     hub.onreconnected(() => { setConnection('online'); setStatusText('Reconectada.'); register(); });
@@ -159,17 +199,12 @@ export function useAssistant() {
     setMicError(null);
     speakerRef.current?.unlock();
     if (!micRef.current) {
-      micRef.current = new MicCapture({
+      micRef.current = new VoiceCapture({
         isAssistantSpeaking: () => speakerRef.current?.isSpeaking ?? false,
         onLevel: l => { micLevelRef.current = l; },
-        onSpeechStart: strength => {
-          // Barge-in: falar por cima interrompe a resposta.
-          if (speakerRef.current?.isSpeaking && strength > 1.2) {
-            speakerRef.current.stop();
-            hubRef.current?.invoke('Interrupt').catch(() => {});
-          }
-          if (!busyRef.current) setAgentState('LISTENING');
-        },
+        // Falar por cima NÃO corta a resposta na hora: o núcleo primeiro entende se era com ela
+        // ("Sexta-Feira, ..." ou "para") e só então manda parar. Assim, conversa ao lado não a interrompe.
+        onSpeechStart: () => { if (!busyRef.current && !speakerRef.current?.isSpeaking) setAgentState('LISTENING'); },
         onUtterance: pcm => {
           const hub = hubRef.current;
           if (hub?.state !== signalR.HubConnectionState.Connected) return;
@@ -211,10 +246,11 @@ export function useAssistant() {
     hubRef.current?.invoke('Interrupt').catch(() => {});
   }, []);
 
-  const clearConversation = useCallback(() => hubRef.current?.invoke('ClearConversation').catch(() => {}), []);
+  const newConversation = useCallback(() => { hubRef.current?.invoke('NewConversation').catch(() => {}); }, []);
+  const openConversation = useCallback((id: string) => { hubRef.current?.invoke('OpenConversation', id).catch(() => {}); }, []);
 
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser, assistantText, log, devices, lastLatency,
-    speaker: speakerRef.current!, toggleMic, sendText, interrupt, clearConversation,
+    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain,
   };
 }

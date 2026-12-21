@@ -22,11 +22,11 @@ for arg in "$@"; do
 done
 
 command -v dotnet >/dev/null || { echo "Instale o .NET 10 SDK: https://dotnet.microsoft.com/download" >&2; exit 1; }
-command -v ollama >/dev/null || echo "Aviso: Ollama não encontrado. Instale em https://ollama.com para o cérebro local." >&2
+
 
 if [[ $rebuild -eq 1 || ! -f "$api/wwwroot/index.html" ]]; then
   command -v npm >/dev/null || { echo "Instale o Node.js (npm) para compilar o HUD: https://nodejs.org" >&2; exit 1; }
-  (cd "$web" && { [[ -d node_modules ]] || npm install; } && npm run build)
+  (cd "$web" && npm install --no-fund --no-audit && npm run build)
 fi
 
 # Código 42 = a assistente pediu para reiniciar depois de editar o próprio código (restart_myself).

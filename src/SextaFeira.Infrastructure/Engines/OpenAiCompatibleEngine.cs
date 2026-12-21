@@ -9,7 +9,7 @@ namespace SextaFeira.Infrastructure.Engines;
 
 /// <summary>
 /// Engine para qualquer API compatível com OpenAI Chat Completions (streaming SSE + tool calling).
-/// Usada para o ChatGPT (OpenAI) e para o Gemini (endpoint OpenAI-compatível do Google).
+/// Usada para Groq, ChatGPT (OpenAI) e Gemini (endpoint OpenAI-compatível do Google).
 /// </summary>
 public abstract class OpenAiCompatibleEngine : IChatEngine
 {
@@ -31,6 +31,14 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     protected abstract string? EnvironmentApiKey { get; }
     protected virtual bool SupportsStreamUsage => true;
     protected virtual string MaxTokensField => "max_tokens";
+
+    public bool IsConfigured => !string.IsNullOrWhiteSpace(ApiKey);
+
+    /// <summary>Esforço de raciocínio enviado ao modelo (baixo = resposta rápida para voz). Nulo = não envia.</summary>
+    protected virtual string? ReasoningEffort(string model) => null;
+
+    /// <summary>Metadados a devolver junto de uma chamada de ferramenta do histórico.</summary>
+    protected virtual JsonNode? ToolCallExtra(ToolCall call, bool firstInMessage) => null;
 
     protected string? ApiKey => string.IsNullOrWhiteSpace(Config.ApiKey) ? EnvironmentApiKey : Config.ApiKey;
 
@@ -54,6 +62,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         };
         if (SupportsTemperature(Config.Model)) body["temperature"] = request.Temperature;
         if (SupportsStreamUsage) body["stream_options"] = new JsonObject { ["include_usage"] = true };
+        if (ReasoningEffort(Config.Model) is { } effort) body["reasoning_effort"] = effort;
         if (request.Tools.Count > 0) body["tools"] = BuildTools(request.Tools);
 
         using var client = _http.CreateClient("llm");
@@ -63,16 +72,19 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         };
         httpRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
 
-        using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct);
+        // Sem resposta em 20 s, desiste para o próximo cérebro da fila assumir (o corpo em streaming não tem limite).
+        using var headersTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        headersTimeout.CancelAfter(TimeSpan.FromSeconds(20));
+        using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, headersTimeout.Token);
         if (!response.IsSuccessStatusCode)
         {
             var err = await response.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"{DisplayName} {(int)response.StatusCode}: {Truncate(err)}");
+            throw new HttpRequestException($"{DisplayName} {(int)response.StatusCode}: {Truncate(err)}", null, response.StatusCode);
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         using var reader = new StreamReader(stream);
-        var partial = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();
+        var partial = new SortedDictionary<int, (string Id, string Name, StringBuilder Args, string? Extra)>();
         int promptTokens = 0, completionTokens = 0;
 
         while (await reader.ReadLineAsync(ct) is { } line)
@@ -101,8 +113,9 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                 {
                     var index = tc.TryGetProperty("index", out var i) ? i.GetInt32() : partial.Count;
                     if (!partial.TryGetValue(index, out var entry))
-                        entry = ("", "", new StringBuilder());
+                        entry = ("", "", new StringBuilder(), null);
                     if (tc.TryGetProperty("id", out var id) && id.GetString() is { Length: > 0 } idStr) entry.Id = idStr;
+                    if (tc.TryGetProperty("extra_content", out var extra) && extra.ValueKind == JsonValueKind.Object) entry.Extra = extra.GetRawText();
                     if (tc.TryGetProperty("function", out var fn))
                     {
                         if (fn.TryGetProperty("name", out var n) && n.GetString() is { Length: > 0 } name) entry.Name = name;
@@ -117,13 +130,13 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         {
             yield return new ToolCallsRequested(partial.Values
                 .Where(p => p.Name.Length > 0)
-                .Select(p => new ToolCall(p.Id.Length > 0 ? p.Id : $"call_{Guid.NewGuid():N}"[..20], p.Name, p.Args.Length > 0 ? p.Args.ToString() : "{}"))
+                .Select(p => new ToolCall(p.Id.Length > 0 ? p.Id : $"call_{Guid.NewGuid():N}"[..20], p.Name, p.Args.Length > 0 ? p.Args.ToString() : "{}", p.Extra))
                 .ToList());
         }
         yield return new ChatCompleted(promptTokens, completionTokens);
     }
 
-    private static JsonArray BuildMessages(ChatRequest request)
+    private JsonArray BuildMessages(ChatRequest request)
     {
         var arr = new JsonArray { new JsonObject { ["role"] = "system", ["content"] = request.SystemPrompt } };
         foreach (var m in request.Messages)
@@ -138,11 +151,16 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                     {
                         ["role"] = "assistant",
                         ["content"] = m.Content.Length > 0 ? m.Content : null,
-                        ["tool_calls"] = new JsonArray(m.ToolCalls.Select(c => (JsonNode)new JsonObject
+                        ["tool_calls"] = new JsonArray(m.ToolCalls.Select((c, i) =>
                         {
-                            ["id"] = c.Id,
-                            ["type"] = "function",
-                            ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.ArgumentsJson },
+                            var call = new JsonObject
+                            {
+                                ["id"] = c.Id,
+                                ["type"] = "function",
+                                ["function"] = new JsonObject { ["name"] = c.Name, ["arguments"] = c.ArgumentsJson },
+                            };
+                            if (ToolCallExtra(c, i == 0) is { } extra) call["extra_content"] = extra;
+                            return (JsonNode)call;
                         }).ToArray()),
                     });
                     break;
@@ -176,6 +194,18 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     private static string Truncate(string s) => s.Length > 300 ? s[..300] : s;
 }
 
+/// <summary>Groq: modelos abertos com resposta muito rápida e plano gratuito (sem cartão).</summary>
+public sealed class GroqEngine : OpenAiCompatibleEngine
+{
+    public GroqEngine(IHttpClientFactory http, ISettingsStore settings) : base(http, settings) { }
+    public override string Id => "groq";
+    public override string DisplayName => "Groq (grátis)";
+    protected override CloudEngineSettings Config => Settings.Current.Groq;
+    protected override string? EnvironmentApiKey => Environment.GetEnvironmentVariable("GROQ_API_KEY");
+    protected override string MaxTokensField => "max_completion_tokens";
+    protected override string? ReasoningEffort(string model) => model.Contains("gpt-oss", StringComparison.OrdinalIgnoreCase) ? "low" : null;
+}
+
 public sealed class OpenAiEngine : OpenAiCompatibleEngine
 {
     public OpenAiEngine(IHttpClientFactory http, ISettingsStore settings) : base(http, settings) { }
@@ -190,10 +220,23 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
 {
     public GeminiEngine(IHttpClientFactory http, ISettingsStore settings) : base(http, settings) { }
     public override string Id => "gemini";
-    public override string DisplayName => "Gemini (Google)";
+    public override string DisplayName => "Gemini (Google, grátis)";
     protected override CloudEngineSettings Config => Settings.Current.Gemini;
     protected override string? EnvironmentApiKey =>
         Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? Environment.GetEnvironmentVariable("GOOGLE_API_KEY");
     protected override bool SupportsStreamUsage => false;
+    protected override string? ReasoningEffort(string model) => model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase) ? "low" : null;
+
+    /// <summary>
+    /// O Gemini 3 recusa o histórico se a chamada de ferramenta voltar sem a assinatura de raciocínio dele.
+    /// Para chamadas feitas por outro cérebro, o Google define um valor que dispensa a validação.
+    /// </summary>
+    protected override JsonNode? ToolCallExtra(ToolCall call, bool firstInMessage)
+    {
+        if (call.ExtraJson != null) return JsonNode.Parse(call.ExtraJson);
+        return firstInMessage
+            ? new JsonObject { ["google"] = new JsonObject { ["thought_signature"] = "skip_thought_signature_validator" } }
+            : null;
+    }
     protected override bool SupportsTemperature(string model) => true;
 }

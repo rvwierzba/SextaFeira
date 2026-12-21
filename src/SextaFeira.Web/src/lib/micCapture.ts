@@ -1,5 +1,5 @@
 /**
- * Captura do microfone com detecção de voz (VAD) no próprio navegador.
+ * Captura do microfone com detecção de voz por volume. É o plano B do VoiceCapture (Silero VAD).
  *
  * - AudioWorklet converte o áudio para PCM mono 16 kHz (o que o Whisper espera).
  * - O VAD usa um piso de ruído adaptativo: funciona em sala silenciosa e em ambiente barulhento.
@@ -72,7 +72,7 @@ export class MicCapture {
   private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
 
   constructor(options: MicCaptureOptions) {
-    this.opts = { endSilenceMs: 800, maxUtteranceMs: 15000, ...options };
+    this.opts = { endSilenceMs: 800, maxUtteranceMs: 28000, ...options };
   }
 
   get active() { return this.ctx !== null; }
@@ -181,7 +181,7 @@ export class MicCapture {
   }
 }
 
-function toPcm16(frames: Float32Array[]): Int16Array {
+export function toPcm16(frames: Float32Array[]): Int16Array {
   const total = frames.reduce((n, f) => n + f.length, 0);
   const out = new Int16Array(total);
   let o = 0;

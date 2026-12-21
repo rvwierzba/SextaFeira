@@ -17,6 +17,7 @@ public sealed class FileMemoryStore : IMemoryStore
     private readonly ILogger<FileMemoryStore> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private List<Entry>? _entries;
+    private DateTime _embedRetryAt = DateTime.MinValue;
 
     public FileMemoryStore(OllamaEngine ollama, ILogger<FileMemoryStore> logger)
     {
@@ -55,7 +56,10 @@ public sealed class FileMemoryStore : IMemoryStore
         }
         else
         {
+            // Sem embeddings: com poucas memórias, manda todas (o modelo decide o que é relevante).
             var words = Tokens(query);
+            if (limit > 3 && entries.Count <= 12)
+                return entries.Select(e => new MemoryItem(e.Id, e.Text, e.CreatedAt)).ToList();
             scored = entries.Select(e => (e, (double)Tokens(e.Text).Intersect(words).Count())).Where(x => x.Item2 > 0);
         }
 
@@ -85,9 +89,11 @@ public sealed class FileMemoryStore : IMemoryStore
 
     private async Task<float[]?> TryEmbedAsync(string text, CancellationToken ct)
     {
+        if (DateTime.UtcNow < _embedRetryAt) return null;
         try { return await _ollama.EmbedAsync(text, ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            _embedRetryAt = DateTime.UtcNow.AddMinutes(2); // sem Ollama, não atrasa cada fala tentando conectar
             _logger.LogDebug(ex, "Embedding indisponível; usando busca por palavras.");
             return null;
         }

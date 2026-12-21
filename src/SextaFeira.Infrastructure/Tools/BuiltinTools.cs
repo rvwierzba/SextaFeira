@@ -42,12 +42,14 @@ public static class BuiltinTools
             {
                 var matches = await memory.SearchAsync(a.Required("about"), 3, ct);
                 if (matches.Count == 0) return "Não havia nada sobre isso na memória.";
+                // Apaga só o que combina tão bem quanto o melhor resultado, para não esquecer coisas parecidas.
+                matches = matches.Where(m => m.Score >= matches[0].Score * 0.95).ToList();
                 foreach (var m in matches) await memory.DeleteAsync(m.Id, ct);
                 return $"Esquecido: {string.Join("; ", matches.Select(m => m.Text))}.";
             });
 
         yield return new FunctionTool("builtin", "open_on_computer",
-            "Abre um site no navegador do computador principal (ex.: YouTube, Spotify Web, um link).",
+            "Abre um site no navegador do computador principal. Para tocar uma música ou vídeo específico, abra https://www.youtube.com/results?search_query=TERMOS",
             """{"type":"object","properties":{"url":{"type":"string","description":"URL completa começando com https://"}},"required":["url"]}""",
             (a, _, _) =>
             {

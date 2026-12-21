@@ -1,6 +1,6 @@
 # Sexta-Feira
 
-Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. Roda **local por padrão** (Ollama + Whisper na sua GPU), aceita seu LLM favorito quando você quiser (Claude, ChatGPT ou Gemini), conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
+Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Whisper na sua GPU ou CPU) e o cérebro é **gratuito**: Groq, Gemini ou um modelo local no Ollama, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
 
 ## Como funciona
 
@@ -14,22 +14,26 @@ Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Fer
  └──────────────────────────────┘              └────────────────────────────────────────┘
 ```
 
-1. O navegador detecta quando você começa e termina de falar e manda só a fala (PCM 16 kHz) para o núcleo.
-2. O Whisper transcreve localmente. Se a frase começa com "Sexta-Feira" (ou chega logo depois de uma resposta), vira um pedido.
+1. Uma rede neural no navegador (Silero VAD) separa voz de barulho e manda só a fala (PCM 16 kHz) para o núcleo.
+2. O Whisper transcreve localmente e o núcleo decide se a fala é com ela (veja [Como ela sabe que é com ela](#como-ela-sabe-que-é-com-ela)).
 3. O agente conversa com o LLM em streaming, executa ferramentas de verdade (clima, busca, memória, MCP, código), devolve os resultados ao modelo e repete até ter a resposta.
-4. Cada frase pronta já é falada no aparelho que perguntou, sem esperar o fim da resposta. Falar por cima interrompe.
+4. Cada frase pronta já é falada no aparelho que perguntou, sem esperar o fim da resposta. Para interromper, diga "para" ou "Sexta-Feira, ...".
 
 ## Começando
 
-Pré-requisitos: **.NET 10 SDK**, **Node.js**, **Ollama** e uma GPU com Vulkan (opcional, mas recomendada). Prefere Docker? Veja [Docker](#docker).
+Pré-requisitos: **.NET 10 SDK** e **Node.js**. Prefere Docker? Veja [Docker](#docker).
 
-```bash
-ollama pull llama3.1:8b         # ou outro modelo com suporte a ferramentas (veja abaixo)
-ollama pull nomic-embed-text    # memória de longo prazo
-./start.ps1                     # Windows — no Linux/macOS: ./start.sh
+```powershell
+./start.ps1      # Windows (no Linux/macOS: ./start.sh)
 ```
 
-Abra `http://localhost:5000`, clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
+O HUD abre sozinho (no Edge, que tem as melhores vozes gratuitas em português). Na primeira vez ele pede um cérebro. Escolha um:
+
+- **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
+- **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites.
+- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull qwen3:4b`. Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
+
+Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
 Na primeira execução o núcleo baixa o modelo Whisper escolhido (padrão `small`, ~190 MB) para `data/models`.
 
@@ -43,7 +47,7 @@ Todos os aparelhos compartilham a mesma conversa; quem pergunta é quem ouve a r
 
 A Sexta-Feira tem duas partes:
 
-- **Núcleo** (servidor .NET 10 + Ollama + Whisper): roda em **Windows, Linux e macOS** (x64 e ARM, inclusive Apple Silicon e Raspberry Pi 5), ou em **Docker**. Fica num computador da casa: PC, Mac, mini PC, NAS ou servidor.
+- **Núcleo** (servidor .NET 10 + Whisper, e Ollama se quiser): roda em **Windows, Linux e macOS** (x64 e ARM, inclusive Apple Silicon e Raspberry Pi 5), ou em **Docker**. Fica num computador da casa: PC, Mac, mini PC, NAS ou servidor.
 - **Dispositivos** (HUD no navegador): qualquer aparelho com navegador moderno, ou seja **Android, iPhone/iPad, Windows, macOS, Linux**, TV ou tablet. Eles só capturam o áudio e falam a resposta; o pesado roda no núcleo.
 
 | Como rodar o núcleo | Comando | Reconhecimento de voz |
@@ -61,22 +65,27 @@ OLLAMA_URL=http://ollama:11434 docker compose --profile ollama up -d   # ou sobe
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
 
-Variáveis úteis: `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (`base` em CPUs fracas, `small` como padrão), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
+Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (`base` em CPUs fracas, `small` como padrão), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
 
 Se o Ollama do host só escuta em `127.0.0.1`, o container não o alcança: inicie-o com `OLLAMA_HOST=0.0.0.0`.
 
 ## Cérebro (LLM)
 
-| Engine | Como conectar | Observações |
-|---|---|---|
-| **Ollama (padrão)** | nada; usa o modelo de `Configurações → Modelos` | 100% local. Precisa de modelo com *tool calling*. |
-| Claude | chave nas configurações, ou o perfil do `ant auth login` | SDK oficial da Anthropic; padrão `claude-opus-5-5`, esforço baixo para respostas rápidas. |
-| ChatGPT | chave da OpenAI nas configurações | qualquer modelo de chat da OpenAI |
-| Gemini | chave do Google AI Studio nas configurações | endpoint compatível com OpenAI |
+O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pulando os que não têm chave. Se um falhar ou atingir o limite, o próximo assume no mesmo pedido. Serviços pagos nunca entram no automático; só se você os escolher.
 
-Se a nuvem falhar, ela responde com o modelo local (dá para desligar).
+| Engine | Custo | Modelo padrão | Observações |
+|---|---|---|---|
+| Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
+| Gemini | grátis | `gemini-3.8-flash` | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
+| Ollama | grátis, local | `qwen3:4b` | nada sai do computador; precisa de modelo com *tool calling* |
+| Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
+| ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
 
-**Escolha do modelo local:** o Llama 3.1 8B não cabe inteiro em GPUs de 6 GB (parte roda na CPU), então a primeira palavra leva cerca de 3 s. Modelos menores com bom suporte a ferramentas, como `qwen3:4b` ou `qwen2.5:7b`, cabem inteiros e respondem bem mais rápido. Troque em **Configurações**.
+**O que vai para a nuvem** com Groq ou Gemini: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço.
+
+As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
+
+**Escolha do modelo local:** o Llama 3.1 8B não cabe inteiro em GPUs de 6 GB (parte roda na CPU), então a primeira palavra leva cerca de 3 s. Por isso o padrão é o `qwen3:4b`. Sem placa de vídeo dedicada, prefira Groq ou Gemini. Troque em **Configurações**.
 
 ## Serviços (MCP)
 
@@ -102,14 +111,43 @@ Edite em **Configurações → Serviços conectados** (ou `data/mcp.json`). O fo
 | `get_weather` | clima e previsão (Open-Meteo, sem chave) |
 | `web_search` / `read_webpage` | Wikipédia + Google Notícias (RSS); opcionalmente seu SearXNG (`SearxngUrl`) |
 | `remember` / `forget` | memória de longo prazo local; as memórias relevantes entram sozinhas no contexto |
-| `open_on_computer` | abre um link no navegador do PC |
-| `code_*`, `restart_myself` | **autoprogramação**: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Nunca faz commit sem você pedir. |
+| `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
+| `manage_list` | listas de compras, tarefas etc. |
+| `open_app` | abre um programa instalado (Windows) |
+| `media_control` | tocar/pausar, faixa e volume (Windows) |
+| `system_status` | bateria, memória e disco |
+| `open_on_computer` | abre um link no navegador do PC (inclusive buscas no YouTube) |
+| `code_*`, `restart_myself` | **autoprogramação**: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Nunca faz commit sem você pedir. Só ficam disponíveis quando você fala do código. |
 
 ## Voz
 
 - **Reconhecimento:** Whisper local (`tiny` a `large-v3-turbo`), acelerado por Vulkan.
 - **Fala:** voz neural do próprio aparelho: no Edge, "Francisca Online (Natural)"; no Chrome, "Google português do Brasil"; no iPhone, "Luciana". Escolha em **Configurações → Voz**. Para um TTS no servidor, implemente `ITextToSpeech`.
-- **Palavras de ativação:** "Sexta-Feira", "Sexta", "Ei Sexta", "Friday", tolerantes a erros de transcrição ("Sesta-Feira"). Depois de uma resposta, dá para continuar falando sem repetir o nome por alguns segundos (configurável).
+- **Transcrição de alta precisão (opcional):** refaz com o Whisper large-v3-turbo da Groq só as falas dirigidas a ela. Cada fala consome a cota gratuita de áudio.
+
+### Como ela sabe que é com ela
+
+| Situação | O que acontece |
+|---|---|
+| Chamou pelo nome, no começo ("Sexta-Feira, ...") ou no fim ("..., Sexta-Feira?") | responde |
+| Falou até 15 s depois de uma resposta, sem o nome | responde; o modelo ainda pode concluir que era conversa com outra pessoa e ficar quieto |
+| Fez uma pausa no meio da frase | junta as duas partes em um pedido só |
+| "Para", "chega", "deixa pra lá" enquanto ela fala | para na hora |
+| Outra conversa enquanto ela responde | ignora e continua falando |
+| Eco do alto-falante, TV, barulho | ignora |
+
+O painel **Conversa** mostra o que foi ignorado e o motivo. Aceita erros de transcrição do nome ("Sesta-Feira").
+
+### Conversas
+
+As conversas ficam salvas em `data/conversations` e continuam depois de reiniciar. No painel **Conversa** dá para abrir uma anterior ou começar outra. Depois de 6 horas parada, a próxima fala começa uma conversa nova (`NewConversationAfterHours`).
+
+## Segurança
+
+- Outros sites abertos no navegador não conseguem falar com o servidor (checagem de origem e de endereço).
+- Configurações, chaves e servidores MCP só podem ser alterados no computador principal. Em Docker isso é controlado por `ALLOW_REMOTE_ADMIN`.
+- O leitor de páginas não acessa a rede local.
+- **Não há senha na rede local:** quem estiver no mesmo Wi-Fi consegue conversar com ela e usar as ferramentas. Em redes que não são suas, use `./start.ps1 -LocalOnly`.
 
 ## Estrutura
 

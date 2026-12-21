@@ -37,3 +37,5 @@ Desktop.ini
 # Dados locais da Sexta-Feira (configurações, chaves, memória, modelos, certificados)
 /data/
 src/SextaFeira.WebApi/wwwroot/
+# Modelo e runtime do detector de voz (copiados de node_modules no build)
+src/SextaFeira.Web/public/vad/

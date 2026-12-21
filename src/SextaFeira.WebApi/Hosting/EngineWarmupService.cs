@@ -29,13 +29,15 @@ public sealed class EngineWarmupService : BackgroundService
         await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); // deixa os servidores MCP conectarem primeiro
         // Carregar Whisper (Vulkan) e o LLM (CUDA) na GPU ao mesmo tempo pode travar o driver: um de cada vez.
         for (var i = 0; i < 120 && !_stt.IsReady; i++) await Task.Delay(1000, stoppingToken);
+        // Com um cérebro na nuvem na frente, o local é só reserva: não ocupa a memória do computador à toa.
+        if (!_router.ResolveActive().IsLocal) return;
         var engine = _router.Local;
         if (!(await engine.CheckHealthAsync(stoppingToken)).Available) return;
 
         var sw = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            var tools = _tools.GetAll();
+            var tools = ToolSelector.Select(_tools.GetAll(), []);
             var request = new ChatRequest(SystemPromptBuilder.BuildStatic(_settings.Current, tools),
                 [AgentMessage.User("[contexto: aquecimento] Responda só: ok")], tools.Select(t => t.Spec).ToList(), MaxTokens: 1);
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);

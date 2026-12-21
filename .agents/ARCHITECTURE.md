@@ -1,4 +1,4 @@
-# Arquitetura — Sexta-Feira v3
+# Arquitetura — Sexta-Feira v3.1
 
 Documento para agentes (inclusive a própria Sexta-Feira, quando ela se autoprograma). Descreve só o que existe no código.
 
@@ -10,32 +10,38 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 
 - **Domain** (`Agent/AgentContracts.cs`, `Agent/AssistantSettings.cs`): `AgentMessage`, `ToolCall`, `ToolSpec`, `ChatRequest`, eventos de streaming (`TextDelta`, `ToolCallsRequested`, `EngineStateCaptured`, `ChatCompleted`), e as interfaces `IChatEngine`, `ITool`, `IToolProvider`, `IMemoryStore`, `ISpeechToText`, `ITextToSpeech`, `ISettingsStore`.
 - **Application**
-  - `ConversationAgent`: um turno = até 6 rodadas LLM → ferramentas → LLM. Emite `AgentSentence` assim que cada frase fica pronta (para a fala começar cedo). Fallback para o modelo local se a nuvem falhar antes de falar algo. Rodada vazia → tenta de novo sem ferramentas.
+  - `ConversationAgent`: um turno = até 6 rodadas LLM → ferramentas → LLM. Emite `AgentSentence` assim que cada frase fica pronta (para a fala começar cedo). Se a engine falhar antes de falar, a próxima da fila assume a mesma rodada. Rodada vazia → tenta de novo sem ferramentas.
+  - `ConversationGate`: decide por regras (testáveis, sem LLM) se cada fala é ignorada, só um chamado, "para", continuação de frase ou pedido. `IgnoreMarker`: em falas sem o nome, o modelo pode responder `[IGNORAR]`, que nunca é exibido e desfaz o turno.
+  - `Conversation`: histórico; `CloseOpenTurn` garante que toda chamada de ferramenta tenha resposta mesmo se interrompida (as APIs recusam o histórico sem isso).
+  - `ToolSelector`: quais ferramentas entram no turno. `code_*` só quando o USUÁRIO fala do código (nunca por texto vindo da web), e só o que foi oferecido pode ser executado.
   - `SystemPromptBuilder`: prompt **estático** (persona + regras, cacheável) + **nota de contexto** (hora, dispositivo, memórias) anexada só à última fala do usuário.
   - `SentenceSplitter`, `SpeechText` (remove markdown), `WakeWord` (fonética + tolerância a 1 letra só no nome completo).
-  - `ToolRegistry` (embutidas + MCP; `code_*` somem se `SelfCode.Enabled=false`), `EngineRouter`.
+  - `ToolRegistry` (embutidas + MCP; `code_*` somem se `SelfCode.Enabled=false`), `EngineRouter` (fila de cérebros: `auto` = Groq → Gemini → Ollama, sem serviços pagos; quem falha vai para o fim da fila por 30 a 120 s).
 - **Infrastructure**
-  - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `OpenAiCompatibleEngine` (`OpenAiEngine`, `GeminiEngine`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
+  - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
   - `Mcp/McpManager`: lê `data/mcp.json`, conecta stdio/HTTP (SDK `ModelContextProtocol`), OAuth com callback em `http://localhost:7891/callback` e tokens em `data/mcp-tokens`.
-  - `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/DeviceTextToSpeech` (o aparelho fala).
+  - `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas), `Voice/DeviceTextToSpeech` (o aparelho fala).
   - `Storage/JsonSettingsStore`, `Storage/FileMemoryStore` (JSON + cosseno sobre embeddings do Ollama).
-  - `Tools/BuiltinTools`, `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
+  - `Storage/FileConversationStore`, `Storage/ReminderStore` (lembretes e listas).
+  - `Tools/PublicOnlyHandler`: cliente HTTP que recusa IPs da rede local (SSRF). Use-o em toda ferramenta que receba URL do modelo.
+  - `Tools/BuiltinTools`, `Tools/PersonalTools` (timers, lembretes, listas), `Tools/ComputerTools` (programas, mídia, estado), `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
 - **WebApi**
-  - `Realtime/AssistantHub` + `AssistantSessionService`: dispositivos, fala → STT → palavra de ativação / janela de continuação → turno; uma conversa compartilhada; nova fala cancela o turno atual (barge-in); filtro de eco comparando com o que está sendo falado.
-  - `Controllers/SystemController`: `/api/status`, `/api/settings` (chaves mascaradas), `/api/mcp/config`, `/api/memory`.
-  - `Hosting/LanCertificate` (HTTPS autoassinado com os IPs da rede), `EngineWarmupService` (carrega o LLM depois do Whisper).
+  - `Realtime/AssistantHub` + `AssistantSessionService`: dispositivos, fala → STT → `ConversationGate` → turno. Um turno por vez: o novo cancela o anterior e espera ele se desfazer antes de mexer no histórico. `AnnounceAsync` fala por iniciativa própria.
+  - `Controllers/SystemController`: `/api/status`, `/api/settings` (chaves mascaradas), `/api/engines/{id}/test`, `/api/conversations`, `/api/mcp/config`, `/api/memory`.
+  - `Hosting/LocalAccessMiddleware` (host conhecido, mesma origem, administração só local), `Hosting/ReminderWorker` (avisa lembretes vencidos).
+  - `Hosting/LanCertificate` (HTTPS autoassinado com os IPs da rede), `EngineWarmupService` (carrega o LLM local depois do Whisper, se ele for o primeiro da fila).
 
 ## Protocolo SignalR (`/hubs/assistant`)
 
-Cliente → servidor: `Register(deviceId, name, kind)`, `SetMicState(bool)`, `SendUtterance(base64 PCM16 16 kHz)`, `SendText(text)`, `Interrupt()`, `PlaybackFinished()`, `ClearConversation()`.
+Cliente → servidor: `Register(deviceId, name, kind)`, `SetMicState(bool)`, `SendUtterance(base64 PCM16 16 kHz)`, `SendText(text)`, `Interrupt()`, `PlaybackFinished()`, `NewConversation()`, `OpenConversation(id)`.
 
-Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio {turnId, seq, text, audio?, targetDeviceId}`, `tool`, `assistantDone`, `stopAudio`, `notice`, `devices`, `conversationCleared`.
+Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio {turnId, seq, text, audio?, targetDeviceId}`, `tool`, `assistantDone`, `stopAudio`, `notice`, `devices`, `notForMe {turnId, text}`, `conversation {id, title, messages}`.
 
 ## HUD (`src/SextaFeira.Web`)
 
-- `lib/micCapture.ts`: AudioWorklet → 16 kHz, VAD com piso de ruído adaptativo, pré-roll de 300 ms, fim após 800 ms de silêncio; limiar mais alto enquanto a assistente fala.
+- `lib/voiceCapture.ts`: Silero VAD (`@ricky0123/vad-web`, arquivos servidos em `/vad/`, copiados pelo `vite.config.ts`); fim da frase após 850 ms de silêncio; mais exigente enquanto a assistente fala. Plano B: `lib/micCapture.ts` (detecção por volume).
 - `lib/speaker.ts`: fila ordenada de frases; MP3 do servidor se houver, senão `speechSynthesis` com a voz preferida.
-- `hooks/useAssistant.ts`: conexão, estados, barge-in. `components/hud/SettingsPanel.tsx`: tudo configurável.
+- `hooks/useAssistant.ts`: conexão e estados. Falar por cima não corta o áudio no cliente: quem decide é o núcleo (`stopAudio`). `components/hud/BrainSetupCard.tsx`: aparece quando nenhum cérebro está disponível. `components/hud/SettingsPanel.tsx`: tudo configurável.
 
 ## Como estender
 

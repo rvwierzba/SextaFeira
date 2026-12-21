@@ -1,10 +1,29 @@
 import React, { useEffect, useRef } from 'react';
 import { Mic, MicOff, Send, Square, Wrench, EarOff, AlertTriangle, User, Sparkles } from 'lucide-react';
 import { AgentVisualState } from '../3d/HologramCoreCanvas';
-import type { LogEntry } from '../../hooks/useAssistant';
+import type { ConversationInfo, LogEntry } from '../../hooks/useAssistant';
 
-/** Histórico real da conversa: falas, ferramentas usadas e falas ignoradas (sem palavra de ativação). */
-export const ConversationLog: React.FC<{ entries: LogEntry[]; onClear: () => void }> = ({ entries, onClear }) => {
+interface ConversationLogProps {
+  entries: LogEntry[];
+  conversation: ConversationInfo | null;
+  onNew: () => void;
+  onOpen: (id: string) => void;
+}
+
+interface SavedConversation { id: string; title: string; lastActivityUtc: string; messages: number; }
+
+/** Histórico real da conversa: falas, ferramentas usadas e falas ignoradas (com o motivo). Também troca de conversa. */
+export const ConversationLog: React.FC<ConversationLogProps> = ({ entries, conversation, onNew, onOpen }) => {
+  const [saved, setSaved] = React.useState<SavedConversation[] | null>(null); // null = lista fechada
+  const [error, setError] = React.useState(false);
+
+  const toggleList = async () => {
+    if (saved) { setSaved(null); return; }
+    setError(false); setSaved([]);
+    try { setSaved((await fetch('/api/conversations').then(r => r.json())).items); }
+    catch { setError(true); }
+  };
+
   // Rola só a lista (scrollIntoView rolaria a página inteira e deslocaria o HUD para o lado).
   const listRef = useRef<HTMLDivElement>(null);
   useEffect(() => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight; }, [entries]);
@@ -23,9 +42,25 @@ export const ConversationLog: React.FC<{ entries: LogEntry[]; onClear: () => voi
     <div className="hud-panel" style={{ padding: 12, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '70vh' }}>
       <div className="hud-panel-header" style={{ display: 'flex', justifyContent: 'space-between' }}>
         <span>CONVERSA</span>
-        <button onClick={onClear} style={{ background: 'none', border: 'none', color: '#7fa8c0', cursor: 'pointer', fontSize: '0.7rem' }}>LIMPAR</button>
+        <span>
+          <button className="hud-link-btn" onClick={toggleList} aria-expanded={saved !== null}>{saved ? 'VOLTAR' : 'ANTERIORES'}</button>
+          <button className="hud-link-btn" onClick={() => { setSaved(null); onNew(); }}>NOVA</button>
+        </span>
       </div>
-      <div ref={listRef} className="hud-console" style={{ overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'var(--hud-font-rajdhani)', fontSize: '0.9rem' }}>
+      {saved && (
+        <ul className="hud-conv-list">
+          {error && <li role="alert">Não consegui carregar as conversas.</li>}
+          {!error && saved.length === 0 && <li style={{ color: '#7fa8c0' }}>Nenhuma conversa salva.</li>}
+          {saved.map(c => (
+            <li key={c.id}>
+              <button aria-current={c.id === conversation?.id} onClick={() => { setSaved(null); onOpen(c.id); }}>
+                {c.title}<small>{new Date(c.lastActivityUtc).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })} · {c.messages} falas</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div ref={listRef} className="hud-console" style={{ overflowY: 'auto', display: saved ? 'none' : 'flex', flexDirection: 'column', gap: 6, fontFamily: 'var(--hud-font-rajdhani)', fontSize: '0.9rem' }}>
         {entries.length === 0 && <div style={{ color: '#55708a' }}>Nada por aqui ainda.</div>}
         {entries.map(e => (
           <div key={e.id} style={{ display: 'flex', gap: 8, opacity: e.kind === 'ignored' ? 0.55 : 1 }}>

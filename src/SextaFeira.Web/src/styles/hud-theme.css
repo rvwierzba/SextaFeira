@@ -385,3 +385,31 @@ body {
 .hud-dock-right.collapsed { opacity: 0; }
 /* "clip" impede qualquer rolagem programática do HUD (ex.: foco em elementos fora da tela). */
 html, body, #root, .hud-viewport { overflow: clip; }
+
+/* ── Cartão "falta um cérebro" ── */
+.hud-setup-card {
+  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 40;
+  width: min(440px, calc(100vw - 24px)); max-height: calc(100vh - 200px); overflow-y: auto; box-sizing: border-box;
+  padding: 20px; font-family: var(--hud-font-rajdhani); font-size: 1rem; line-height: 1.4; color: #d8f4ff;
+  background: rgba(4, 14, 30, 0.94); overflow-x: hidden; scrollbar-width: thin; scrollbar-color: rgba(0, 240, 255, 0.4) transparent;
+}
+.hud-setup-card::before, .hud-setup-card::after { display: none; } /* os cantos decorativos criavam rolagem */
+.hud-setup-card h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 1.15rem; }
+.hud-setup-card p { margin: 0 0 10px; }
+.hud-setup-card form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.hud-setup-card a { color: #00f0ff; }
+.hud-setup-card input[type='password'] { padding: 10px; border-radius: 4px; border: 1px solid rgba(0, 240, 255, 0.4); background: #04101f; color: #fff; font-size: 1rem; }
+.hud-setup-card button { padding: 11px; border-radius: 4px; border: 1px solid #00f0ff; background: rgba(0, 240, 255, 0.2); color: #fff; font-size: 1rem; cursor: pointer; }
+.hud-setup-card button:disabled { opacity: 0.5; cursor: default; }
+.hud-setup-options { display: flex; gap: 18px; }
+.hud-setup-options label { padding: 6px 0; cursor: pointer; }
+.hud-setup-note { color: #9fc3d8; font-size: 0.9rem; }
+.hud-setup-error { color: #ff9aae; }
+
+/* ── Conversas salvas ── */
+.hud-conv-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.hud-conv-list button { width: 100%; text-align: left; padding: 9px 10px; border-radius: 4px; border: 1px solid transparent; background: rgba(0, 240, 255, 0.05); color: #d8f4ff; cursor: pointer; font-family: var(--hud-font-rajdhani); font-size: 0.95rem; }
+.hud-conv-list button[aria-current='true'] { border-color: rgba(0, 240, 255, 0.5); }
+.hud-conv-list small { display: block; color: #7fa8c0; }
+.hud-link-btn { background: none; border: none; color: #9fc3d8; cursor: pointer; font-size: 0.72rem; padding: 6px; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 2px solid #00f0ff; outline-offset: 2px; }

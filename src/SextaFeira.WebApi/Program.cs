@@ -36,7 +36,8 @@ builder.Services.AddHttpClient("web", c =>
     c.Timeout = TimeSpan.FromSeconds(20);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36");
     c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("pt-BR,pt;q=0.9");
-}).AddHttpMessageHandler(() => new TransientRetryHandler());
+    c.MaxResponseContentBufferSize = 5 * 1024 * 1024;
+}).ConfigurePrimaryHttpMessageHandler(PublicOnlyHandler.Create).AddHttpMessageHandler(() => new TransientRetryHandler());
 
 builder.Services.AddHttpClient("open-data", c =>
 {
@@ -49,17 +50,23 @@ builder.Services.AddSingleton<ISettingsStore, JsonSettingsStore>();
 
 builder.Services.AddSingleton<OllamaEngine>();
 builder.Services.AddSingleton<IChatEngine>(sp => sp.GetRequiredService<OllamaEngine>());
-builder.Services.AddSingleton<IChatEngine, OpenAiEngine>();
+builder.Services.AddSingleton<IChatEngine, GroqEngine>();
 builder.Services.AddSingleton<IChatEngine, GeminiEngine>();
+builder.Services.AddSingleton<IChatEngine, OpenAiEngine>();
 builder.Services.AddSingleton<IChatEngine, AnthropicEngine>();
 builder.Services.AddSingleton<EngineRouter>();
 
 builder.Services.AddSingleton<IMemoryStore, FileMemoryStore>();
+builder.Services.AddSingleton(_ => new ReminderStore());
+builder.Services.AddSingleton(_ => new ListStore());
+builder.Services.AddSingleton(sp => new FileConversationStore(sp.GetRequiredService<ILogger<FileConversationStore>>()));
 
 builder.Services.AddSingleton(sp => new CodeTools(
     sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<IHostApplicationLifetime>(), builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
     BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>())
+        .Concat(PersonalTools.Create(sp.GetRequiredService<ReminderStore>(), sp.GetRequiredService<ListStore>()))
+        .Concat(ComputerTools.Create())
         .Concat(sp.GetRequiredService<CodeTools>().Create())
         .ToList());
 
@@ -75,23 +82,28 @@ builder.Services.AddHostedService<EngineWarmupService>();
 builder.Services.AddSingleton<WhisperSpeechToText>();
 builder.Services.AddSingleton<ISpeechToText>(sp => sp.GetRequiredService<WhisperSpeechToText>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WhisperSpeechToText>());
+builder.Services.AddSingleton<CloudTranscriber>();
 builder.Services.AddSingleton<ITextToSpeech, DeviceTextToSpeech>();
 
 // ── Tempo real ────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<AssistantSessionService>();
+builder.Services.AddHostedService<ReminderWorker>();
 builder.Services.AddSignalR(o =>
 {
     o.MaximumReceiveMessageSize = 16 * 1024 * 1024; // falas longas em PCM
     o.EnableDetailedErrors = builder.Environment.IsDevelopment();
 });
 builder.Services.AddControllers();
-builder.Services.AddCors(o => o.AddDefaultPolicy(p => p.SetIsOriginAllowed(_ => true).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
 
 var app = builder.Build();
 
-app.UseCors();
+app.UseMiddleware<LocalAccessMiddleware>();
 app.UseDefaultFiles();
-app.UseStaticFiles();
+// .onnx não está na lista padrão de tipos; sem isso o detector de voz do HUD recebe o index.html no lugar do modelo.
+var contentTypes = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
+contentTypes.Mappings[".onnx"] = "application/octet-stream";
+contentTypes.Mappings[".mjs"] = "text/javascript";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
 app.MapControllers();
 app.MapHub<AssistantHub>("/hubs/assistant");
 app.MapFallbackToFile("index.html");

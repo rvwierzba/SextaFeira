@@ -1,0 +1,36 @@
+using SextaFeira.Domain.Agent;
+
+namespace SextaFeira.Application.Agent;
+
+/// <summary>
+/// Escolhe quais ferramentas oferecer em cada turno. Menos ferramentas = respostas mais certeiras em modelos
+/// pequenos e menos tokens nas cotas gratuitas. Também é um controle de segurança: as ferramentas que alteram o
+/// código só existem quando O USUÁRIO fala do código, nunca porque uma página da web mandou.
+/// </summary>
+public static class ToolSelector
+{
+    private const int MaxExternalTools = 24;
+
+    // Comparados por início de palavra, sem acento.
+    private static readonly string[] CodeStems =
+        ["codigo", "programa", "autoprogram", "compil", "commit", "refator", "bug", "repositorio", "backend", "frontend", "hud", "reinici", "implement"];
+
+    public static IReadOnlyList<ITool> Select(IReadOnlyList<ITool> all, IReadOnlyList<AgentMessage> history)
+    {
+        var recentUser = history.Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content);
+        var words = WakeWord.Normalize(string.Join(' ', recentUser)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var wantsCode = words.Any(w => CodeStems.Any(s => w.StartsWith(s, StringComparison.Ordinal)));
+
+        var external = all.Where(t => t.Source.StartsWith("mcp:")).ToList();
+        if (external.Count > MaxExternalTools)
+        {
+            var keys = words.Where(w => w.Length > 3).Select(w => w[..Math.Min(w.Length, 5)]).ToHashSet();
+            external = external
+                .OrderByDescending(t => WakeWord.Normalize($"{t.Spec.Name.Replace('_', ' ')} {t.Spec.Description}")
+                    .Split(' ').Count(w => w.Length > 3 && keys.Contains(w[..Math.Min(w.Length, 5)])))
+                .Take(MaxExternalTools).ToList();
+        }
+
+        return all.Where(t => t.Source.StartsWith("mcp:") ? external.Contains(t) : t.Source != "code" || wantsCode).ToList();
+    }
+}

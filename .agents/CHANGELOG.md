@@ -1,5 +1,30 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.1.0] - 2026-12-21
+
+Corrige a conversação e troca a dependência do Ollama por cérebros gratuitos em fila.
+
+**Corrigido**
+- Sem Ollama instalado, ela não respondia nada. Agora usa Groq, Gemini ou Ollama, o que estiver disponível, e o HUD orienta quando falta configurar.
+- Dizer só "Sexta-Feira" era descartado como alucinação do Whisper.
+- Respostas do usuário que repetiam palavras da última fala dela ("abra o YouTube") eram descartadas como eco.
+- Interromper durante uma ferramenta corrompia o histórico, e dois turnos podiam escrever nele ao mesmo tempo.
+- Qualquer barulho ou conversa ao lado cortava a resposta.
+- Voz e velocidade salvas só valiam depois de abrir as configurações.
+- `gemini-2.5-flash` foi descontinuado pelo Google; padrão agora é `gemini-3.8-flash`.
+
+**Novo**
+- Silero VAD, continuação de frases cortadas por pausa, nome no fim da frase, "para" por voz e descarte de conversa paralela.
+- Conversas salvas, com lista, troca e início automático após inatividade.
+- Timers, lembretes falados, listas, abrir programas, mídia/volume e estado do computador.
+- Transcrição opcional de alta precisão na Groq.
+
+**Segurança**
+- Bloqueio de outras origens e hosts (antes, qualquer site podia alterar os servidores MCP e executar programas), administração só no computador principal, leitor de páginas sem acesso à rede local e ferramentas de código só a pedido do usuário.
+
+**Mudança de comportamento**
+- `ActiveEngine` padrão passou de `ollama` para `auto`; janela de continuação de 25 s para 15 s; aparelhos da rede não alteram mais configurações.
+
 ## [v3.0.0] - 2026-11-10
 
 Reescrita do núcleo: o sistema anterior era em grande parte simulado (ferramentas por palavra-chave, resultados que nunca voltavam ao LLM, telemetria e integrações falsas).

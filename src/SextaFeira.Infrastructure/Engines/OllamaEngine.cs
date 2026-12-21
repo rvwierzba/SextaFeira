@@ -80,7 +80,7 @@ public sealed class OllamaEngine : IChatEngine
         if (!response.IsSuccessStatusCode)
         {
             var err = await response.Content.ReadAsStringAsync(ct);
-            throw new HttpRequestException($"Ollama {(int)response.StatusCode}: {ExtractError(err)}");
+            throw new HttpRequestException($"Ollama {(int)response.StatusCode}: {ExtractError(err)}", null, response.StatusCode);
         }
 
         await using var stream = await response.Content.ReadAsStreamAsync(ct);

@@ -11,10 +11,14 @@ public static class DataPaths
         Directory.CreateDirectory(Root);
         Directory.CreateDirectory(Models);
         Directory.CreateDirectory(Certs);
+        Directory.CreateDirectory(Conversations);
     }
 
     public static string Settings => Path.Combine(Root, "settings.json");
     public static string Memory => Path.Combine(Root, "memory.json");
+    public static string Conversations => Path.Combine(Root, "conversations");
+    public static string Reminders => Path.Combine(Root, "reminders.json");
+    public static string Lists => Path.Combine(Root, "lists.json");
     public static string McpConfig => Path.Combine(Root, "mcp.json");
     public static string McpTokens => Path.Combine(Root, "mcp-tokens");
     public static string Models => Path.Combine(Root, "models");

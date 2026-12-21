@@ -1,3 +1,5 @@
+using System.Collections.Concurrent;
+using System.Net;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Application.Agent;
@@ -30,30 +32,50 @@ public sealed class ToolRegistry
         return result;
     }
 
-    public ITool? Find(string name) =>
-        GetAll().FirstOrDefault(t => string.Equals(t.Spec.Name, name, StringComparison.OrdinalIgnoreCase));
 }
 
-/// <summary>Escolhe a engine ativa a partir das configurações; o Ollama local é sempre o reserva.</summary>
+/// <summary>
+/// Escolhe a ordem dos cérebros. No modo "auto" usa os gratuitos que tiverem chave (Groq, Gemini) e termina no
+/// Ollama local. Serviços pagos (OpenAI, Anthropic) só entram se o usuário os escolher explicitamente.
+/// </summary>
 public sealed class EngineRouter
 {
+    public const string Auto = "auto";
+    private static readonly string[] FreeCloudOrder = ["groq", "gemini"];
+
     private readonly IReadOnlyList<IChatEngine> _engines;
     private readonly ISettingsStore _settings;
+    private readonly ConcurrentDictionary<string, DateTime> _coolingUntil = new();
 
     public EngineRouter(IEnumerable<IChatEngine> engines, ISettingsStore settings)
     {
         _engines = engines.ToList();
         _settings = settings;
+        settings.Changed += _ => _coolingUntil.Clear(); // chave nova: tenta de novo já
     }
 
     public IReadOnlyList<IChatEngine> All => _engines;
 
     public IChatEngine Local => _engines.First(e => e.IsLocal);
 
-    public IChatEngine ResolveActive()
+    public IChatEngine ResolveActive() => ResolveChain()[0];
+
+    /// <summary>Cérebros a tentar neste turno, em ordem. Nunca vazia.</summary>
+    public IReadOnlyList<IChatEngine> ResolveChain()
     {
-        var id = _settings.Current.ActiveEngine;
-        return _engines.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase)) ?? Local;
+        var chosen = Find(_settings.Current.ActiveEngine);
+        if (chosen != null)
+            return chosen.IsLocal || !_settings.Current.FallbackToLocal ? [chosen] : [chosen, Local];
+
+        var chain = FreeCloudOrder.Select(Find).OfType<IChatEngine>().Where(e => e.IsConfigured).Append(Local).ToList();
+        // Quem acabou de falhar (limite atingido, fora do ar) vai para o fim da fila por um tempo.
+        return chain.OrderBy(e => _coolingUntil.TryGetValue(e.Id, out var until) && until > DateTime.UtcNow ? 1 : 0).ToList();
+    }
+
+    public void ReportFailure(IChatEngine engine, Exception ex)
+    {
+        var limited = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
+        _coolingUntil[engine.Id] = DateTime.UtcNow.AddSeconds(limited ? 120 : 30);
     }
 
     public IChatEngine? Find(string id) =>

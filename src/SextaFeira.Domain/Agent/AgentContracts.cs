@@ -14,7 +14,8 @@ public static class Roles
     public const string Tool = "tool";
 }
 
-public sealed record ToolCall(string Id, string Name, string ArgumentsJson);
+/// <param name="ExtraJson">Metadados opacos do provedor que precisam voltar junto da chamada (ex.: thought_signature do Gemini 3).</param>
+public sealed record ToolCall(string Id, string Name, string ArgumentsJson, string? ExtraJson = null);
 
 public sealed record AgentMessage(
     string Role,
@@ -27,6 +28,7 @@ public sealed record AgentMessage(
     /// Estado opaco específico da engine que gerou a mensagem (ex.: blocos de raciocínio assinados do Claude,
     /// que precisam voltar intactos no próximo pedido). Outras engines ignoram.
     /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
     public object? EngineState { get; init; }
     public string? EngineId { get; init; }
 
@@ -61,11 +63,13 @@ public sealed record ChatCompleted(int PromptTokens, int CompletionTokens) : Cha
 /// </summary>
 public interface IChatEngine
 {
-    /// <summary>Identificador estável: "ollama", "openai", "anthropic", "gemini".</summary>
+    /// <summary>Identificador estável: "ollama", "groq", "gemini", "openai", "anthropic".</summary>
     string Id { get; }
     string DisplayName { get; }
     bool IsLocal { get; }
     string CurrentModel { get; }
+    /// <summary>Tem o necessário para tentar (ex.: chave preenchida). Não garante que o serviço responda.</summary>
+    bool IsConfigured => true;
 
     /// <summary>Verifica se a engine está pronta (serviço no ar / chave configurada).</summary>
     Task<EngineHealth> CheckHealthAsync(CancellationToken ct = default);

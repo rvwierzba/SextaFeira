@@ -55,7 +55,24 @@ public static class WakeWord
             }
         }
 
-        return false;
+        return TryStripTrailing(transcript, words, candidates, out command);
+    }
+
+    private static readonly HashSet<string> Weekdays = ["segunda", "terca", "quarta", "quinta", "sabado", "domingo", "feira"];
+
+    /// <summary>Vocativo no fim: "que horas são, Sexta-Feira?". Exige a vírgula, senão "saio na sexta-feira" ativaria.</summary>
+    private static bool TryStripTrailing(string transcript, string[] words, List<string[]> candidates, out string command)
+    {
+        command = transcript.Trim();
+        var comma = transcript.LastIndexOf(',');
+        if (comma <= 0) return false;
+        var tail = Normalize(transcript[comma..]).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var wake = candidates.FirstOrDefault(w => w.Length > 1 && w.Length == tail.Length);
+        if (wake == null || !wake.Zip(tail).All(p => SoundsLike(p.Second, p.First, allowTypo: true))) return false;
+        var before = words.Length - tail.Length - 1;
+        if (before < 0 || Weekdays.Contains(words[before])) return false; // "quinta, sexta-feira" é lista de dias
+        command = transcript[..comma].Trim();
+        return true;
     }
 
     /// <summary>

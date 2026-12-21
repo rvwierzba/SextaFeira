@@ -5,6 +5,7 @@ import { ConversationLog, HudStatusBar } from './components/hud/ConsoleAndStatus
 import { HolographicSubtitles } from './components/hud/HolographicSubtitles';
 import { VoiceCapsulePill } from './components/hud/VoiceCapsulePill';
 import { SettingsPanel } from './components/hud/SettingsPanel';
+import { BrainSetupCard } from './components/hud/BrainSetupCard';
 import { useAssistant } from './hooks/useAssistant';
 
 export const App: React.FC = () => {
@@ -38,8 +39,10 @@ export const App: React.FC = () => {
       </div>
 
       <div className={`hud-dock-wing hud-dock-right ${logOpen ? '' : 'collapsed'}`}>
-        <ConversationLog entries={a.log} onClear={a.clearConversation} />
+        <ConversationLog entries={a.log} conversation={a.conversation} onNew={a.newConversation} onOpen={a.openConversation} />
       </div>
+
+      {a.brain && !a.brain.ready && !logOpen && <BrainSetupCard canConfigure={a.brain.canConfigure} onReady={a.refreshBrain} />}
 
       <div className="hud-subtitles-anchor">
         <HolographicSubtitles
@@ -63,7 +66,7 @@ export const App: React.FC = () => {
         onInterrupt={a.interrupt}
       />
 
-      <SettingsPanel open={settingsOpen} onClose={() => setSettingsOpen(false)} speaker={a.speaker} devices={a.devices} deviceName={a.device.name} />
+      <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name} />
     </div>
   );
 };
