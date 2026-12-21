@@ -105,10 +105,8 @@ export const HolographicSubtitles: React.FC<HolographicSubtitlesProps> = ({
               letterSpacing: '0.5px'
             }}
           >
-            {isListening ? (
+            {lastUserSpeech || (
               <span style={{ color: '#00f0ff', fontStyle: 'italic' }}>Ouvindo... Fale seu comando...</span>
-            ) : (
-              lastUserSpeech
             )}
           </span>
           <span

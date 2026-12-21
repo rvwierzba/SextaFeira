@@ -11,6 +11,7 @@ Corrige a conversação e troca a dependência do Ollama por cérebros gratuitos
 - Interromper durante uma ferramenta corrompia o histórico, e dois turnos podiam escrever nele ao mesmo tempo.
 - Qualquer barulho ou conversa ao lado cortava a resposta.
 - Voz e velocidade salvas só valiam depois de abrir as configurações.
+- Com o microfone ligado, a legenda mostrava só "Ouvindo..." em vez do que ela entendeu.
 - `gemini-2.5-flash` foi descontinuado pelo Google; padrão agora é `gemini-3.8-flash`.
 
 **Novo**
