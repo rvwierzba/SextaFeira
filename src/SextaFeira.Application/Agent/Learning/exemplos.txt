@@ -157,6 +157,40 @@ codigo | compila o seu código
 codigo | tem um bug no seu backend, arruma
 codigo | se reinicia
 codigo | programa uma função nova em você mesma
+codigo | refatora o código da sua tela de conversa
+codigo | pede pro Claude mudar o seu código
+codigo | usa o Antigravity pra criar uma função nova em você
+codigo | cria um botão de tema claro no seu painel
+codigo | quero que você melhore o seu próprio código
+codigo | adiciona no seu sistema um jeito de exportar as conversas
+codigo | arruma esse erro no projeto
+codigo_desfaz | desfaz o que você mudou no código
+codigo_desfaz | volta o código como estava antes
+codigo_desfaz | não gostei dessa mudança no código, descarta
+codigo_desfaz | para essa mudança no código
+codigo_desfaz | cancela o que o Claude tá programando
+codigo_desfaz | reverte a última alteração que você fez em você
+codigo_salva | salva a mudança do código no GitHub
+codigo_salva | sobe o código pro GitHub
+codigo_salva | faz o commit e o push
+codigo_salva | manda essa alteração do código pro repositório
+codigo_salva | pode commitar o que você mudou
+codigo_aplica | aplica a mudança do código
+codigo_aplica | se atualiza com o código novo
+codigo_aplica | coloca a versão nova no ar
+codigo_aplica | começa a usar a versão que você acabou de programar
+codigo_aplica | instala essa mudança em você
+codigo_andamento | como tá indo a mudança no código?
+codigo_andamento | o Claude já terminou de programar?
+codigo_andamento | o que mudou no seu código?
+codigo_andamento | falta muito pra acabar essa alteração no código?
+codigo_andamento | o programador já acabou?
+? codigo_desfaz | desfaz essa alteração que ele fez no código
+? codigo_salva | envia o código novo pro GitHub
+? codigo_aplica | atualiza você com essa mudança
+? codigo_andamento | e aí, já terminou a mudança no código?
+? codigo | refatora a parte de voz do seu código
+? codigo | cria uma tela nova pra mostrar a minha agenda
 ? codigo | altera o seu próprio código pra mostrar o relógio
 ? codigo | corrige esse bug no seu frontend
 outro | toca uma música do Tim Maia

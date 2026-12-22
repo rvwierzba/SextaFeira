@@ -105,7 +105,8 @@ public sealed record EngineHealth(bool Available, string Detail, IReadOnlyList<s
 // ─────────────────────────────────────────────────────────────────────────────
 
 /// <param name="UserText">O que a pessoa acabou de dizer: deixa a ferramenta conferir se o modelo inventou um dado.</param>
-public sealed record ToolContext(string ConversationId, string? DeviceId, string UserText = "");
+/// <param name="CompanionKey">Chave do ajudante guardada neste aparelho. Sem ela, ele não pede mudanças no código.</param>
+public sealed record ToolContext(string ConversationId, string? DeviceId, string UserText = "", string? CompanionKey = null);
 
 /// <summary>Quando uma ferramenta inofensiva passa a exigir o "sim".</summary>
 public enum Caution
@@ -126,6 +127,8 @@ public interface ITool
     IReadOnlyList<string> Topics => [];
     /// <summary>Não nulo quando a ação é sensível (enviar, publicar, apagar): só roda depois do "sim" da pessoa.</summary>
     ApprovalRequest? RequiresApproval(JsonElement arguments) => null;
+    /// <summary>Por que este pedido não pode ser atendido, antes de perguntar qualquer coisa. Nulo se pode.</summary>
+    string? Refuse(JsonElement arguments, ToolContext context) => null;
     Caution Caution => Caution.None;
     /// <summary>Só o código a chama, a partir do que a pessoa disse. O modelo nem sabe que existe.</summary>
     bool Hidden => false;
@@ -140,7 +143,17 @@ public interface ITool
 
 public sealed record ApprovalDetail(string Label, string Value);
 /// <param name="Action">O que será feito, no infinitivo: "apagar a lista compras".</param>
-public sealed record ApprovalRequest(string Action, IReadOnlyList<ApprovalDetail> Details);
+public sealed record ApprovalRequest(string Action, IReadOnlyList<ApprovalDetail> Details)
+{
+    /// <summary>Em vez de "posso?", pergunta qual destas. Escolher já é autorizar.</summary>
+    public Choice? Choice { get; init; }
+}
+
+/// <param name="Question">A pergunta inteira, para falar.</param>
+/// <param name="Argument">Onde a resposta entra nos dados da ferramenta.</param>
+public sealed record Choice(string Question, string Argument, IReadOnlyList<ChoiceOption> Options);
+/// <param name="Heard">Começos de palavra, sem acento, que valem como esta opção (inclui o que o reconhecimento de voz costuma escrever).</param>
+public sealed record ChoiceOption(string Value, string Label, IReadOnlyList<string> Heard);
 
 /// <summary>Fonte dinâmica de ferramentas (ex.: servidores MCP conectados).</summary>
 public interface IToolProvider

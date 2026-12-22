@@ -5,7 +5,9 @@ import { pcmToBase64 } from '../lib/micCapture';
 import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
 import { getDevice } from '../lib/device';
+import { takeCompanionKey } from '../lib/companionKey';
 import type { ApprovalInfo } from '../components/hud/ApprovalCard';
+import type { ProgrammerView } from '../components/hud/ProgrammerCard';
 
 export interface LogEntry {
   id: string;
@@ -42,6 +44,9 @@ export function useAssistant() {
   const [conversation, setConversation] = useState<ConversationInfo | null>(null);
   const [approval, setApproval] = useState<ApprovalInfo | null>(null); // ação esperando o "sim"
   const [connecting, setConnecting] = useState<string | null>(null);   // serviço com o formulário aberto
+  const [programmer, setProgrammer] = useState<ProgrammerView | null>(null);
+  const [programmerOpen, setProgrammerOpen] = useState(false);
+  const seenCode = useRef<string | null>(null); // o que o cartão já mostrou, para abrir só com novidade
   const [settingsVersion, setSettingsVersion] = useState(0);
   const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
 
@@ -102,7 +107,8 @@ export function useAssistant() {
     hubRef.current = hub;
 
     const register = () => hub.invoke('Register', device.id, device.name, device.kind)
-      .then(() => hub.invoke('SetMicState', micRef.current?.active ?? false));
+      .then(() => hub.invoke('SetMicState', micRef.current?.active ?? false))
+      .then(() => { const key = takeCompanionKey(); return key ? hub.invoke('PairCompanion', key) : undefined; });
 
     hub.on('state', (s: { state: string; detail: string; deviceId: string }) => {
       if (s.state === 'IDLE') { if (!speakerRef.current?.isSpeaking && !busyRef.current) setAgentState(micRef.current?.active ? 'LISTENING' : 'IDLE'); return; }
@@ -159,6 +165,14 @@ export function useAssistant() {
 
     hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));
     hub.on('approval', (a: ApprovalInfo) => setApproval(a));
+    hub.on('programmer', (v: ProgrammerView) => {
+      const news = v.phase ? 'trabalhando' : v.result?.jobId ?? '';
+      const before = seenCode.current;
+      seenCode.current = news;
+      setProgrammer(v);
+      // Ao abrir a página, o resultado antigo não salta na frente.
+      if (v.setup || (before !== null && news !== before && news !== '')) setProgrammerOpen(true);
+    });
     hub.on('connectService', (id: string) => setConnecting(id));
     hub.on('stopAudio', () => speakerRef.current?.stop());
     hub.on('notice', (msg: string) => { pushLog({ kind: 'notice', text: msg }); setStatusText(msg); });
@@ -265,12 +279,17 @@ export function useAssistant() {
     hubRef.current?.invoke('Interrupt').catch(() => {});
   }, []);
 
+  const codeAction = useCallback(async (action: string): Promise<{ ok: boolean; text: string }> => {
+    if (!hubRef.current) throw new Error('offline');
+    return hubRef.current.invoke('CodeAction', action);
+  }, []);
+
   const newConversation = useCallback(() => { hubRef.current?.invoke('NewConversation').catch(() => {}); }, []);
   const openConversation = useCallback((id: string) => { hubRef.current?.invoke('OpenConversation', id).catch(() => {}); }, []);
 
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
-    approval, connecting, setConnecting,
+    approval, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
   };
 }

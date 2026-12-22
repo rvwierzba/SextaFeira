@@ -40,7 +40,13 @@ public sealed partial class ConversationAgent
     private readonly IHouseRules? _rules;
 
     /// <param name="Mark">Tamanho do histórico ao fim da pergunta: só a fala seguinte pode confirmar.</param>
-    private sealed record PendingAction(string ConversationId, int Mark, ITool Tool, JsonElement Args, DateTime ExpiresUtc);
+    private sealed record PendingAction(string ConversationId, int Mark, ITool Tool, JsonElement Args, DateTime ExpiresUtc, ApprovalRequest Request)
+    {
+        /// <summary>Já perguntou duas vezes.</summary>
+        public bool Insisted { get; init; }
+        /// <summary>Foi ela quem puxou o assunto: se a pessoa falar de outra coisa, segue a conversa.</summary>
+        public bool Offered { get; init; }
+    }
     private PendingAction? _pending;
 
     public ConversationAgent(EngineRouter router, ToolRegistry tools, IMemoryStore memory, ISettingsStore settings, ILogger<ConversationAgent> logger,
@@ -72,13 +78,30 @@ public sealed partial class ConversationAgent
         var pending = _pending;
         if (pending != null && (pending.ConversationId != conversation.Id || pending.Mark != mark || DateTime.UtcNow > pending.ExpiresUtc))
             _pending = pending = null;
-        var approved = pending != null && Approval.IsYes(userText);
+        var picked = pending?.Request.Choice is { } offered ? Approval.Pick(offered, userText) : null;
+        if (picked != null) pending = pending! with { Args = With(pending.Args, pending.Request.Choice!.Argument, picked.Value) };
+        var approved = pending != null && (pending.Request.Choice == null ? Approval.IsYes(userText) : picked != null);
+        if (pending is { Offered: true } && !approved) _pending = pending = null;
         if (approved) addressed = true;
         conversation.Add(AgentMessage.User(userText));
         // As últimas falas juntas: "me lembra às 8", "que dia?", "quinta".
         context = context with { UserText = string.Join(' ', conversation.All().Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content)) };
         using var closeTurn = new TurnCloser(conversation); // também roda quando o turno é interrompido
         yield return new AgentStatus("THINKING", "Pensando...");
+
+        if (pending is { Insisted: false, Request.Choice: { } again } && !approved && Approval.Unclear(userText))
+        {
+            // O reconhecimento de voz erra nomes: perder o pedido inteiro por isso seria pior do que perguntar outra vez.
+            var question = $"Não peguei qual. {string.Join(", ", again.Options.SkipLast(1).Select(o => o.Label))} ou {again.Options[^1].Label}?";
+            conversation.Add(AgentMessage.Assistant(question));
+            _pending = pending with { Mark = conversation.Count, Insisted = true, ExpiresUtc = DateTime.UtcNow.AddMinutes(3) };
+            yield return new AgentApprovalRequested(pending.Request);
+            yield return new AgentTextDelta(question);
+            yield return new AgentSentence(question);
+            var againMs = Math.Round(total.Elapsed.TotalMilliseconds, 0);
+            yield return new AgentTurnCompleted(question, "codigo", "resposta direta", againMs, againMs);
+            yield break;
+        }
 
         string? approvalNote = null;
         (bool Ok, string Output)? approvedResult = null;
@@ -126,14 +149,14 @@ public sealed partial class ConversationAgent
             {
                 var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], toolName, argsJson!);
                 toolName = null;
-                if (HouseRules.Blocks(Bans, quickTool, ParseArgs(call)!.Value) is { } forbidden) { reply = forbidden; break; }
+                if ((HouseRules.Blocks(Bans, quickTool, ParseArgs(call)!.Value) ?? quickTool.Refuse(ParseArgs(call)!.Value, context)) is { } forbidden) { reply = forbidden; break; }
                 if (quickTool.RequiresApproval(ParseArgs(call)!.Value) is { } needsYes)
                 {
                     conversation.Add(AgentMessage.Assistant("", [call]));
                     conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: esperando a confirmação do usuário."));
                     var question = Approval.Question(needsYes);
                     conversation.Add(AgentMessage.Assistant(question));
-                    _pending = new PendingAction(conversation.Id, conversation.Count, quickTool, ParseArgs(call)!.Value, DateTime.UtcNow.AddMinutes(3));
+                    _pending = new PendingAction(conversation.Id, conversation.Count, quickTool, ParseArgs(call)!.Value, DateTime.UtcNow.AddMinutes(3), needsYes);
                     yield return new AgentApprovalRequested(needsYes);
                     yield return new AgentTextDelta(question);
                     yield return new AgentSentence(question);
@@ -419,9 +442,9 @@ public sealed partial class ConversationAgent
             string? direct = null;
             foreach (var call in toolCalls!)
             {
-                if (asked == null && Find(call, tools) is { } banned && ParseArgs(call) is { } bannedArgs && HouseRules.Blocks(Bans, banned, bannedArgs) is { } forbidden)
+                if (asked == null && Find(call, tools) is { } banned && ParseArgs(call) is { } bannedArgs && (HouseRules.Blocks(Bans, banned, bannedArgs) ?? banned.Refuse(bannedArgs, context)) is { } forbidden)
                 {
-                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: a pessoa proibiu isto."));
+                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: isto não é permitido agora."));
                     direct = forbidden;
                     continue;
                 }
@@ -429,7 +452,7 @@ public sealed partial class ConversationAgent
                     && (tool.RequiresApproval(callArgs) ?? Guard(tool, callArgs, conversation, mark)) is { } request2)
                 {
                     asked = request2;
-                    _pending = new PendingAction(conversation.Id, -1, tool, callArgs, DateTime.UtcNow.AddMinutes(3));
+                    _pending = new PendingAction(conversation.Id, -1, tool, callArgs, DateTime.UtcNow.AddMinutes(3), request2);
                 }
                 // Modelo pequeno pode pedir a mesma busca sem parar: 60 s mudo. O resultado não vai mudar.
                 if (asked == null && !ran.Add($"{call.Name} {ParseArgs(call)}"))
@@ -693,6 +716,24 @@ public sealed partial class ConversationAgent
             _logger.LogWarning(ex, "Ferramenta {Tool} falhou", tool.Spec.Name);
             return (false, $"Erro ao executar {tool.Spec.Name}: {ex.Message}");
         }
+    }
+
+    private static JsonElement With(JsonElement args, string name, string value)
+    {
+        var all = args.ValueKind == JsonValueKind.Object ? args.EnumerateObject().Where(p => p.Name != name).ToDictionary(p => p.Name, p => (object)p.Value) : [];
+        all[name] = value;
+        return JsonSerializer.SerializeToElement(all);
+    }
+
+    /// <summary>
+    /// Ela acabou de contar algo por conta própria e perguntou o que fazer. A próxima fala pode ser só a resposta ("aplica").
+    /// </summary>
+    public void Offer(Conversation conversation, string toolName, object? known = null)
+    {
+        if (_tools.GetAll().FirstOrDefault(t => t.Spec.Name == toolName) is not { } tool) return;
+        var args = JsonSerializer.SerializeToElement(known ?? new { });
+        if (tool.RequiresApproval(args) is { Choice: not null } request)
+            _pending = new PendingAction(conversation.Id, conversation.Count, tool, args, DateTime.UtcNow.AddMinutes(5), request) { Offered = true };
     }
 
     private async Task<IReadOnlyList<MemoryItem>> RecallAsync(string query, CancellationToken ct)

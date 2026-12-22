@@ -30,6 +30,8 @@ public sealed class DeviceInfo
     /// <summary>A pessoa está falando agora neste dispositivo (até chegar a fala completa, ou no máximo até esta hora).</summary>
     public DateTime TalkingUntilUtc { get; set; } = DateTime.MinValue;
     public bool IsTalking => DateTime.UtcNow < TalkingUntilUtc;
+    /// <summary>Chave do ajudante guardada neste aparelho. Nunca é mostrada aos outros.</summary>
+    public string? CompanionKey { get; set; }
     public void StopSpeaking() { SpokenText = ""; SpeakingUntilUtc = DateTime.MinValue; }
 }
 
@@ -105,6 +107,9 @@ public sealed class AssistantSessionService
         _slots.TryRemove(connectionId, out _);
         await BroadcastDevicesAsync();
     }
+
+    public void Pair(string connectionId, string key) { if (_devices.TryGetValue(connectionId, out var d)) d.CompanionKey = key; }
+    public DeviceInfo? Device(string connectionId) => _devices.GetValueOrDefault(connectionId);
 
     public async Task SetMicStateAsync(string connectionId, bool active)
     {
@@ -456,7 +461,7 @@ public sealed class AssistantSessionService
         {
             using var scope = _scopes.CreateScope();
             var agent = scope.ServiceProvider.GetRequiredService<ConversationAgent>();
-            var context = new ToolContext(conversation.Id, device.DeviceId);
+            var context = new ToolContext(conversation.Id, device.DeviceId, CompanionKey: device.CompanionKey);
 
             ct.ThrowIfCancellationRequested();
             turn.Mark = conversation.Count;
@@ -498,7 +503,7 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
                         break;
                     case AgentApprovalRequested a:
-                        await _hub.Clients.All.SendAsync("approval", new { a.Request.Action, a.Request.Details }, ct);
+                        await _hub.Clients.All.SendAsync("approval", new { a.Request.Action, a.Request.Details, choices = a.Request.Choice?.Options.Select(o => o.Label), question = a.Request.Choice?.Question }, ct);
                         break;
                     case AgentIgnored:
                         _logger.LogInformation("[{Device}] o modelo entendeu que não era com ela.", device.Name);
@@ -556,7 +561,7 @@ public sealed class AssistantSessionService
     }
 
     /// <summary>Avisa em voz alta por iniciativa própria (timer, lembrete). Falso se não há onde ou se é má hora.</summary>
-    public async Task<bool> AnnounceAsync(string text, string? deviceId, IReadOnlyList<AgentMessage>? trail = null)
+    public async Task<bool> AnnounceAsync(string text, string? deviceId, IReadOnlyList<AgentMessage>? trail = null, Action<Conversation>? added = null)
     {
         if (IsTurnActive) return false;
         var devices = _devices.Values.ToList();
@@ -564,6 +569,7 @@ public sealed class AssistantSessionService
         if (device == null || device.IsSpeaking || device.IsTalking) return false;
         foreach (var m in trail ?? []) Conversation.Add(m);
         Conversation.Add(AgentMessage.Assistant(text)); // para entender "adia mais dez minutos"
+        added?.Invoke(Conversation);
         _conversations.Save(Conversation);
         await SpeakAsync(device, text);
         return true;

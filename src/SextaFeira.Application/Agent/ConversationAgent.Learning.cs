@@ -18,7 +18,7 @@ public sealed partial class ConversationAgent
     public static string Working(string tool) => Topics.Of(tool) switch
     {
         "clima" => "Vendo o tempo...", "pesquisa" => "Pesquisando...", "email" => "Olhando seus e-mails...", "agenda" => "Olhando sua agenda...",
-        "lista" => "Mexendo na lista...", "conta" => "Fazendo a conta...", "codigo" => "Trabalhando no código...", _ => "Só um instante...",
+        "lista" => "Mexendo na lista...", "conta" => "Fazendo a conta...", "codigo" or "codigo_desfaz" or "codigo_salva" or "codigo_aplica" or "codigo_andamento" => "Trabalhando no código...", _ => "Só um instante...",
     };
 
     /// <summary>Papo ou tarefa? Vale o que ela aprendeu; sem certeza, as regras de <see cref="SmallTalk"/>.</summary>
@@ -76,9 +76,15 @@ public sealed partial class ConversationAgent
                 return (undo, null, remove);
             case Topics.Later when Query(said) is { Length: >= 3 } query:
                 return (new(null, "background_search", JsonSerializer.Serialize(new { query })), null, null);
+            // Sem ajudante nem código por perto, estas ferramentas não existem, e o pedido segue o caminho normal.
+            case "codigo" when Has("code_task"):
+                return (new(null, "code_task", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
+            case "codigo_desfaz" or "codigo_salva" or "codigo_aplica" or "codigo_andamento" when Topics.Tools(route.Topic)[0] is var code && Has(code):
+                return (new(null, code, "{}"), null, null);
             default:
                 return default;
         }
+        bool Has(string name) => _tools.GetAll().Any(t => t.Spec.Name == name);
     }
 
     private async Task<(QuickCommands.Quick Quick, Action? Remove)> UndoAsync(Route route, CancellationToken ct)

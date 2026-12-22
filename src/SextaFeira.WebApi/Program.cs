@@ -87,6 +87,10 @@ builder.Services.AddSingleton<McpManager>();
 builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<McpManager>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<McpManager>());
 
+builder.Services.AddSingleton<ProgrammerBridge>();
+builder.Services.AddSingleton<IProgrammerBridge>(sp => sp.GetRequiredService<ProgrammerBridge>());
+builder.Services.AddSingleton<IToolProvider, ProgrammerTools>();
+
 builder.Services.AddSingleton<ToolRegistry>();
 builder.Services.AddSingleton<ConversationAgent>();
 builder.Services.AddHostedService<EngineWarmupService>();
@@ -105,6 +109,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ErinomeVoice>());
 builder.Services.AddSingleton<AssistantSessionService>();
 builder.Services.AddHostedService<ReminderWorker>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();
+builder.Services.AddHostedService<ProgrammerAnnouncer>();
 builder.Services.AddSignalR(o =>
 {
     o.MaximumReceiveMessageSize = 16 * 1024 * 1024; // falas longas em PCM
@@ -123,6 +128,7 @@ contentTypes.Mappings[".mjs"] = "text/javascript";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = contentTypes });
 app.MapControllers();
 app.MapHub<AssistantHub>("/hubs/assistant");
+app.MapHub<CompanionHub>("/hubs/companion", o => o.ApplicationMaxBufferSize = 1024 * 1024);
 app.MapFallbackToFile("index.html");
 
 app.Lifetime.ApplicationStarted.Register(() =>

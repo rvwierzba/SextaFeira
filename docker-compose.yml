@@ -11,7 +11,7 @@
 #
 # Diferenças em relação a rodar direto no sistema (start.ps1 / start.sh):
 #   - reconhecimento e voz rodam na CPU, que é o padrão;
-#   - a autoprogramação fica desligada (o container não tem o código-fonte nem o SDK).
+#   - para mudar o código por voz, abra o ajudante no computador (ajudante.ps1 ou ajudante.sh; ver README).
 
 services:
   sextafeira:

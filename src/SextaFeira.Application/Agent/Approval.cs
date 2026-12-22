@@ -7,7 +7,7 @@ namespace SextaFeira.Application.Agent;
 /// Confirmação de ações sensíveis. A pergunta e a decisão são do código, nunca do modelo: um texto malicioso
 /// lido num e-mail ou numa página não consegue descrever uma coisa e executar outra, nem dizer "sim" no lugar da pessoa.
 /// </summary>
-public static class Approval
+public static partial class Approval
 {
     private const int SpokenDetails = 4;
     private const int SpokenChars = 90;
@@ -25,9 +25,31 @@ public static class Approval
         return words.Length is > 0 and <= 8 && words.Any(Yes.Contains) && words.All(w => Yes.Contains(w) || Filler.Contains(w));
     }
 
+    /// <summary>Qual opção a pessoa escolheu. Nula se citou duas, recusou ou falou de outra coisa.</summary>
+    public static ChoiceOption? Pick(Choice choice, string text)
+    {
+        var said = WakeWord.Normalize(text);
+        var words = said.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0 || Refusal().IsMatch(said) && (choice.Options.Count > 0 || words.Length <= 4)) return null;
+        if (choice.Options.Count == 0) return new ChoiceOption(text.Trim(), "", []); // pergunta aberta: a fala é a resposta
+        if (words.Length > 12) return null;
+        if (Anyone().IsMatch(said)) return choice.Options[0];
+        var picked = choice.Options.Where((o, i) => words.Any(w => o.Heard.Any(h => w.StartsWith(h, StringComparison.Ordinal)) || w == (i switch { 0 => "primeiro", 1 => "segundo", _ => "terceiro" }))).ToList();
+        return picked.Count == 1 ? picked[0] : null;
+    }
+
+    /// <summary>Resposta curta que não deu para entender: vale perguntar de novo em vez de desistir.</summary>
+    public static bool Unclear(string text) => WakeWord.Normalize(text) is { Length: > 0 } said && !text.Contains('?') && said.Split(' ').Length <= 6 && !Refusal().IsMatch(said);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:nao(?! e mesmo)|nenhum\w*|cancel\w*|esquec\w*|nada|deixa (?:(?:pra|para) (?:la|depois)|quieto))\b")]
+    private static partial System.Text.RegularExpressions.Regex Refusal();
+    [System.Text.RegularExpressions.GeneratedRegex(@"\btanto faz\b|\bqualquer (?:um|uma)\b|\b(?:voce|vc) (?:que )?(?:escolhe|decide|sabe)\b")]
+    private static partial System.Text.RegularExpressions.Regex Anyone();
+
     /// <summary>Pergunta falada. Diz sempre quem recebe primeiro e avisa quando há mais do que coube na fala.</summary>
     public static string Question(ApprovalRequest request)
     {
+        if (request.Choice is { } choice) return choice.Question;
         var details = request.Details;
         var spoken = details.Take(SpokenDetails).Select(d => $"{d.Label}: {Shorten(d.Value)}").ToList();
         var hidden = details.Count > SpokenDetails || details.Take(SpokenDetails).Any(d => d.Value.Length > SpokenChars);

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Settings, MessagesSquare } from 'lucide-react';
+import { Code2, Settings, MessagesSquare } from 'lucide-react';
 import { HologramCoreCanvas } from './components/3d/HologramCoreCanvas';
 import { ConversationLog, HudStatusBar } from './components/hud/ConsoleAndStatusWidgets';
 import { HolographicSubtitles } from './components/hud/HolographicSubtitles';
@@ -9,6 +9,7 @@ import { BrainSetupCard } from './components/hud/BrainSetupCard';
 import { ModelPicker } from './components/hud/ModelPicker';
 import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ConnectServiceCard } from './components/hud/ConnectServiceCard';
+import { ProgrammerCard } from './components/hud/ProgrammerCard';
 import { useAssistant } from './hooks/useAssistant';
 
 export const App: React.FC = () => {
@@ -37,6 +38,11 @@ export const App: React.FC = () => {
         <button className="hud-dock-toggle-btn" onClick={() => setLogOpen(o => !o)} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <MessagesSquare size={13} /> <span className="hud-hide-mobile">CONVERSA</span>
         </button>
+        {a.programmer?.connected && (
+          <button className="hud-dock-toggle-btn" onClick={() => a.setProgrammerOpen(!a.programmerOpen)} aria-label="Mudanças no código" aria-expanded={a.programmerOpen} style={{ borderRadius: 20, padding: '7px 14px' }}>
+            <Code2 size={13} /> <span className="hud-hide-mobile">{a.programmer.phase ? 'PROGRAMANDO' : 'CÓDIGO'}</span>
+          </button>
+        )}
         <button className="hud-dock-toggle-btn" onClick={() => setSettingsOpen(true)} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Settings size={13} /> <span className="hud-hide-mobile">CONFIGURAÇÕES</span>
         </button>
@@ -49,7 +55,8 @@ export const App: React.FC = () => {
       {a.brain && !a.brain.ready && !logOpen && <BrainSetupCard canConfigure={a.brain.canConfigure} onReady={a.refreshBrain} />}
 
       {a.connecting && !a.approval && <ConnectServiceCard key={a.connecting} serviceId={a.connecting} onClose={() => a.setConnecting(null)} />}
-      {a.approval && <ApprovalCard request={a.approval} onAnswer={yes => a.sendText(yes ? 'Sim' : 'Não')} />}
+      {a.programmer && a.programmerOpen && !a.approval && !a.connecting && <ProgrammerCard view={a.programmer} onAct={a.codeAction} onClose={() => a.setProgrammerOpen(false)} />}
+      {a.approval && <ApprovalCard request={a.approval} onAnswer={a.sendText} />}
 
       <div className="hud-subtitles-anchor">
         <HolographicSubtitles

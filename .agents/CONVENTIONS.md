@@ -6,4 +6,5 @@
 - Ferramentas retornam texto curto e útil para o modelo; erros começam com "Erro:" em vez de lançar exceção para o agente.
 - Chaves e dados pessoais ficam em `data/` (fora do git). Nunca registre chaves em log.
 - Frontend: React + TypeScript; chamadas sempre por caminho relativo (`/api`, `/hubs`) para funcionar em qualquer dispositivo da rede.
+- Mudou o protocolo do ajudante? Feche e abra o `ajudante` e reconstrua o container: os dois precisam da mesma versão.
 - Rode `dotnet test -c Release` e `npm run build` (em `src/SextaFeira.Web`) antes de concluir uma mudança.

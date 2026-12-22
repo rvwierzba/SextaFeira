@@ -1,5 +1,16 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.9.0] - 2026-12-22
+
+**Novo**
+- Mudar o código por voz, com ela no Docker: um ajudante no computador (`ajudante.ps1`, `ajudante.sh`) chama o Claude Code ou o Antigravity. Ela pergunta qual usar, avisa quando termina e oferece aplicar, salvar no GitHub ou desfazer.
+- Cartão na tela com o andamento, os arquivos mudados, as linhas e os botões.
+- Confirmações com opções ("qual deles?"), reconhecidas mesmo com o nome mal ouvido.
+- "Aplicar" troca a versão no Docker e volta para a anterior se a nova não abrir.
+
+**Mudança**
+- Com um programador disponível, o modelo local não edita mais o código sozinho.
+
 ## [v3.8.0] - 2026-12-22
 
 **Novo**

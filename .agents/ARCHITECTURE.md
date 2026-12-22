@@ -40,9 +40,22 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `Hosting/LocalAccessMiddleware` (host conhecido, mesma origem, administração só local), `Hosting/ReminderWorker` (avisa lembretes vencidos), `Hosting/BackgroundTaskWorker` (pesquisas "para depois": a busca é na hora, o modelo só lê o resultado quando ninguém fala).
   - `Hosting/LanCertificate` (HTTPS autoassinado com os IPs da rede), `EngineWarmupService` (carrega o LLM local depois do Whisper, se ele for o primeiro da fila).
 
+## Ajudante (`src/SextaFeira.Companion`)
+
+Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/companion` (não abre porta no computador) e executa um pedido de código por vez.
+
+- `ProgrammerTools` (WebApi oferece, Infrastructure define): `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status`. `code_decide` e `code_answer` são `Hidden`: só `ProgrammerAnnouncer` as abre, com `ConversationAgent.Offer`, depois de contar um resultado.
+- `ApprovalRequest.Choice`: confirmação com opções. O código reconhece a escolha (`Approval.Pick`) e a põe nos argumentos; na dúvida pergunta de novo uma vez.
+- `ProgrammerBridge`: liga ajudante e telas pela chave. O aparelho a envia em `PairCompanion`; ela fica em `DeviceInfo.CompanionKey`, vai em `ToolContext` e nunca é transmitida. Sem a chave certa, `ITool.Refuse` barra antes da pergunta.
+- `Programmers`: `ClaudeCli` e `AntigravityCli`, só leitura e edição, com regras de negação por caminho e sem chaves de API no ambiente. Para incluir outro, implemente `IProgrammerCli`.
+- `JobRunner`: foto do projeto (`git write-tree` num índice à parte) → programador → restaura o que era proibido → `ProjectChecks` → até 2 correções → resultado. `data/ajudante/ultimo.json` guarda o último, para desfazer depois de reiniciar.
+- `Updater`: marca a imagem atual como `sextafeira:anterior`, monta, sobe e volta se `/api/status` não responder.
+
+Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `apply`, `login(id)`. Ajudante → servidor: `Hello`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
+
 ## Protocolo SignalR (`/hubs/assistant`)
 
-Cliente → servidor: `Register(deviceId, name, kind)`, `SetMicState(bool)`, `SendUtterance(base64 PCM16 16 kHz)`, `SendText(text)`, `Interrupt()`, `PlaybackFinished()`, `NewConversation()`, `OpenConversation(id)`.
+Cliente → servidor: `Register(deviceId, name, kind)`, `SetMicState(bool)`, `SendUtterance(base64 PCM16 16 kHz)`, `SendText(text)`, `Interrupt()`, `PlaybackFinished()`, `NewConversation()`, `OpenConversation(id)`, `PairCompanion(key)`, `CodeAction("undo"|"save"|"apply"|"login:<id>")`.
 
 Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio {turnId, seq, text, audio?, targetDeviceId}`, `tool`, `assistantDone`, `stopAudio`, `notice`, `devices`, `notForMe {turnId, text}`, `conversation {id, title, messages}`.
 

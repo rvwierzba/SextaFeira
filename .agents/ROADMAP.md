@@ -9,14 +9,15 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 2 | Memória que aprende e localização | proposta |
 | 3 | Spotify | proposta |
 | 4 | Gmail | leitura pronta; faltam rascunho e envio |
-| 5 | Autoprogramação | proposta |
+| 5 | Autoprogramação | pronta |
+| 5b | Abrir programas e sites por voz, pelo ajudante | proposta |
 | 6 | LinkedIn (só publicar) | proposta |
 
 ## Limites que moldam o plano
 
-- **Modelo local:** o cérebro é o Gemma 4 E2B no processador (no lugar do Qwen 3.5 2B em 22/12/2026, porque o Qwen respondia bobagem no papo; por decisão do usuário. Se não bastar: Gemma 4 E4B, depois avaliar o OpenJarvis; em 21/12/2026: nada pago, sem o Gemini). Conversa e ferramentas simples funcionam; programar não (ver etapa 5). Um segundo modelo ao mesmo tempo não cabe na memória com folga.
+- **Modelo local:** o cérebro é o Gemma 4 E2B no processador (no lugar do Qwen 3.5 2B em 22/12/2026, porque o Qwen respondia bobagem no papo; por decisão do usuário. Se não bastar: Gemma 4 E4B, depois avaliar o OpenJarvis; em 21/12/2026: nada pago, sem o Gemini). Conversa e ferramentas simples funcionam; programar não (quem programa é o Claude ou o Antigravity, etapa 5). Um segundo modelo ao mesmo tempo não cabe na memória com folga.
 - **Cota grátis do Gemini:** o Google recusou a chave com limite de **20 pedidos por dia** no 3.8 Flash e no 3.7 Flash, e limite zero no 3.1 Pro e no 4 Neon e Carbon (medido em 21/12/2026). Um pedido com ferramenta gasta dois ou mais. Conversa: Flash Lite. Programar exige um modelo forte com cota maior.
-- **Docker:** o container não enxerga o repositório, o login do Git nem os programas do Windows. Autoprogramação e controle do computador precisam dela rodando direto no Windows (`start.ps1`). O Docker continua valendo para servidores.
+- **Docker:** o container não enxerga o repositório nem os programas do computador. Quem faz essa ponte é o ajudante; hoje, só para código.
 
 ## Etapa 1: base segura (pronta)
 
@@ -38,28 +39,13 @@ API oficial. Exige conta **Premium** do dono do app e cadastro de um app gratuit
 
 Pronto: leitura e resumo por voz, só com as duas ferramentas necessárias, e a trava depois de ler texto de terceiros (ver SECURITY.md). Falta: rascunhos; envio por último e sempre com confirmação.
 
-## Etapa 5: autoprogramação
+## Etapa 5: autoprogramação (pronta)
 
-O que existe hoje (`CodeTools`) não basta: edita a pasta de trabalho direto, `code_commit` leva tudo com `git add -A` e `code_revert` sem arquivo apaga qualquer mudança não salva, inclusive do usuário.
+Ver "Ajudante" em ARCHITECTURE.md. Decisões do usuário em 22/12/2026: ela continua no Docker, trabalha direto no repositório (sem cópia), e pergunta a cada pedido se usa o Claude ou o Antigravity.
 
-Fluxo proposto:
-1. **Entender:** ela repete o pedido e pergunta o que faltar.
-2. **Isolar:** cria uma cópia separada (`git worktree`) a partir da `main`. A pasta do usuário não é tocada.
-3. **Planejar:** lê `.agents/` e o código relacionado e diz em duas frases o que vai mudar.
-4. **Fazer** em segundo plano, com aviso de andamento; dá para continuar conversando.
-5. **Provar:** compilar, rodar todos os testes, criar teste para o que mudou e subir a versão nova em outra porta. Falhou três vezes: para e conta o motivo.
-6. **Revisar:** uma segunda passada, sem ver o raciocínio da primeira, procura erros, segredos e mudanças fora do pedido.
-7. **Documentar:** CHANGELOG e, se for o caso, ARCHITECTURE no mesmo commit.
-8. **Entregar:** resumo falado e diff na tela. Só com "pode aplicar" entra na `main`; envio ao GitHub é uma segunda confirmação.
-9. **Voltar atrás:** se a versão nova não subir, a anterior volta sozinha.
+Medido com o mesmo pedido real (botão para copiar a conversa), uma vez cada: Claude, uns 100 s e com teste novo; Antigravity, uns 150 s, só na tela. Os dois passaram nos testes. É pouco para dizer qual é melhor.
 
-Fora do alcance dela, conferido no código: `data/`, chaves, as próprias regras de confirmação e de proteção, e apagar testes para fazê-los passar.
-
-**Quem programa** (a decidir): um agente de código pronto (ex.: Claude Code, que usaria o plano do usuário; conferir as regras de cobrança antes) dirigido por ela, ou o laço próprio com um modelo de API. O primeiro é mais confiável. O modelo local de 4B não serve para isso, e com a cota grátis do Gemini o segundo não termina uma tarefa média.
-
-**Apostila de C#:** não entra. Modelos fortes já sabem C#; o que falta é o contexto deste projeto, que vem de `.agents/`, dos testes e de um mapa do código gerado a cada mudança.
-
-**Prova antes de liberar:** 10 pedidos reais de tamanhos diferentes, contando quantos ficam certos sem ajuda.
+Falta: uma revisão por um segundo programador antes de entregar; mostrar ao vivo o que ele está fazendo; testar em macOS.
 
 ## Etapa 6: LinkedIn
 

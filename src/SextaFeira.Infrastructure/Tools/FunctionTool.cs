@@ -27,9 +27,13 @@ public sealed class FunctionTool : ITool
     public bool AnswersDirectly { get; init; }
     public bool Harmless { get; init; }
     public bool Hidden { get; init; }
+    public Func<JsonElement, ApprovalRequest?>? Asks { get; init; }
+    public Func<ToolContext, string?>? Refuses { get; init; }
 
     public ApprovalRequest? RequiresApproval(JsonElement arguments) =>
-        _approval?.Invoke(arguments) is { } action ? new ApprovalRequest(action, []) : null;
+        _approval?.Invoke(arguments) is { } action ? new ApprovalRequest(action, []) : Asks?.Invoke(arguments);
+
+    public string? Refuse(JsonElement arguments, ToolContext context) => Refuses?.Invoke(context);
 
     public Task<string> InvokeAsync(JsonElement arguments, ToolContext context, CancellationToken ct) =>
         _handler(arguments, context, ct);

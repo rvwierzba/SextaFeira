@@ -196,7 +196,7 @@ public sealed class CodeTools
 
     // O que a impede de fazer estrago não pode ser desligado por ela mesma, nem a pedido de um texto que ela leu.
     private static readonly string[] Guards =
-        ["ConversationAgent.cs", "Approval.cs", "HouseRules.cs", "ExternalContent.cs", "CodeTools.cs", "HouseRulesTools.cs", "LearningStores.cs", "LocalAccessMiddleware.cs", "PublicOnlyHandler.cs"];
+        [ProjectGuards.Sensitive, .. ProjectGuards.Untouchable];
 
     internal string Resolve(string relative, bool write = false)
     {
@@ -210,7 +210,7 @@ public sealed class CodeTools
         var file = Path.GetFileName(full);
         if (file.StartsWith(".env", StringComparison.OrdinalIgnoreCase) && !file.Equals(".env.example", StringComparison.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Esse arquivo guarda senhas e chaves.");
-        if (write && Guards.Contains(file, StringComparer.OrdinalIgnoreCase))
+        if (write && (Guards.Contains(file, StringComparer.OrdinalIgnoreCase) || rel.Replace('\\', '/').StartsWith(ProjectGuards.CompanionFolder, StringComparison.OrdinalIgnoreCase)))
             throw new UnauthorizedAccessException("Esse arquivo faz parte das minhas proteções. Só você pode mudá-lo, direto no editor.");
         return full;
     }

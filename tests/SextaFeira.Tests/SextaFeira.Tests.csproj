@@ -20,6 +20,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <ProjectReference Include="..\..\src\SextaFeira.WebApi\SextaFeira.WebApi.csproj" />
+    <ProjectReference Include="..\..\src\SextaFeira.Companion\SextaFeira.Companion.csproj" />
     <ProjectReference Include="..\..\src\SextaFeira.Application\SextaFeira.Application.csproj" />
     <ProjectReference Include="..\..\src\SextaFeira.Infrastructure\SextaFeira.Infrastructure.csproj" />
   </ItemGroup>

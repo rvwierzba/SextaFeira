@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.SignalR;
+using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.WebApi.Realtime;
 
@@ -7,7 +8,22 @@ public sealed class AssistantHub : Hub
 {
     private readonly AssistantSessionService _session;
 
-    public AssistantHub(AssistantSessionService session) => _session = session;
+    private readonly ProgrammerBridge _programmers;
+
+    public AssistantHub(AssistantSessionService session, ProgrammerBridge programmers) => (_session, _programmers) = (session, programmers);
+
+    /// <summary>Este aparelho recebeu do ajudante a chave que o libera para pedir mudanças no código.</summary>
+    public async Task PairCompanion(string key)
+    {
+        if (key.Length is < 32 or > 128) return;
+        _session.Pair(Context.ConnectionId, key);
+        await Groups.AddToGroupAsync(Context.ConnectionId, ProgrammerBridge.Screens(key));
+        await Clients.Caller.SendAsync("programmer", _programmers.View(key));
+    }
+
+    /// <summary>Botões do cartão de mudanças: o clique da pessoa já é a autorização.</summary>
+    public Task<CompanionReply> CodeAction(string action) =>
+        _programmers.ActAsync(_session.Device(Context.ConnectionId)?.CompanionKey, action);
 
     public Task Register(string deviceId, string name, string kind) =>
         _session.RegisterAsync(Context.ConnectionId, deviceId, name, kind);

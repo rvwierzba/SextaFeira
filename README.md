@@ -1,6 +1,6 @@
 # Sexta-Feira
 
-Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: um modelo local (Qwen 3.5 2B, no Ollama), que funciona sem chave e sem internet, ou Groq e Gemini, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
+Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: um modelo local (Gemma 4 E2B, no Ollama), que funciona sem chave e sem internet, ou Groq e Gemini, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
 
 ## Como funciona
 
@@ -70,7 +70,7 @@ Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` 
 docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz && ollama pull embeddinggemma:300m-qat-q4_0"
 ```
 
-Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
+Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. O container não enxerga o seu computador: para ela mexer no código a partir dele, abra o [ajudante](#ajudante-mudar-o-código-por-voz).
 
 **Do Docker para o Windows:** `./start.ps1 -FromDocker` (uma vez só) para o container e traz chaves, memória, conversas e modelos para `data/`. O que já havia em `data/` vai para uma pasta `backup-...`, e o volume do Docker fica intacto. Direto no Windows ela também abre programas e controla música e volume. Para voltar: feche o terminal dela e rode `docker compose up -d`.
 
@@ -158,7 +158,41 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `media_control` | tocar/pausar, faixa e volume (Windows) |
 | `system_status` | bateria, memória e disco |
 | `open_on_computer` | abre um link no navegador do PC (inclusive buscas no YouTube) |
-| `code_*`, `restart_myself` | **autoprogramação**: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Commit e desfazer pedem o seu "sim". Só ficam disponíveis quando você fala do código. |
+| `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status` | **pede código ao Claude ou ao Antigravity** pelo [ajudante](#ajudante-mudar-o-código-por-voz) |
+| demais `code_*`, `restart_myself` | **autoprogramação** sem o ajudante, só fora do Docker: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Commit e desfazer pedem o seu "sim". Só ficam disponíveis quando você fala do código. |
+
+## Ajudante: mudar o código por voz
+
+O modelo local conversa bem, mas não programa bem. Para isso ela chama um programador de IA que já esteja no seu computador, **Claude Code** ou **Antigravity**, e pergunta qual você quer usar. Quem faz a ponte é o ajudante, um programa pequeno que roda fora do Docker.
+
+**Precisa de:** Git, .NET 10 SDK, Node.js e pelo menos um dos dois programadores, com a sua conta já conectada. O uso conta no plano dessa conta; o ajudante não usa chaves de API pagas.
+
+```powershell
+./ajudante.ps1               # Windows
+./ajudante.ps1 -ComWindows   # abre sozinho, minimizado, ao entrar no Windows (-SemWindows desfaz)
+./ajudante.ps1 -Parear       # libera outro navegador ou aparelho
+```
+
+```bash
+./ajudante.sh                # Linux e macOS (--parear libera outro aparelho)
+```
+
+Deixe a janela aberta. Na primeira vez ele abre o navegador já liberado. Depois é só falar:
+
+1. "No código da sua tela, coloca um botão para copiar a conversa." Ela pergunta: "o Claude ou o Antigravity?" Se você já disser o nome, ela só confirma.
+2. Ele trabalha enquanto vocês continuam conversando. O ajudante compila, roda os testes e, se algo falhar, devolve o erro para ele corrigir até duas vezes. "Para a mudança no código" interrompe na hora e deixa tudo como estava.
+3. Ela conta o que mudou e mostra os arquivos na tela. Você escolhe **aplicar** (monta e troca a versão no Docker; se a nova não abrir, a anterior volta), **salvar no GitHub** (só os arquivos mexidos por ele, na branch atual) ou **desfazer**.
+
+A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o programador mexeu: o que você ainda não salvou continua lá, e um arquivo que você mudou depois não é tocado. Pediu duas mudanças seguidas? "Desfaz" volta uma de cada vez, e "salva" envia as duas.
+
+**O que protege você:** só um aparelho liberado pelo ajudante pode pedir mudanças. O programador lê e edita o projeto, mas não executa comandos, e não abre `.env`, `data/` nem `.git`. Se ele tocar nas travas de segurança ou numa pasta que você proibiu, essa parte é desfeita. Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
+
+| Problema | O que fazer |
+|---|---|
+| "preciso do ajudante aberto" | rode `ajudante` na pasta do projeto |
+| "só mudo o código a pedido de um aparelho liberado" | `./ajudante.ps1 -Parear` e use o navegador que abrir |
+| "Nenhum programador está pronto" | use os botões que aparecem na tela para entrar na conta |
+| ela roda em outro computador | `./ajudante.ps1 -Servidor https://IP:5001`; "aplicar" só funciona onde está o Docker dela |
 
 ## Voz
 
@@ -191,11 +225,13 @@ As conversas ficam salvas em `data/conversations` e continuam depois de reinicia
 - Outros sites abertos no navegador não conseguem falar com o servidor (checagem de origem e de endereço).
 - Configurações, chaves e servidores MCP só podem ser alterados no computador principal. Em Docker isso é controlado por `ALLOW_REMOTE_ADMIN`.
 - O leitor de páginas não acessa a rede local.
+- Pedir mudança no código exige a chave do ajudante, guardada em `data/ajudante/chave.txt` e no navegador liberado. Quem tiver essa chave pode pedir mudanças: não a compartilhe. Para trocá-la, feche o ajudante, apague o arquivo e abra de novo.
 - **Não há senha na rede local:** quem estiver no mesmo Wi-Fi consegue conversar com ela e usar as ferramentas. Em redes que não são suas, use `./start.ps1 -LocalOnly`.
 
 ## Estrutura
 
 ```
+src/SextaFeira.Companion       ajudante: roda no computador e chama o Claude ou o Antigravity
 src/SextaFeira.Domain          contratos: mensagens, engines, ferramentas, memória, voz, configurações
 src/SextaFeira.Application     agente (loop de ferramentas), prompt, divisor de frases, palavra de ativação
 src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Parakeet/Whisper, voz, memória, ferramentas

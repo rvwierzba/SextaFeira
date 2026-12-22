@@ -441,3 +441,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .hud-approval-details dd { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .hud-approval-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .hud-setup-card .hud-approval-no { background: none; }
+
+/* ── Mudanças no código ── */
+.hud-code-card { width: min(560px, calc(100vw - 24px)); }
+.hud-code-people, .hud-code-files { list-style: none; margin: 0 0 12px; padding: 0; }
+.hud-code-people li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.hud-code-files { max-height: 180px; overflow-y: auto; }
+.hud-code-files li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 0.92rem; overflow-wrap: anywhere; }
+.hud-code-count { flex: none; color: #9fc3d8; font-variant-numeric: tabular-nums; text-align: right; }
+.hud-code-card details { margin-bottom: 12px; }
+.hud-code-card summary { cursor: pointer; padding: 6px 0; color: #00f0ff; }
+.hud-code-card pre { max-height: 260px; overflow: auto; margin: 0; padding: 10px; border-radius: 4px; background: #04101f; font-size: 0.8rem; line-height: 1.45; }
+.hud-code-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.hud-code-actions button { flex: 1 1 130px; }

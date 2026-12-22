@@ -37,6 +37,12 @@ public static class ToolSelector
                 .Take(MaxExternalTools).ToList();
         }
 
-        return all.Where(t => !t.Hidden).Where(t => t.Source.StartsWith("mcp:") ? external.Contains(t) : t.Source != "code" || wantsCode).ToList();
+        return all.Where(t => !t.Hidden).Where(t => t.Source.StartsWith("mcp:") ? external.Contains(t) : t.Source switch
+        {
+            "programmer" => wantsCode,
+            // Com um programador de verdade à disposição, o modelo local não tenta programar sozinho.
+            "code" => wantsCode && all.All(o => o.Source != "programmer"),
+            _ => true,
+        }).ToList();
     }
 }

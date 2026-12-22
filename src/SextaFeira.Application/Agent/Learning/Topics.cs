@@ -18,6 +18,11 @@ public static class Topics
         ("memoria", ["remember", "forget"], "guardar ou apagar coisas da memória", "memoria"),
         ("servico", ["connect_service"], "conectar serviços", "conecta"),
         ("sobre", ["switch_brain"], "trocar meu modelo de IA", ""),
+        // Os mais específicos primeiro: "code_" serve de proibição para todos.
+        ("codigo_desfaz", ["code_undo"], "desfazer mudanças no meu código", "codigo"),
+        ("codigo_salva", ["code_save"], "enviar código para o GitHub", "codigo"),
+        ("codigo_aplica", ["code_apply"], "trocar minha versão", "codigo"),
+        ("codigo_andamento", ["code_status"], "contar do meu código", "codigo"),
         ("codigo", ["code_", "restart_myself"], "mexer no meu código", "codigo"),
         ("outro", ["open_on_computer"], "abrir coisas no computador", ""),
     ];
