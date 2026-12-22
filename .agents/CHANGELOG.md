@@ -1,5 +1,16 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.1.0] - 2026-12-22
+
+**Novo**
+- Primeiro aplicativo Android: baixa o modelo, conversa por texto sem o computador e mostra a velocidade e a memória. Usa o mesmo agente, instruções, memória e ferramentas da web.
+- `LlamaServerEngine`, `LlamaServerProcess` e `ModelDownloader`, na parte comum: o llama.cpp sem o Ollama, ligado como processo filho, e o download que continua de onde parou e confere o SHA-256.
+- `tests/SextaFeira.Evals`: `--server` e `--gguf` ligam o motor como o aplicativo faz; `--plain` testa sem o modelo de vetores.
+
+**Ainda não tem no aplicativo:** voz, ouvido, aprendizado, proibições, timers, lembretes e serviços conectados.
+
+**Na web:** nada muda no uso.
+
 ## [v3.12.0] - 2026-12-22
 
 **Novo**

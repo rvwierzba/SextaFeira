@@ -59,7 +59,7 @@ public static class ExperienceReport
     private static readonly (string Said, string? Tool)[] Others =
         [("qual é a capital da Austrália?", null), ("vai chover hoje em Recife?", "get_weather"), ("tô cansado hoje", null), ("tem e-mail do banco?", "gmail__search_threads"), ("quem é você?", null), ("quais lembretes eu tenho?", "list_reminders")];
 
-    public static async Task<int> RunAsync(OllamaEngine engine, FixedSettings settings, ITextEmbedder embedder, string? arm, string? set)
+    public static async Task<int> RunAsync(IChatEngine engine, FixedSettings settings, ITextEmbedder embedder, string? arm, string? set)
     {
         var habits = set switch { "b" => Second, "c" => Unseen, _ => Habits };
         foreach (var on in arm switch { "com" => [true], "sem" => [false], _ => new[] { false, true } })

@@ -13,7 +13,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 5b | Computador por voz: sites, programas, pastas, documentos e imagens | pronta; falta testar em macOS |
 | 6 | LinkedIn (só publicar) | pronta; falta o login com a conta real |
 | 7 | Instalador e cópia de segurança | pronta |
-| 8 | Aplicativo de celular independente (Android; iOS só documentado) | motor escolhido e testado no computador; falta gerar o aplicativo |
+| 8 | Aplicativo de celular independente (Android; iOS só documentado) | primeiro APK gerado; falta medir no A37 |
 | 9 | Agente autônomo: vários passos num pedido só | pedido pelo usuário; não começou |
 | 10 | Modelo escolhido conforme o aparelho | pedido pelo usuário; viável, não começou |
 | 11 | Conversar com outros aparelhos: Bluetooth, TV, som | pedido pelo usuário; viável em parte, não começou |
@@ -99,7 +99,8 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 
 **Ordem:**
 
-1. Baixar as ferramentas de Android (pede o "ok" do usuário: Java 21, uns 205 MB; Android SDK, uns 280 MB; pacotes do .NET, uns 230 MB; NDK, uns 780 MB, para compilar o llama.cpp) e gerar um APK mínimo que baixa o modelo e conversa por texto. Medir no A37: velocidade, memória, bateria.
+1. **APK mínimo (0.1.0, em `src/SextaFeira.Android`):** baixa o modelo, conversa por texto e mostra a velocidade. Medir no A37: velocidade, memória, bateria. As ferramentas ficam numa imagem do Docker, sem instalar nada no computador, e a licença do Android SDK quem aceita é a pessoa. O llama.cpp vem pronto da página do projeto, então o NDK (780 MB) não é preciso.
+   - **Levar o aprendizado para o celular** é o passo seguinte. Medido com o mesmo motor e o mesmo modelo: com o modelo de vetores e o que ela aprende, 58 acertos em 58; sem isso, como no 0.1.0, 46 em 58. Ela esquece orientações e proibições, e cada fala fica mais lenta, porque leva todas as ferramentas. Falta caber: mais 239 MB para baixar e a memória dele.
 2. Separar de `Infrastructure` e `WebApi` o que o celular também usa.
 3. Ouvido e voz, depois clima, pesquisa, lembretes, listas e serviços.
 4. Com o aplicativo polido: publicar o APK e pôr o link para baixar no topo do README.

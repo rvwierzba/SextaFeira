@@ -113,10 +113,7 @@ public sealed class OllamaEngine : IChatEngine
         using var reader = new StreamReader(stream);
         var calls = new List<ToolCall>();
         int promptTokens = 0, completionTokens = 0;
-        // Modelos pequenos às vezes escrevem a chamada de ferramenta como texto JSON em vez de usar tool_calls.
-        // Enquanto a resposta começar com '{', seguramos o texto para não ler JSON em voz alta.
-        var heldBack = new StringBuilder();
-        var holding = request.Tools.Count > 0;
+        var guard = new WrittenJsonGuard(request.Tools);
 
         while (await reader.ReadLineAsync(ct) is { } line)
         {
@@ -129,17 +126,7 @@ public sealed class OllamaEngine : IChatEngine
             {
                 if (msg.TryGetProperty("content", out var c) && c.GetString() is { Length: > 0 } text)
                 {
-                    if (holding)
-                    {
-                        heldBack.Append(text);
-                        var trimmed = heldBack.ToString().TrimStart();
-                        if (trimmed.Length == 0) continue;
-                        if (trimmed[0] == '{' || IsJsonArray(trimmed) || trimmed.StartsWith("<|python_tag|>")) continue;
-                        holding = false;
-                        yield return new TextDelta(heldBack.ToString());
-                        heldBack.Clear();
-                    }
-                    else yield return new TextDelta(text);
+                    if (guard.Feed(text) is { } clean) yield return new TextDelta(clean);
                 }
 
                 if (msg.TryGetProperty("tool_calls", out var tc) && tc.ValueKind == JsonValueKind.Array)
@@ -166,13 +153,11 @@ public sealed class OllamaEngine : IChatEngine
             }
         }
 
-        if (heldBack.Length > 0)
+        if (calls.Count == 0)
         {
-            if (calls.Count == 0 && TryParseTextToolCall(heldBack.ToString(), request.Tools, out var recovered))
-                calls.Add(recovered);
-            else if (calls.Count == 0 && !LooksLikeJson(heldBack.ToString()))
-                yield return new TextDelta(heldBack.ToString());
-            // JSON que não é uma ferramenta conhecida é descartado (nunca é falado).
+            var rest = guard.Finish(out var recovered);
+            if (recovered != null) calls.Add(recovered);
+            if (rest != null) yield return new TextDelta(rest);
         }
 
         if (calls.Count > 0) yield return new ToolCallsRequested(calls);
@@ -200,15 +185,6 @@ public sealed class OllamaEngine : IChatEngine
             return true;
         }
         catch (JsonException) { return false; }
-    }
-
-    /// <summary>"[{" é chamada de ferramenta; "[IGNORAR]" é uma resposta.</summary>
-    private static bool IsJsonArray(string t) => t.Length > 0 && t[0] == '[' && t[1..].TrimStart() is "" or ['{', ..];
-
-    private static bool LooksLikeJson(string text)
-    {
-        var t = text.Trim();
-        return (t.StartsWith('{') && t.EndsWith('}')) || (IsJsonArray(t) && t.EndsWith(']')) || t.StartsWith("<|python_tag|>");
     }
 
     /// <summary>Vetores de várias frases com o modelo local de embeddings (EmbeddingGemma por padrão). Uns 30 ms por frase.</summary>
@@ -246,7 +222,7 @@ public sealed class OllamaEngine : IChatEngine
         return arr;
     }
 
-    private static JsonArray BuildTools(IReadOnlyList<ToolSpec> tools) =>
+    internal static JsonArray BuildTools(IReadOnlyList<ToolSpec> tools) =>
         new(tools.Select(t => (JsonNode)new JsonObject
         {
             ["type"] = "function",

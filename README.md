@@ -299,6 +299,7 @@ src/SextaFeira.Domain          contratos: mensagens, engines, ferramentas, memó
 src/SextaFeira.Application     agente (loop de ferramentas), prompt, divisor de frases, palavra de ativação
 src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Parakeet/Whisper, voz, memória, ferramentas
 src/SextaFeira.WebApi          hub SignalR multi-dispositivo, API de configurações, HTTPS da rede local
+src/SextaFeira.Android         aplicativo Android, com o modelo rodando no celular (em teste)
 src/SextaFeira.Web             HUD React + Three.js (captura de voz, fala, configurações)
 tests/SextaFeira.Tests         testes do agente, palavra de ativação e streaming
 data/                          (fora do git) configurações, chaves, memória, modelos, certificados
@@ -306,7 +307,7 @@ data/                          (fora do git) configurações, chaves, memória, 
 
 ## Desenvolvimento
 
-Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo de celular independente está planejado no [ROADMAP](.agents/ROADMAP.md).
+Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo de celular independente está no começo: [plano](.agents/ROADMAP.md) e [como gerar](.agents/ARCHITECTURE.md).
 
 ```powershell
 dotnet test -c Release                        # testes (sem Release, o treino do classificador leva minutos)

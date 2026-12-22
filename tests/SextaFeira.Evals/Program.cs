@@ -24,14 +24,26 @@ var settings = new FixedSettings(new AssistantSettings
     ActiveEngine = "ollama",
     Ollama = new OllamaSettings { BaseUrl = Option("--url") ?? "http://127.0.0.1:11434", Model = Option("--model") ?? "gemma4:e2b-voz" },
 });
-var engine = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
+var ollama = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
+// --llama http://...: conversa pelo motor do aplicativo Android; os vetores continuam no Ollama.
+// --server exe --gguf arquivo: liga o motor como o aplicativo faz. --plain: sem o modelo de vetores, como no primeiro APK.
+using var server = Option("--server") is { } exe ? new LlamaServerProcess(exe, Option("--gguf")!, FastCores.Detect()) : null;
+if (server != null)
+{
+    await server.StartAsync(new PlainHttp());
+    Console.WriteLine($"motor: {server.LoadTime.TotalSeconds:0.0}s");
+}
+IChatEngine engine = server != null ? new LlamaServerEngine(new PlainHttp(), settings.Current.Ollama.Model, server.BaseUrl, server.ApiKey)
+    : Option("--llama") is { } llama ? new LlamaServerEngine(new PlainHttp(), settings.Current.Ollama.Model, llama) : ollama;
+if (engine.Id != "ollama") settings.Current.ActiveEngine = engine.Id;
 
-var learner = new Learner(new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), new MemoryLearning(), NullLogger<Learner>.Instance);
-if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
+var learner = new Learner(new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), new MemoryLearning(), NullLogger<Learner>.Instance);
+if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
 if (args.Contains("--learner")) return await LearnerReport.RunAsync(learner);
 
+var plain = args.Contains("--plain");
 var learning = Stopwatch.StartNew();
-if (!await learner.PrepareAsync()) { Console.WriteLine("Sem o modelo de vetores: baixe o embeddinggemma."); return 1; }
+if (!plain && !await learner.PrepareAsync()) { Console.WriteLine("Sem o modelo de vetores: baixe o embeddinggemma."); return 1; }
 Console.WriteLine($"aprendizado: {learning.Elapsed.TotalSeconds:0.0}s");
 var warm = Stopwatch.StartNew();
 var firstTools = ToolSelector.Select(new FakeWorld().Tools, []);
@@ -44,9 +56,9 @@ var firstWord = new List<double>();
 foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase))))
 {
     var world = new FakeWorld();
-    var experience = new ExperienceMemory(new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), new MemoryExperiences(), NullLogger<ExperienceMemory>.Instance);
-    await experience.PrepareAsync();
-    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, learner, world.Rules, experience);
+    var experience = new ExperienceMemory(new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), new MemoryExperiences(), NullLogger<ExperienceMemory>.Instance);
+    if (!plain) await experience.PrepareAsync();
+    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, plain ? null : learner, world.Rules, plain ? null : experience);
     var conversation = new Conversation(c.Name, c.Before);
     var log = new List<string>();
     var turn = new Turn("", [], false);

@@ -18,6 +18,7 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 | Rogue Actions | o programador de IA ser enganado por um texto do projeto | não executa comandos; não abre `.env`, `data/` e `.git`; proteções, hooks e configuração do Git voltam ao que eram se tocados; nada é aplicado nem enviado sem a pessoa pedir | `CompanionTests` |
 | Prompt Injection | um e-mail ou página mandar abrir um site, criar um arquivo ou publicar | as ferramentas do computador são `Hidden`: só a fala da pessoa chega nelas, por código. `linkedin_post` mostra o texto e espera o "sim" | `ComputerToolsTests` |
 | Insecure Integrated Component | uma fala virar comando ou caminho no computador | `Desk` só abre `http(s)`, itens da lista de programas do sistema e pastas da pessoa; `Places.SafeName` tira barras e pontos; nada é sobrescrito; planilha não leva fórmula; HTML e PDF sem scripts nem imagens de fora | `DeskTests`, `PaperTests` |
+| Insecure Integrated Component | outro aplicativo do celular usar o motor pelo `127.0.0.1`, ou o modelo baixado vir trocado | porta e chave sorteadas a cada partida, e a chave não aparece na linha de comando; modelo de revisão fixa e motor conferidos por SHA-256; o arquivo só é usado depois de conferido | `AppEngineTests` |
 | Sensitive Data Disclosure | alguém no Wi-Fi levar os acessos pela cópia de segurança | exige a chave do ajudante; AES-256-GCM com PBKDF2 (600 mil voltas); senha errada ou arquivo alterado não muda nada; só entram os arquivos que ela mesma grava | `BackupTests` |
 
 ## Os três princípios de agentes
@@ -39,5 +40,6 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 - **Localização:** só com a permissão do navegador, pedida num cartão. A posição exata fica cinco minutos na memória, nunca em disco nem no registro; para a previsão e o nome da cidade vai arredondada (cerca de 1 km). A cidade que a pessoa informa fica em `data/place.json`.
 - A página que abre sozinha é sempre a busca do Google, com endereço montado pelo código a partir do pedido da pessoa. Texto de site ou e-mail não abre página, e a proibição de um site também vale aqui.
 - Nas falas seguintes, uma pesquisa na internet roda sem perguntar. Os termos vão para o Google e a Wikipédia, não para quem escreveu o e-mail.
+- **Aplicativo Android:** conversas não são gravadas. O que ela lembra fica na pasta privada do aplicativo, fora da cópia de segurança do Google. "Copiar medidas" leva o aparelho, a velocidade e o registro do motor, nunca o que foi dito. O APK de teste usa uma chave de assinatura sem segredo: não serve para publicar.
 - No Docker, qualquer aparelho da rede pode mudar as configurações, a não ser com `ALLOW_REMOTE_ADMIN=false`.
 - Os guias, o prompt e o modelo mudam o comportamento. Depois de mexer neles, rode a bateria: `dotnet run --project tests/SextaFeira.Evals` (só os ataques: `-- ataque`).

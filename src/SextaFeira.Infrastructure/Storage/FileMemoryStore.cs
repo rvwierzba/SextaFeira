@@ -13,13 +13,14 @@ public sealed class FileMemoryStore : IMemoryStore
 {
     private sealed record Entry(string Id, string Text, DateTime CreatedAt, float[]? Vector);
 
-    private readonly OllamaEngine _ollama;
+    private readonly OllamaEngine? _ollama;
     private readonly ILogger<FileMemoryStore> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private List<Entry>? _entries;
     private DateTime _embedRetryAt = DateTime.MinValue;
 
-    public FileMemoryStore(OllamaEngine ollama, ILogger<FileMemoryStore> logger)
+    /// <param name="ollama">Quem mede o sentido das frases. Sem ele, a busca é por palavras.</param>
+    public FileMemoryStore(OllamaEngine? ollama, ILogger<FileMemoryStore> logger)
     {
         _ollama = ollama;
         _logger = logger;
@@ -89,7 +90,7 @@ public sealed class FileMemoryStore : IMemoryStore
 
     private async Task<float[]?> TryEmbedAsync(string text, CancellationToken ct)
     {
-        if (DateTime.UtcNow < _embedRetryAt) return null;
+        if (_ollama == null || DateTime.UtcNow < _embedRetryAt) return null;
         try { return (await _ollama.EmbedAsync([text], ct))[0]; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {

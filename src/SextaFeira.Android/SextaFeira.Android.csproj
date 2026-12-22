@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Gerado só dentro do Docker (gerar-apk.ps1). Fica fora do SextaFeira.sln para a web não exigir as ferramentas do Android. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android36.0</TargetFramework>
+    <SupportedOSPlatformVersion>30</SupportedOSPlatformVersion>
+    <RuntimeIdentifier>android-arm64</RuntimeIdentifier>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>SextaFeira.Android</RootNamespace>
+    <ApplicationId>br.com.sextafeira.app</ApplicationId>
+    <ApplicationTitle>Sexta-feira</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
+    <PublishTrimmed>false</PublishTrimmed>
+    <RunAOTCompilation>false</RunAOTCompilation>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SextaFeira.Application\SextaFeira.Application.csproj" />
+    <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" />
+  </ItemGroup>
+
+  <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz bibliotecas de voz do computador. -->
+  <ItemGroup>
+    <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs" LinkBase="Comum\Engines" />
+    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs" LinkBase="Comum\Storage" />
+    <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
+  </ItemGroup>
+
+  <!-- O motor llama.cpp pronto fica em nativos/arm64-v8a (ferramentas/baixar-motor.sh); o SDK inclui essa pasta sozinho. -->
+
+</Project>

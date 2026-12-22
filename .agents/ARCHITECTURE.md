@@ -137,6 +137,16 @@ O LFM3 do celular usa instruções curtas, pouca variação (0,1) e nenhum exemp
 
 **Avaliação:** `tests/SextaFeira.Evals` usa o agente, o prompt e as definições reais com respostas inventadas; nada da pessoa é tocado. Rode depois de mexer em prompt, guia, ferramenta ou modelo.
 
+## Aplicativo Android (`src/SextaFeira.Android`)
+
+`Brain` monta o mesmo `ConversationAgent` da web. O projeto referencia `Domain` e `Application` e compila os arquivos de `Infrastructure` de que precisa, porque ela inteira traz as bibliotecas de voz do computador. Fica fora do `SextaFeira.sln`: a web não exige as ferramentas do Android.
+
+- **Motor:** o `llama-server` vai no APK como `libllama_server_exec.so`, porque o Android só deixa rodar programas da pasta de bibliotecas do aplicativo (por isso `extractNativeLibs`). `LlamaServerProcess` o liga em `127.0.0.1`; o próprio llama.cpp escolhe a versão feita para o processador.
+- **Núcleos:** `FastCores` lê a velocidade de cada um e usa só os rápidos (no A37, quatro).
+- **Memória do modelo:** dois espaços de 4.096 tokens, um para papo e outro para tarefa, para um não apagar a leitura do outro.
+- **Modelo:** `ModelDownloader` baixa de uma revisão fixa, continua de onde parou e só entrega o arquivo com o SHA-256 certo.
+- **Gerar:** `preparar.ps1` uma vez, depois `gerar-apk.ps1`. O APK sai em `data/apk`, assinado com uma chave de teste guardada no volume `sexta-android-cache`. Sem ela, o celular recusa a atualização e é preciso desinstalar antes. Para publicar, será outra chave.
+
 ## Como estender
 
 - **Novo guia:** um arquivo curto em `Agent/Skills`. Cada 100 palavras custam uns 4 s na leitura inicial.
