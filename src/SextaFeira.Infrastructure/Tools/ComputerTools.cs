@@ -1,114 +1,84 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Runtime.Versioning;
-using System.Text;
 using System.Text.Json;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
+using SextaFeira.Infrastructure.Mcp;
 
 namespace SextaFeira.Infrastructure.Tools;
 
 /// <summary>
-/// Controle do computador principal: abrir programas do menu Iniciar, música/volume e estado da máquina.
-/// O modelo nunca passa comandos nem caminhos: só um nome, comparado com a lista de programas instalados.
+/// O que ela faz no computador da pessoa, sempre pelo ajudante e só a pedido de um aparelho com a chave dele: abrir sites,
+/// programas e pastas, música, criar pastas, documentos e imagens. São escolhidas pelo código, a partir da fala: o modelo não as vê,
+/// então um texto lido na internet não consegue usá-las.
 /// </summary>
-public static partial class ComputerTools
+public sealed class ComputerTools(IComputerBridge bridge, ConnectionService connections, SpotifyPlayer spotify, LinkedInPoster linkedin) : IToolProvider
 {
-    public static IEnumerable<ITool> Create()
+    private const string Source = "computer";
+    private IReadOnlyList<ITool>? _tools;
+
+    /// <summary>Para "abre o documento" quando o último foi para o Drive.</summary>
+    public string? LastLink { get; set; }
+
+    public IReadOnlyList<ITool> GetTools() => _tools ??= [.. Create()];
+
+    private static string Schema(params string[] names) => JsonSerializer.Serialize(new { type = "object", properties = names.ToDictionary(n => n, _ => new { type = "string" }) });
+
+    private IEnumerable<ITool> Create()
     {
-        yield return new FunctionTool("builtin", "system_status", "Estado do computador principal: bateria, memória e disco.", FunctionTool.NoParams,
-            (_, _, _) => Task.FromResult(SystemStatus()));
+        yield return Hidden("open_on_computer", "Abre um site, programa ou pasta.", ["what"], (a, c, ct) =>
+            LastLink != null && WakeWord.Normalize(a.Required("what")) is "documento" or "arquivo" or "planilha" or "ele" or "ela"
+                ? Order(c, new(ComputerActions.Open, LastLink), ct) : Order(c, new(ComputerActions.Open, a.Required("what")), ct));
 
-        if (!OperatingSystem.IsWindows()) yield break;
+        yield return new FunctionTool(Source, "play_music", "Toca uma música, artista ou playlist.", Schema("query"), async (a, c, ct) =>
+        {
+            var query = a.Required("query");
+            if (await spotify.PlayAsync(query, ct) is { Handled: true } played) return played.Text;
+            return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Music, query), ct);
+        }) { AnswersDirectly = true, Hidden = true };
 
-        yield return new FunctionTool("builtin", "open_app",
-            "Abre um programa instalado no computador pelo nome (ex.: Spotify, Calculadora, Word, VS Code).",
-            """{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}""",
-            (a, _, ct) => OpenAppAsync(a.Required("name"), ct));
+        yield return Hidden("media_control", "Pausa, pula e muda o volume.", ["action", "steps"], (a, c, ct) => Order(c, new(ComputerActions.Media, a.Required("action"), Steps: a.Int("steps") ?? 0), ct));
+        yield return Hidden("make_folder", "Cria uma pasta.", ["name", "place"], (a, c, ct) => Order(c, new(ComputerActions.Folder, a.Required("name"), a.Str("place") ?? ""), ct));
+        yield return Hidden("list_skills", "Diz quais skills a pessoa instalou.", [], (_, c, ct) => Order(c, new(ComputerActions.Skills), ct));
 
-        yield return new FunctionTool("builtin", "media_control",
-            "Controla a música/vídeo tocando e o volume do computador.",
-            """{"type":"object","properties":{"action":{"type":"string","enum":["play_pause","next","previous","volume_up","volume_down","mute"]},"steps":{"type":"integer","description":"para volume: passos de 2% (padrão 5)"}},"required":["action"]}""",
-            (a, _, _) => Task.FromResult(OperatingSystem.IsWindows() ? Media(a.Required("action"), a.Int("steps") ?? 5) : "Erro: só no Windows."));
+        yield return Hidden("create_document", "Pesquisa e escreve um documento.", ["request"], (a, c, ct) => Make(c, MakeJob.Document, a.Required("request"), ct));
+        yield return Hidden("create_image", "Gera uma imagem.", ["request"], (a, c, ct) => Make(c, MakeJob.Image, a.Required("request"), ct));
+
+        yield return new FunctionTool(Source, "linkedin_post", "Publica um texto no LinkedIn do usuário.", Schema("text"), async (a, c, ct) =>
+        {
+            var text = a.Required("text");
+            if (text.Length > LinkedInPoster.MaxText) return "Erro: o LinkedIn aceita até três mil letras. Encurta o texto e me pede de novo.";
+            if (await linkedin.PostAsync(text, ct) is { } said) return said;
+            // Sem conexão, a própria pessoa publica, com o texto já escrito.
+            var opened = await bridge.ComputerAsync(c.CompanionKey, new(ComputerActions.Open, "https://www.linkedin.com/feed/?shareActive=true&text=" + Uri.EscapeDataString(text)), ct);
+            return opened.Ok ? "Abri o LinkedIn com o texto. Confere e clica em publicar." : opened.Text;
+        })
+        { AnswersDirectly = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey), Topics = ["linkedin", "linked"], Asks = a => new("publicar no seu LinkedIn", [new("texto", a.Str("text") ?? "")]) };
     }
 
-    // ── Programas ────────────────────────────────────────────────────────────
+    private FunctionTool Hidden(string name, string description, string[] fields, Func<JsonElement, ToolContext, CancellationToken, Task<string>> run) =>
+        new(Source, name, description, Schema(fields), run) { AnswersDirectly = true, Hidden = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey) };
 
-    public sealed record StartApp(string Name, string AppID);
+    private async Task<string> Order(ToolContext c, ComputerOrder order, CancellationToken ct) => (await bridge.ComputerAsync(c.CompanionKey, order, ct)).Text;
 
-    private static async Task<string> OpenAppAsync(string name, CancellationToken ct)
+    private async Task<string> Make(ToolContext c, string kind, string said, CancellationToken ct)
     {
-        var apps = await StartAppsAsync(ct);
-        var app = BestMatch(name, apps);
-        if (app == null)
+        var read = MakeRequest.Read(said);
+        if (read.Drive && !connections.IsConnected("drive"))
         {
-            var first = WakeWord.Normalize(name).Split(' ')[0];
-            var similar = apps.Where(x => first.Length > 2 && WakeWord.Normalize(x.Name).Contains(first[..3])).Take(5).Select(x => x.Name).ToList();
-            return $"Erro: não achei '{name}' entre os programas instalados.{(similar.Count > 0 ? $" Parecidos: {string.Join(", ", similar)}." : "")}";
+            connections.Show(ServiceCatalog.Google);
+            return "Para guardar no Google Drive falta entrar na sua conta. Abri a janela do Google: clica em entrar e me pede de novo.";
         }
-        var psi = new ProcessStartInfo("explorer.exe") { UseShellExecute = false };
-        psi.ArgumentList.Add($"shell:AppsFolder\\{app.AppID}");
-        using var _ = Process.Start(psi);
-        return $"Abri {app.Name}.";
+        LastLink = null; // "abre o documento" passa a ser este
+        // As falas anteriores só vão junto quando o pedido depende delas.
+        var request = MakeRequest.NeedsEarlier(said) && c.UserText.Length > said.Length ? $"{said}\n(Falas anteriores da pessoa: {c.UserText})" : said;
+        var reply = await bridge.MakeAsync(c.CompanionKey, c.DeviceId, new(Guid.NewGuid().ToString("N")[..8], kind, request, read.Format, read.Place, read.Maker, read.Drive), ct);
+        if (!reply.Ok && reply.Text.Contains("janela de serviços")) connections.Show();
+        return reply.Text;
     }
 
-    public static StartApp? BestMatch(string name, IReadOnlyList<StartApp> apps)
-    {
-        var wanted = WakeWord.Normalize(name);
-        if (wanted.Length < 2) return null;
-        if (Aliases.TryGetValue(wanted, out var alias)) wanted = alias;
-        var candidates = apps.Select(a => (App: a, Name: WakeWord.Normalize(a.Name)))
-            .Where(x => !x.Name.Contains("uninstall") && !x.Name.Contains("desinstalar")).ToList();
-        return candidates.FirstOrDefault(x => x.Name == wanted).App
-            ?? candidates.Where(x => $"{x.Name} ".StartsWith(wanted + " ")).OrderBy(x => x.Name.Length).FirstOrDefault().App
-            ?? candidates.Where(x => $" {x.Name} ".Contains($" {wanted} ")).OrderBy(x => x.Name.Length).FirstOrDefault().App;
-    }
+    // ── Estado da máquina onde ela roda ──────────────────────────────────────
 
-    private static readonly Dictionary<string, string> Aliases = new()
-    {
-        ["vs code"] = "visual studio code", ["vscode"] = "visual studio code", ["chrome"] = "google chrome", ["edge"] = "microsoft edge",
-        ["navegador"] = "microsoft edge", ["explorador de arquivos"] = "file explorer", ["explorer"] = "file explorer",
-    };
-
-    private static async Task<IReadOnlyList<StartApp>> StartAppsAsync(CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo("powershell.exe")
-        {
-            RedirectStandardOutput = true, UseShellExecute = false, CreateNoWindow = true, StandardOutputEncoding = Encoding.UTF8,
-        };
-        foreach (var arg in new[] { "-NoProfile", "-NonInteractive", "-Command",
-                     "[Console]::OutputEncoding=[Text.Encoding]::UTF8; ConvertTo-Json -Compress @(Get-StartApps | Select-Object Name,AppID)" })
-            psi.ArgumentList.Add(arg);
-        using var p = Process.Start(psi)!;
-        var json = await p.StandardOutput.ReadToEndAsync(ct);
-        await p.WaitForExitAsync(ct);
-        return JsonSerializer.Deserialize<List<StartApp>>(json) ?? [];
-    }
-
-    // ── Mídia ────────────────────────────────────────────────────────────────
-
-    [SupportedOSPlatform("windows")]
-    private static string Media(string action, int steps)
-    {
-        (byte Key, int Times, string Done)? cmd = action switch
-        {
-            "play_pause" => (0xB3, 1, "Alternei entre tocar e pausar."),
-            "next" => (0xB0, 1, "Pulei para a próxima."),
-            "previous" => (0xB1, 1, "Voltei para a anterior."),
-            "volume_up" => (0xAF, Math.Clamp(steps, 1, 50), "Aumentei o volume."),
-            "volume_down" => (0xAE, Math.Clamp(steps, 1, 50), "Diminuí o volume."),
-            "mute" => (0xAD, 1, "Alternei o mudo."),
-            _ => null,
-        };
-        if (cmd is not { } c) return "Erro: ação desconhecida.";
-        for (var i = 0; i < c.Times; i++) { KeyEvent(c.Key, 0, 0, 0); KeyEvent(c.Key, 0, 2, 0); }
-        return c.Done;
-    }
-
-    [DllImport("user32.dll", EntryPoint = "keybd_event")]
-    private static extern void KeyEvent(byte key, byte scan, uint flags, nuint extra);
-
-    // ── Estado ───────────────────────────────────────────────────────────────
+    public static ITool StatusTool() => new FunctionTool("builtin", "system_status", "Estado do computador principal: bateria, memória e disco.", FunctionTool.NoParams, (_, _, _) => Task.FromResult(SystemStatus()));
 
     private static string SystemStatus()
     {

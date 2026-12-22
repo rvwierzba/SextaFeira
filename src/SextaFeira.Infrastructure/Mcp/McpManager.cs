@@ -34,6 +34,8 @@ public sealed class McpServerConfig
     public string? LoginProbe { get; set; }
     /// <summary>Ver <see cref="GoogleLoginHandler"/>.</summary>
     public bool GoogleLogin { get; set; }
+    /// <summary>Onde guardar o login, quando é dividido entre serviços. Só o código define: nunca vem do mcp.json.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? TokenFile { get; set; }
 }
 
 public sealed record McpServerStatus(string Name, string Transport, string State, string Detail, int ToolCount, string? PendingLoginUrl);
@@ -120,9 +122,9 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
             Dictionary<string, McpServerConfig> servers = new(StringComparer.OrdinalIgnoreCase);
             try { servers = ParseConfig(ReadConfigText()); }
             catch (Exception ex) { _logger.LogWarning(ex, "data/mcp.json inválido."); }
-            foreach (var service in _store.Connected()) servers[service.Id] = ConfigFor(service);
+            foreach (var service in _store.Connected().Where(s => s.Direct == null)) servers[service.Id] = ConfigFor(service);
 
-            foreach (var (name, config) in servers.Where(s => !s.Value.Disabled)) Start(name, config, interactive);
+            foreach (var (name, config) in servers.Where(s => !s.Value.Disabled)) _ = Start(name, config, interactive);
         }
         finally { _reloadLock.Release(); }
         Changed?.Invoke();
@@ -134,10 +136,74 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         try
         {
             await StopAsync(service.Id);
-            Start(service.Id, ConfigFor(service), interactive);
+            _ = Start(service.Id, ConfigFor(service), interactive);
         }
         finally { _reloadLock.Release(); }
     }
+
+    /// <summary>Um login só, com as permissões de todos os serviços do Google. O primeiro entra; os outros reaproveitam.</summary>
+    public async Task StartGoogleAsync()
+    {
+        await _reloadLock.WaitAsync();
+        try
+        {
+            foreach (var s in ServiceCatalog.GoogleServices) await StopAsync(s.Id);
+            File.Delete(GoogleTokens);
+            var (first, rest) = (ServiceCatalog.GoogleServices[0], ServiceCatalog.GoogleServices.Skip(1).ToList());
+            var login = Start(first.Id, Google(first), interactive: true);
+            var mine = _connections[first.Id];
+            _ = Task.Run(async () =>
+            {
+                await login;
+                // Mesmo que o primeiro serviço tenha falhado, o login pode ter valido.
+                if (mine.Cts.IsCancellationRequested || !File.Exists(GoogleTokens)) return;
+                await _reloadLock.WaitAsync();
+                try { foreach (var s in rest) { await StopAsync(s.Id); _ = Start(s.Id, Google(s), interactive: false); } }
+                finally { _reloadLock.Release(); }
+            });
+        }
+        finally { _reloadLock.Release(); }
+
+        McpServerConfig Google(ServiceRecipe s) { var config = ConfigFor(s); config.TokenFile = GoogleTokens; config.Scopes = ServiceCatalog.GoogleScopes; return config; }
+    }
+
+    public async Task StopGoogleAsync()
+    {
+        await _reloadLock.WaitAsync();
+        try
+        {
+            foreach (var s in ServiceCatalog.GoogleServices) await StopAsync(s.Id);
+            foreach (var file in ServiceCatalog.GoogleServices.Select(s => TokenPath(s.Id)).Append(GoogleTokens).Where(File.Exists))
+            {
+                await RevokeAsync(await new FileTokenCache(file).GetTokensAsync(CancellationToken.None));
+                File.Delete(file);
+            }
+        }
+        finally { _reloadLock.Release(); }
+        Changed?.Invoke();
+    }
+
+    /// <summary>Apagar daqui não basta: o Google também precisa esquecer. Sem internet, a pessoa ainda pode tirar o acesso na conta dela.</summary>
+    private async Task RevokeAsync(TokenContainer? tokens)
+    {
+        if ((tokens?.RefreshToken ?? tokens?.AccessToken) is not { Length: > 0 } token) return;
+        try
+        {
+            using var client = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+            using var _ = await client.PostAsync(_config["ServiceUrls:google-revoke"] ?? "https://oauth2.googleapis.com/revoke", new FormUrlEncodedContent([new("token", token)]));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _logger.LogWarning("Não consegui avisar o Google para revogar o acesso."); }
+    }
+
+    /// <summary>Chamada feita pelo código, não pelo modelo (guardar no Drive um documento que a pessoa pediu).</summary>
+    public async Task<(bool Ok, string Text)> CallAsync(string service, string tool, IReadOnlyDictionary<string, object?> args, CancellationToken ct)
+    {
+        if (!_connections.TryGetValue(service, out var conn) || conn.Client is not { } client) return (false, "não conectado");
+        var result = await client.CallToolAsync(tool, args, cancellationToken: ct);
+        return (result.IsError != true, string.Join('\n', result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+    }
+
+    public bool IsConnected(string service) => _connections.TryGetValue(service, out var c) && c.State == "conectado";
 
     /// <summary>Desconecta e esquece o login.</summary>
     public async Task StopServiceAsync(ServiceRecipe service)
@@ -153,9 +219,12 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
     {
         var config = service.ToConfig(_store.Secrets(service));
         if (_config[$"ServiceUrls:{service.Id}"] is { Length: > 0 } url) config.Url = url;
+        // Quem conectou o Gmail antes do login único continua com o token antigo, até entrar de novo.
+        if (config.GoogleLogin && File.Exists(GoogleTokens)) { config.TokenFile = GoogleTokens; config.Scopes = ServiceCatalog.GoogleScopes; }
         return config;
     }
 
+    private static string GoogleTokens => TokenPath(ServiceCatalog.Google);
     private static string TokenPath(string name) => Path.Combine(DataPaths.McpTokens, Sanitize(name) + ".json");
 
     private async Task StopAsync(string name)
@@ -165,11 +234,11 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         if (old.Client != null) await SafeDispose(old.Client);
     }
 
-    private void Start(string name, McpServerConfig config, bool interactive)
+    private Task Start(string name, McpServerConfig config, bool interactive)
     {
         var conn = new Connection { Name = name, Transport = config.Url != null ? "http" : "stdio", Interactive = interactive };
         _connections[name] = conn;
-        _ = Task.Run(() => ConnectAsync(conn, config, conn.Cts.Token));
+        return Task.Run(() => ConnectAsync(conn, config, conn.Cts.Token));
     }
 
     private async Task ConnectAsync(Connection conn, McpServerConfig config, CancellationToken ct)
@@ -193,7 +262,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
                         ScopeSelector = config.Scopes is { } scopes ? _ => scopes : null,
                         AdditionalAuthorizationParameters = config.LoginParameters ?? [],
                         DynamicClientRegistration = new() { ClientName = "Sexta-Feira" },
-                        TokenCache = new FileTokenCache(TokenPath(name)),
+                        TokenCache = new FileTokenCache(config.TokenFile ?? TokenPath(name)),
                     },
                 }, config.GoogleLogin ? new HttpClient(new GoogleLoginHandler()) { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
                     _loggerFactory, ownsHttpClient: true)

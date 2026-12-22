@@ -3,28 +3,42 @@ using ModelContextProtocol.Authentication;
 
 namespace SextaFeira.Infrastructure.Mcp;
 
-/// <summary>Guarda os tokens OAuth de um servidor MCP em disco para não pedir login a cada reinício.</summary>
-internal sealed class FileTokenCache : ITokenCache
+/// <summary>Guarda os tokens OAuth de um servidor MCP em disco para não pedir login a cada reinício. Os serviços do Google dividem o mesmo arquivo.</summary>
+internal sealed class FileTokenCache(string path) : ITokenCache
 {
-    private readonly string _path;
+    private static readonly object Lock = new();
 
-    public FileTokenCache(string path) => _path = path;
+    public ValueTask<TokenContainer?> GetTokensAsync(CancellationToken cancellationToken) => ValueTask.FromResult(Read());
 
-    public async ValueTask<TokenContainer?> GetTokensAsync(CancellationToken cancellationToken)
+    public ValueTask StoreTokensAsync(TokenContainer tokens, CancellationToken cancellationToken)
     {
-        if (!File.Exists(_path)) return null;
-        try
-        {
-            await using var fs = File.OpenRead(_path);
-            return await JsonSerializer.DeserializeAsync<TokenContainer>(fs, cancellationToken: cancellationToken);
-        }
-        catch (JsonException) { return null; }
+        // Ao renovar, o Google não repete o token de renovação: perdê-lo custaria um login novo a cada hora.
+        if (string.IsNullOrEmpty(tokens.RefreshToken)) tokens.RefreshToken = Read()?.RefreshToken;
+        WriteFile(path, JsonSerializer.Serialize(tokens));
+        return ValueTask.CompletedTask;
     }
 
-    public async ValueTask StoreTokensAsync(TokenContainer tokens, CancellationToken cancellationToken)
+    private TokenContainer? Read()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        await using var fs = File.Create(_path);
-        await JsonSerializer.SerializeAsync(fs, tokens, cancellationToken: cancellationToken);
+        lock (Lock)
+        {
+            try { return File.Exists(path) ? JsonSerializer.Deserialize<TokenContainer>(File.ReadAllText(path)) : null; }
+            catch (JsonException) { return null; }
+        }
+    }
+
+    /// <summary>Só o dono do processo lê, e nunca fica pela metade.</summary>
+    internal static void WriteFile(string path, string text)
+    {
+        lock (Lock)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.Delete(temp);
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var writer = new StreamWriter(temp, options)) writer.Write(text);
+            File.Move(temp, path, true);
+        }
     }
 }

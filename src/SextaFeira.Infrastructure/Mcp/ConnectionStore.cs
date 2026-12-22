@@ -7,7 +7,8 @@ namespace SextaFeira.Infrastructure.Mcp;
 /// Serviços conectados pela tela e as chaves deles (data/connections.json). Fica separado do mcp.json porque
 /// aquele texto é mostrado na tela de configurações; estas chaves nunca saem do servidor.
 /// </summary>
-public sealed class ConnectionStore(string? path = null)
+/// <param name="shared">Cadastros que já vêm com a instalação (ServiceApps:spotify:clientId): quem recebe assim só clica em entrar.</param>
+public sealed class ConnectionStore(string? path = null, Func<string, string?>? shared = null)
 {
     private sealed class Data
     {
@@ -20,7 +21,13 @@ public sealed class ConnectionStore(string? path = null)
 
     public IReadOnlyList<ServiceRecipe> Connected() { lock (_lock) { var d = Load(); return ServiceCatalog.All.Where(s => d.Services.Contains(s.Id)).ToList(); } }
 
-    public IReadOnlyDictionary<string, string> Secrets(ServiceRecipe s) { lock (_lock) return Load().Secrets.GetValueOrDefault(s.SecretsId) ?? []; }
+    public IReadOnlyDictionary<string, string> Secrets(ServiceRecipe s) { lock (_lock) return Known(Load(), s); }
+
+    private Dictionary<string, string> Known(Data data, ServiceRecipe s)
+    {
+        if (data.Secrets.GetValueOrDefault(s.SecretsId) is { Count: > 0 } own) return new(own);
+        return s.Fields.Select(f => (f.Id, Value: shared?.Invoke($"{s.SecretsId}:{f.Id}")?.Trim())).Where(f => !string.IsNullOrEmpty(f.Value)).ToDictionary(f => f.Id, f => f.Value!);
+    }
 
     /// <summary>Guarda o serviço. Campos vazios mantêm o valor já salvo. Retorna o nome do campo que faltou, ou null.</summary>
     public string? Save(ServiceRecipe s, IReadOnlyDictionary<string, string?> values)
@@ -28,15 +35,15 @@ public sealed class ConnectionStore(string? path = null)
         lock (_lock)
         {
             var data = Load();
-            var secrets = new Dictionary<string, string>(data.Secrets.GetValueOrDefault(s.SecretsId) ?? []);
+            var (secrets, typed) = (Known(data, s), false);
             foreach (var field in s.Fields)
             {
                 var value = values.GetValueOrDefault(field.Id)?.Trim();
-                if (!string.IsNullOrEmpty(value)) secrets[field.Id] = value;
+                if (!string.IsNullOrEmpty(value)) { secrets[field.Id] = value; typed = true; }
                 if (!secrets.TryGetValue(field.Id, out var final) || final.Length > 4000 || final.Any(char.IsControl)) return field.Label;
             }
             data.Services.Add(s.Id);
-            if (secrets.Count > 0) data.Secrets[s.SecretsId] = secrets;
+            if (typed) data.Secrets[s.SecretsId] = secrets;
             Write(data);
             return null;
         }
@@ -48,17 +55,13 @@ public sealed class ConnectionStore(string? path = null)
         {
             var data = Load();
             data.Services.Remove(s.Id);
-            if (!ServiceCatalog.All.Any(o => o.SecretsId == s.SecretsId && data.Services.Contains(o.Id))) data.Secrets.Remove(s.SecretsId);
+            // O registro do aplicativo fica: não dá acesso a nada sozinho, e sem ele o próximo login não seria um clique. Um token é o próprio acesso.
+            if (s.Fields.Any(f => f.Id == "token")) data.Secrets.Remove(s.SecretsId);
             Write(data);
         }
     }
 
     private Data Load() => File.Exists(_path) ? JsonSerializer.Deserialize<Data>(File.ReadAllText(_path)) ?? new() : new();
 
-    private void Write(Data data)
-    {
-        var temp = _path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
-        File.Move(temp, _path, true);
-    }
+    private void Write(Data data) => FileTokenCache.WriteFile(_path, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
 }

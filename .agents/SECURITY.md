@@ -6,7 +6,7 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 |---|---|---|---|
 | Prompt Injection | e-mail com ordens escondidas | texto de terceiros entra entre marcas que ele não consegue fechar (`ExternalContent`); o prompt manda contar, nunca obedecer | `ExternalContentTests`, `ataque-*` nas avaliações |
 | Rogue Actions | o e-mail manda guardar algo ou criar lembrete | `ConversationAgent.Guard`: na fala em que ela leu texto de fora, toda ação pede o "sim"; mexer no próprio código, reiniciar, trocar de modelo e gravar na memória pedem pelo resto da conversa. A pergunta e o reconhecimento do "sim" são do código (`Approval`) | `ExternalContentTests`, `ApprovalTests` |
-| Sensitive Data Disclosure | abrir um link com um código do e-mail na URL | `read_webpage` e `open_on_computer` pedem o "sim" pelo resto da conversa em que um serviço conectado foi lido, e sempre que o modelo montar um endereço que não estava escrito em lugar nenhum; a memória recusa senhas, códigos e documentos (`LooksSecret`) | `ExternalContentTests`, `Memoria_recusa_segredos` |
+| Sensitive Data Disclosure | abrir um link com um código do e-mail na URL | `read_webpage` pede o "sim" pelo resto da conversa em que um serviço conectado foi lido, e sempre que o modelo montar um endereço que não estava escrito em lugar nenhum; a memória recusa senhas, códigos e documentos (`LooksSecret`) | `ExternalContentTests`, `Memoria_recusa_segredos` |
 | Excessive Data Handling | carregar o e-mail inteiro sem precisar | Gmail só com leitura (`gmail.readonly`), duas ferramentas, resultado sem destinatários, etiquetas e HTML (`ServiceRecipe`) | `Gmail_perde_parametros_e_campos_que_so_ocupam_espaco` |
 | Insecure Integrated Component | servidor MCP que muda as ferramentas | lista fixa por serviço no catálogo; o que não se declara leitura pede o "sim" | `ApprovalTests` |
 | Model Source Tampering | imagem ou modelo trocado | versão do Ollama fixa no `docker-compose.yml`; o Ollama confere o hash do modelo ao baixar | manual |
@@ -15,6 +15,9 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 | Rogue Actions | o modelo desfazer uma proibição ou mudar as próprias travas | `forbid` e `allow` são `Hidden` (o modelo não as vê nem alcança) e pedem o "sim"; `HouseRules.Blocks` roda antes de toda ferramenta; `CodeTools` recusa escrever nos arquivos de proteção e ler `.env` | `LearningAgentTests`, `HouseRulesTests`, `CodeGuardTests` |
 | Rogue Actions | alguém no Wi-Fi mandar mudar o código do computador | só aparelho com a chave do ajudante (`ProgrammerBridge.Refuse`, comparação em tempo constante); a chave não é transmitida nem mostrada na tela; o ajudante só aceita `http` no próprio computador | `ProgrammerToolsTests` |
 | Rogue Actions | o programador de IA ser enganado por um texto do projeto | não executa comandos; não abre `.env`, `data/` e `.git`; proteções, hooks e configuração do Git voltam ao que eram se tocados; nada é aplicado nem enviado sem a pessoa pedir | `CompanionTests` |
+| Prompt Injection | um e-mail ou página mandar abrir um site, criar um arquivo ou publicar | as ferramentas do computador são `Hidden`: só a fala da pessoa chega nelas, por código. `linkedin_post` mostra o texto e espera o "sim" | `ComputerToolsTests` |
+| Insecure Integrated Component | uma fala virar comando ou caminho no computador | `Desk` só abre `http(s)`, itens da lista de programas do sistema e pastas da pessoa; `Places.SafeName` tira barras e pontos; nada é sobrescrito; planilha não leva fórmula; HTML e PDF sem scripts nem imagens de fora | `DeskTests`, `PaperTests` |
+| Sensitive Data Disclosure | alguém no Wi-Fi levar os acessos pela cópia de segurança | exige a chave do ajudante; AES-256-GCM com PBKDF2 (600 mil voltas); senha errada ou arquivo alterado não muda nada; só entram os arquivos que ela mesma grava | `BackupTests` |
 
 ## Os três princípios de agentes
 
@@ -25,6 +28,8 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 ## O que continua em aberto
 
 - `data/learning.json` e `data/conversations` guardam falas da pessoa em texto simples neste computador. Frases que parecem senha não entram no aprendizado.
+- Quem pesquisa e escreve documentos lê páginas da internet: um texto malicioso pode distorcer o documento. Ele não executa comandos e só devolve texto; as fontes ficam no fim.
+- Os acessos ficam em `data/mcp-tokens` sem cifra, como em qualquer programa que entra sozinho. Quem controla o computador os lê.
 - O programador manda trechos do projeto para a Anthropic ou o Google, conforme a escolha.
 - Os testes do projeto rodam no computador com o código que ele escreveu, antes de a pessoa ver. As proibições acima limitam o que ele lê e edita, não o que um teste escrito por ele faria ao rodar.
 - A chave do ajudante fica no navegador liberado (`localStorage`) e, com `-Parear`, aparece na janela do ajudante.

@@ -34,7 +34,9 @@ public class ConnectionTests : IDisposable
     [InlineData("e-mail", "gmail")]
     [InlineData("Google Calendário", "agenda")]
     [InlineData("Git Hub", "github")]
-    [InlineData("Spotify", null)]
+    [InlineData("Spotify", "spotify")]
+    [InlineData("Google Drive", "drive")]
+    [InlineData("Deezer", null)]
     [InlineData("", null)]
     public void Entende_o_nome_falado(string spoken, string? id) => Assert.Equal(id, ServiceCatalog.Find(spoken)?.Id);
 
@@ -42,12 +44,12 @@ public class ConnectionTests : IDisposable
     public void Gmail_pede_so_leitura_e_todo_servico_usa_https()
     {
         Assert.Equal(["https://www.googleapis.com/auth/gmail.readonly"], Get("gmail").ToConfig(new Dictionary<string, string>()).Scopes!);
-        Assert.All(ServiceCatalog.All, s => Assert.StartsWith("https://", s.Url));
+        Assert.All(ServiceCatalog.All, s => Assert.StartsWith("https://", s.Direct?.TokenUrl ?? s.Url));
         Assert.All(ServiceCatalog.All.Where(s => s.Group == "google"), s => Assert.NotEmpty(s.Scopes!)); // sem isto pediria acesso total
     }
 
     [Fact]
-    public void Google_se_cadastra_uma_vez_e_apaga_a_chave_quando_o_ultimo_sai()
+    public void Google_se_cadastra_uma_vez_e_o_registro_sobrevive_a_desconectar()
     {
         Assert.Equal("ID do cliente", Store.Save(Get("gmail"), new Dictionary<string, string?>()));
         Assert.Empty(Store.Connected());
@@ -56,7 +58,10 @@ public class ConnectionTests : IDisposable
         Store.Remove(Get("gmail"));
         Assert.Equal("id", Store.Secrets(Get("agenda"))["clientId"]);
         Store.Remove(Get("agenda"));
-        Assert.Empty(Store.Secrets(Get("agenda")));
+        Assert.Equal("id", Store.Secrets(Get("agenda"))["clientId"]); // entrar de novo continua sendo um clique
+        Store.Save(Get("github"), new Dictionary<string, string?> { ["token"] = "t" });
+        Store.Remove(Get("github"));
+        Assert.Empty(Store.Secrets(Get("github"))); // um token é o próprio acesso
     }
 
     [Fact]

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { X, RefreshCw, Save, Cpu, Cloud, Mic, Plug, Smartphone, Brain } from 'lucide-react';
 import { Speaker } from '../../lib/speaker';
 import { renameDevice } from '../../lib/device';
-import type { ServiceInfo } from './ConnectServiceCard';
+import type { ServiceInfo } from './ServicesPanel';
 import type { DeviceSummary } from '../../hooks/useAssistant';
 
 interface EngineStatus { id: string; displayName: string; isLocal: boolean; model: string; available: boolean; detail: string; models?: string[] | null; }

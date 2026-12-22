@@ -16,6 +16,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `ToolSelector`: quais ferramentas entram no turno (as de serviços com `Topics`, só quando o assunto aparece). `code_*` só quando o USUÁRIO fala do código (nunca por texto vindo da web), e só o que foi oferecido pode ser executado.
   - `SystemPromptBuilder`: prompt **estático** (persona + regras, cacheável) + **nota** (`<nota>`: hora, datas citadas já calculadas, memórias, dica do assunto) no fim de cada fala, guardada em `AgentMessage.Note` e nunca alterada depois.
   - `SkillLibrary` + `Agent/Skills/*.md`: um guia curto por assunto. O texto vai no prompt estático; a `dica` entra na nota quando a fala tem uma palavra de `quando`; `exige` esconde o guia se a ferramenta não existe.
+  - `Intents.Computer.cs` + `MakeRequest`: pedidos para o computador (abrir, música, pasta, documento, imagem). O modelo não vê essas ferramentas (`Hidden`).
   - `QuickCommands`: hora, data, timer e leitura de lista sem passar pelo modelo.
   - `ExternalContent` + `ConversationAgent.Guard`: texto de terceiros e o "sim" obrigatório depois dele (ver SECURITY.md).
   - `SentenceSplitter`, `SpeechText` (remove markdown e, com `SpokenNumbers`, escreve números, horas e valores por extenso só para a voz), `WakeWord` (fonética + tolerância a 1 letra só no nome completo).
@@ -28,12 +29,12 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 - **Infrastructure**
   - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `LocalEmbedder` (EmbeddingGemma, vetores cortados em 256), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
   - `Mcp/McpManager`: lê `data/mcp.json`, conecta stdio/HTTP (SDK `ModelContextProtocol`), OAuth com callback em `/oauth/callback` do próprio servidor (por isso funciona no Docker) e tokens em `data/mcp-tokens`. Ao ligar, nunca abre login sozinho.
-  - `Mcp/ServiceCatalog` (receitas de Gmail, Agenda, Notion, GitHub), `ConnectionStore` (`data/connections.json`), `ConnectionService` (`connect_service` + `/api/connections`), `GoogleLoginHandler` (contorna dois desvios do login do Google). Todo serviço do Google PRECISA de `Scopes`: sem isso a biblioteca pede todas as permissões. `ServiceUrls:{id}` troca o endereço em testes.
+  - `Mcp/ServiceCatalog` (receitas; `Direct` = login sem MCP, para Spotify e LinkedIn), `DirectLogins` (OAuth com PKCE e renovação), `ConnectionStore` (`data/connections.json`; o registro sobrevive a desconectar; `ServiceApps:{serviço}:{campo}` traz um já pronto), `ConnectionService` (`connect_service` + `/api/connections`), `GoogleLoginHandler` (contorna dois desvios do login do Google). Todo serviço do Google PRECISA de `Scopes`: sem isso a biblioteca pede todas as permissões. `ServiceUrls:{id}` troca o endereço em testes.
   - `Voice/ParakeetSpeechToText` (padrão, sherpa-onnx na CPU; cai para o Whisper se não carregar), `Voice/ErinomeVoice` (a única voz: Pocket TTS em português, entregue em pedaços WAV enquanto gera) e `Voice/PocketTts` (o modelo, em ONNX), `Voice/ModelPackage` (baixa e extrai modelos em `data/models`), `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas).
   - `Storage/JsonSettingsStore`, `Storage/FileMemoryStore` (JSON + cosseno sobre embeddings do Ollama).
   - `Storage/FileConversationStore`, `Storage/ReminderStore` (lembretes e listas).
   - `Tools/PublicOnlyHandler`: cliente HTTP que recusa IPs da rede local (SSRF). Use-o em toda ferramenta que receba URL do modelo.
-  - `Tools/BuiltinTools`, `Tools/PersonalTools` (timers, lembretes, listas), `Tools/ComputerTools` (programas, mídia, estado), `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
+  - `Tools/BuiltinTools`, `Tools/PersonalTools` (timers, lembretes, listas), `Tools/ComputerTools` (computador da pessoa, pelo ajudante), `Tools/SpotifyPlayer`, `Tools/LinkedInPoster`, `Storage/BackupService`, `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
 - **WebApi**
   - `Realtime/AssistantHub` + `AssistantSessionService`: dispositivos, fala → STT → `ConversationGate` → turno. Um turno por vez: o novo cancela o anterior e espera ele se desfazer antes de mexer no histórico. `AnnounceAsync` fala por iniciativa própria.
   - `Controllers/SystemController`: `/api/status`, `/api/settings` (chaves mascaradas), `/api/engines/{id}/test`, `/api/conversations`, `/api/mcp/config`, `/api/memory`.
@@ -42,7 +43,12 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 
 ## Ajudante (`src/SextaFeira.Companion`)
 
-Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/companion` (não abre porta no computador) e executa um pedido de código por vez.
+Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/companion` (não abre porta no computador). Faz um pedido de código e um documento por vez, e mexe no computador:
+
+- `Desk` (sites, programas, música), `Places` (pastas; nome falado nunca vira caminho), `Maker` (chama quem escreve ou desenha), `Paper` (Markdown → docx, xlsx, pdf, html, csv, md, txt), `SkillShelf` (cópia das skills da pessoa).
+- **Google:** Gmail, Agenda e Drive usam um token só (`mcp-tokens/google.json`), com a soma das permissões: um login para os três. O `gmail.json` antigo vale até o próximo login.
+- **Documento para o Drive:** o ajudante devolve o conteúdo em `Made` e o `ProgrammerAnnouncer` envia com `create_file`. Só aceita o que foi pedido (`_making`).
+
 
 - `ProgrammerTools` (WebApi oferece, Infrastructure define): `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status`. `code_decide` e `code_answer` são `Hidden`: só `ProgrammerAnnouncer` as abre, com `ConversationAgent.Offer`, depois de contar um resultado.
 - `ApprovalRequest.Choice`: confirmação com opções. O código reconhece a escolha (`Approval.Pick`) e a põe nos argumentos; na dúvida pergunta de novo uma vez.
@@ -51,7 +57,7 @@ Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/c
 - `JobRunner`: foto do projeto (`git write-tree` num índice à parte) → programador → restaura o que era proibido → `ProjectChecks` → até 2 correções → resultado. `data/ajudante/ultimo.json` guarda o último, para desfazer depois de reiniciar.
 - `Updater`: marca a imagem atual como `sextafeira:anterior`, monta, sobe e volta se `/api/status` não responder.
 
-Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `apply`, `login(id)`. Ajudante → servidor: `Hello`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
+Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `apply`, `login(id)`, `computer(ComputerOrder)`, `make(MakeJob)`. Ajudante → servidor: `Hello`, `Made`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
 
 ## Protocolo SignalR (`/hubs/assistant`)
 

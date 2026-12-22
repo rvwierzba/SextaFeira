@@ -27,7 +27,7 @@ public static partial class Intents
     [GeneratedRegex(@"^(?:adiciona|adicionar|acrescenta|acrescentar|inclui|incluir|coloca|colocar|coloque|bota|botar|poe|por|anota|anotar) (?:ai )?(?<items>.+?) (?:na|a) (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListAdd();
     [GeneratedRegex(@"^(?:adiciona|acrescenta|inclui|coloca|coloque|bota|poe|anota) (?:ai )?na (?:minha )?lista (?:de |do |da )(?<list>\w+)[:,]? (?<items>.+)$", Opt)] private static partial Regex ListAddAfter();
     [GeneratedRegex(@"^(?:esvazia|esvaziar|esvazie|limpa|limpar|limpe|zera|zerar|apaga|apagar) (?:tod[oa] )?(?:a )?(?:minha )?lista (?:de |do |da )?(?<list>\w+)(?: (?:toda|inteira))?$", Opt)] private static partial Regex ListClear();
-    [GeneratedRegex(@"^(?:conecta|conectar|conecte|liga) (?:ai )?(?:com )?(?:o |a |no |na |ao )?(?:meu |minha )?(?<service>(?:google )?(?:gmail|e-?mail|agenda|calendario|notion|github))$", Opt)] private static partial Regex Connect();
+    [GeneratedRegex(@"^(?:conecta|conectar|conecte|liga) (?:ai )?(?:com )?(?:o |a |no |na |ao )?(?:meu |minha )?(?<service>(?:google )?(?:gmail|e-?mail|agenda|calendario|drive|docs|notion|git ?hub|spotify|linked ?in)|google)$", Opt)] private static partial Regex Connect();
     [GeneratedRegex(@"^(?:tira|tirar|tire|remove|remover|risca|apaga|exclui) (?:o |a |os |as )?(?<items>.+?) da (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListRemove();
 
     [GeneratedRegex(@"^(?:me lembr[ae](?:r)?|me avis[ae](?:r)?|(?:cria|coloca|bota|poe|faz|marca) (?:um )?lembrete)\b(?<rest>.*)$", Opt)] private static partial Regex Remind();
@@ -68,6 +68,7 @@ public static partial class Intents
 
         // Antes do teste de dois pedidos: o que ela não faz, não faz de nenhum jeito.
         if (has("gmail__search_threads") && !has("gmail__send_message") && MailSend().IsMatch(text)) return new(OnlyReads);
+        if (Whole(text, original, has) is { } whole) return whole;
         if (TwoRequests().IsMatch(text)) return null;
 
         if (has("manage_list"))
@@ -97,6 +98,9 @@ public static partial class Intents
             }
         }
 
+        // Depois do e-mail: "abre o e-mail da Marina" é ler, não abrir um site.
+        if (OnComputer(text, original, has) is { } onComputer) return onComputer;
+
         if (has("get_weather") && Weather().Match(text) is { Success: true } w && WeatherRest().Match(w.Groups["rest"].Value) is { Success: true } where)
         {
             if (!where.Groups["city"].Success) return Tool("get_weather", new { }, tell: true);
@@ -107,7 +111,7 @@ public static partial class Intents
         if (has("calculate") && Sum(Digits(text)) is { } expression) return Tool("calculate", new { expression });
         // De cabeça, o modelo pequeno inventa a curiosidade.
         if (has("connect_service") && Connect().Match(text) is { Success: true } link)
-            return Tool("connect_service", new { service = Slice(original, link.Groups["service"]) }, tell: true);
+            return Tool("connect_service", new { service = Slice(original, link.Groups["service"]) });
         if (has("web_search") && Trivia().Match(text) is { Success: true } trivia)
             return Tool("web_search", new { query = "curiosidade " + (trivia.Groups["topic"].Success ? "sobre " + Slice(original, trivia.Groups["topic"]) : Topics[(now.DayOfYear + now.Hour + now.Minute) % Topics.Length]) }, tell: true);
         if (has("web_search") && Fact().IsMatch(text) && !Pronoun().IsMatch(text)) return Tool("web_search", new { query = original }, tell: true);

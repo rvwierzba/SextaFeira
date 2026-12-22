@@ -1,5 +1,23 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.10.0] - 2026-12-22
+
+**Novo**
+- Janela **SERVIÇOS**: um botão de entrar para Google (Gmail, Agenda, Drive e Docs num login só), Spotify, LinkedIn, Notion e GitHub, além de Gemini e Claude.
+- Pelo ajudante: abrir sites, programas e pastas, tocar música, criar pastas, pesquisar e escrever documentos (Word, PDF, Excel, CSV, Markdown, HTML, texto), gerar imagens e usar as skills instaladas.
+- Documentos direto no Google Drive.
+- Publicar no LinkedIn, com confirmação.
+- `instalar.ps1` e `instalar.sh`, e cópia de segurança cifrada com senha.
+
+**Mudança**
+- `open_app`, `media_control` e `open_on_computer` agora são do ajudante, também sem Docker, e o modelo não as vê.
+- Desconectar um serviço mantém o registro do aplicativo: entrar de novo é um clique.
+
+**Correção**
+- Um pedido novo no lugar do "sim" era respondido pelo modelo; agora é atendido, e a ação pendente é descartada.
+- Às vezes ela dizia "vou buscar", buscava e não contava o resultado. Agora conta.
+- `AGENTS.md`: toda mudança vale para todas as versões; plano do aplicativo Android no ROADMAP.
+
 ## [v3.9.0] - 2026-12-22
 
 **Novo**

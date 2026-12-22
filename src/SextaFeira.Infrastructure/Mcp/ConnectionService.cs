@@ -3,51 +3,98 @@ using SextaFeira.Infrastructure.Tools;
 
 namespace SextaFeira.Infrastructure.Mcp;
 
-/// <summary>"Se conecta com o Gmail": por voz ela só abre o formulário. As chaves entram na tela e nunca passam pelo modelo de IA.</summary>
-public sealed class ConnectionService(ConnectionStore store, McpManager mcp)
+/// <summary>
+/// "Se conecta com o Gmail": por voz ela só abre a janela. A pessoa clica, entra na conta dela no site do próprio serviço e
+/// autoriza. Senhas nunca passam por aqui; o que fica guardado é o acesso que o serviço devolve.
+/// </summary>
+public sealed class ConnectionService(ConnectionStore store, McpManager mcp, DirectLogins direct)
 {
-    /// <summary>Pediram por voz ou texto para conectar um serviço: a tela abre o formulário dele.</summary>
+    public const string All = "todos";
+
+    /// <summary>Pediram por voz ou texto para conectar: a tela abre este serviço, ou a janela com todos.</summary>
     public event Action<string>? SetupRequested;
 
+    public sealed record Part(string Name, string State, string Detail);
+    /// <param name="Parts">Os serviços que este login cobre, quando é mais de um.</param>
     public sealed record View(string Id, string Name, string Does, string[] Steps, string? KeyUrl, ServiceField[] Fields,
-        bool HasSecrets, string State, string Detail, string? LoginUrl);
+        bool HasSecrets, string State, string Detail, string? LoginUrl, string? CallbackUrl, IReadOnlyList<Part> Parts);
+
+    /// <summary>O que aparece como um cartão só: os serviços do Google dividem o mesmo login.</summary>
+    public static string CardOf(ServiceRecipe s) => s.Group ?? s.Id;
+    public static IReadOnlyList<ServiceRecipe>? Recipes(string card) => ServiceCatalog.All.Where(s => CardOf(s) == card).ToList() is { Count: > 0 } l ? l : null;
 
     public IReadOnlyList<View> List()
     {
         var connected = store.Connected().Select(s => s.Id).ToHashSet();
         var status = mcp.GetStatus().ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
-        return ServiceCatalog.All.Select(s =>
+        return ServiceCatalog.All.GroupBy(CardOf).Select(card =>
         {
-            var live = connected.Contains(s.Id) ? status.GetValueOrDefault(s.Id) : null;
-            return new View(s.Id, s.Name, s.Does, s.Steps, s.KeyUrl, s.Fields, s.Fields.Length > 0 && store.Secrets(s).Count > 0,
-                live?.State ?? "desconectado", live?.Detail ?? "", live?.PendingLoginUrl);
+            var s = card.First();
+            var parts = card.Select(r =>
+            {
+                if (!connected.Contains(r.Id)) return (r.Name, State: "desconectado", Detail: "", LoginUrl: (string?)null);
+                if (r.Direct != null) { var d = direct.Describe(r); return (r.Name, d.State, d.Detail, d.LoginUrl); }
+                var live = status.GetValueOrDefault(r.Id);
+                return (r.Name, State: live?.State ?? "desconectado", Detail: live?.Detail ?? "", LoginUrl: live?.PendingLoginUrl);
+            }).ToList();
+            var google = parts.Count > 1;
+            // O estado que pede atenção primeiro; "incompleto" = o login antigo só cobria parte dos serviços.
+            var main = parts.FirstOrDefault(p => p.State is "aguardando login" or "conectando");
+            if (main.Name == null) main = parts.All(p => p.State == parts[0].State) ? parts[0] : parts.FirstOrDefault(p => p.State is "erro" or "precisa de login");
+            if (main.Name == null) main = ("", "incompleto", "", null);
+            return new View(card.Key, google ? "Google" : s.Name, google ? "Ler o Gmail, ver e marcar na Agenda, e achar, ler e guardar arquivos no Drive e no Google Docs." : s.Does,
+                s.Steps, s.KeyUrl, s.Fields, s.Fields.Length > 0 && s.Fields.All(f => store.Secrets(s).ContainsKey(f.Id)), main.State, main.Detail, main.LoginUrl,
+                s.Fields.Any(f => f.Id == "clientId") ? s.Direct is { } login ? direct.CallbackUrl(login) : mcp.CallbackUrl : null,
+                google ? parts.Select(p => new Part(p.Name, p.State, p.Detail)).ToList() : []);
         }).ToList();
     }
 
-    public async Task<string?> ConnectAsync(ServiceRecipe service, IReadOnlyDictionary<string, string?> values)
+    public async Task<string?> ConnectAsync(string card, IReadOnlyDictionary<string, string?> values)
     {
-        if (store.Save(service, values) is { } missing) return $"Preencha o campo \"{missing}\".";
-        await mcp.StartServiceAsync(service, interactive: true);
+        var recipes = Recipes(card)!;
+        foreach (var s in recipes) if (store.Save(s, values) is { } missing) return $"Preencha o campo \"{missing}\".";
+        if (card == ServiceCatalog.Google) await mcp.StartGoogleAsync();
+        else if (recipes[0].Direct != null) direct.Start(recipes[0]);
+        else await mcp.StartServiceAsync(recipes[0], interactive: true);
         return null;
     }
 
-    public async Task DisconnectAsync(ServiceRecipe service)
+    public async Task DisconnectAsync(string card)
     {
-        store.Remove(service);
-        await mcp.StopServiceAsync(service);
+        var recipes = Recipes(card)!;
+        foreach (var s in recipes) store.Remove(s);
+        if (card == ServiceCatalog.Google) await mcp.StopGoogleAsync();
+        else if (recipes[0].Direct != null) direct.Stop(recipes[0]);
+        else await mcp.StopServiceAsync(recipes[0]);
     }
 
+    public bool IsConnected(string id) => store.Connected().FirstOrDefault(s => s.Id == id) is { } s && (s.Direct != null ? direct.Describe(s).State : mcp.IsConnected(id) ? "conectado" : "") == "conectado";
+
+    /// <summary>Abre a janela na tela. Vazio = todos os serviços.</summary>
+    public void Show(string card = All) => SetupRequested?.Invoke(card);
+
     public ITool CreateTool() => new FunctionTool("builtin", "connect_service",
-        "Conecta um serviço externo do usuário (abre o formulário na tela) ou, sem nome, diz quais existem e quais estão conectados.",
-        """{"type":"object","properties":{"service":{"type":"string","description":"nome do serviço, ex.: gmail, agenda, notion, github"}}}""",
+        "Abre na tela a janela para o usuário conectar um serviço (gmail, agenda, drive, spotify, linkedin, notion, github) ou, sem nome, todos.",
+        """{"type":"object","properties":{"service":{"type":"string","description":"nome do serviço; vazio para ver todos"}}}""",
         (a, _, _) =>
         {
             var spoken = a.Str("service") ?? "";
-            var all = string.Join(", ", List().Select(s => $"{s.Name} ({s.State})"));
-            if (spoken.Trim().Length == 0) return Task.FromResult($"Serviços: {all}.");
+            if (spoken.Trim().Length == 0)
+            {
+                Show();
+                var on = List().Where(s => s.State is "conectado" or "incompleto").Select(s => s.Name).ToList();
+                return Task.FromResult($"Abri a janela de serviços. {(on.Count == 0 ? "Nenhum está conectado ainda." : $"Já conectado: {string.Join(", ", on)}.")}");
+            }
             if (ServiceCatalog.Find(spoken) is not { } service)
-                return Task.FromResult($"Erro: ainda não sei conectar \"{spoken}\". Sei conectar: {all}.");
-            SetupRequested?.Invoke(service.Id);
-            return Task.FromResult($"Formulário do {service.Name} aberto na tela, ainda NÃO conectado. Diga em uma frase o que fazer: {(service.Fields.Length == 0 || store.Secrets(service).Count > 0 ? "clicar no botão de entrar e autorizar." : string.Join(" ", service.Steps))}");
-        });
+            {
+                Show();
+                return Task.FromResult($"Ainda não sei conectar {spoken}. Abri a janela com os que eu sei.");
+            }
+            Show(CardOf(service));
+            var name = service.Group == ServiceCatalog.Google ? "Google" : service.Name;
+            var ready = service.Fields.Length == 0 || store.Secrets(service).Count > 0;
+            return Task.FromResult(ready ? $"Abri a janela do {name}. É só clicar em entrar e autorizar na sua conta."
+                : service.Fields.Any(f => f.Id == "token") ? $"Abri a janela do {name}. Ele pede um token, e a tela mostra onde criar."
+                : $"Abri a janela do {name}. Na primeira vez falta um registro no site dele, e a tela mostra o passo a passo. Depois disso é só clicar.");
+        }) { AnswersDirectly = true };
 }

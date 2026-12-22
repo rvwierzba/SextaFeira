@@ -29,6 +29,12 @@ services:
       # Chaves gratuitas (opcionais): console.groq.com/keys e aistudio.google.com/apikey
       GROQ_API_KEY: ${GROQ_API_KEY:-}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      # Registro dos serviços, uma vez por instalação: quem usa só clica em "Entrar" (ver README, Serviços).
+      ServiceApps__google__clientId: ${GOOGLE_CLIENT_ID:-}
+      ServiceApps__google__clientSecret: ${GOOGLE_CLIENT_SECRET:-}
+      ServiceApps__spotify__clientId: ${SPOTIFY_CLIENT_ID:-}
+      ServiceApps__linkedin__clientId: ${LINKEDIN_CLIENT_ID:-}
+      ServiceApps__linkedin__clientSecret: ${LINKEDIN_CLIENT_SECRET:-}
       # No container, ninguém acessa por "localhost" do ponto de vista do servidor. Qualquer aparelho da rede
       # poderá alterar as configurações; use false se definir tudo por variáveis de ambiente.
       AllowRemoteAdmin: ${ALLOW_REMOTE_ADMIN:-true}

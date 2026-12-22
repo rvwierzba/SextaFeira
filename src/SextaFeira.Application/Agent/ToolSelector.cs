@@ -42,7 +42,7 @@ public static class ToolSelector
             "programmer" => wantsCode,
             // Com um programador de verdade à disposição, o modelo local não tenta programar sozinho.
             "code" => wantsCode && all.All(o => o.Source != "programmer"),
-            _ => true,
+            _ => OnTopic(t),
         }).ToList();
     }
 }

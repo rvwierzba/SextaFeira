@@ -9,6 +9,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SextaFeira.Tests" />
+    <InternalsVisibleTo Include="SextaFeira.Companion" />
   </ItemGroup>
 
   <ItemGroup>

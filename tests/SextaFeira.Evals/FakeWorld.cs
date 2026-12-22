@@ -63,6 +63,8 @@ public sealed class FakeWorld : IMemoryStore
                 "Conecta um serviço externo do usuário (abre o formulário na tela) ou, sem nome, diz quais existem e quais estão conectados.",
                 """{"type":"object","properties":{"service":{"type":"string","description":"nome do serviço, ex.: gmail, agenda, notion, github"}}}""",
                 (a, _, _) => Task.FromResult(a.Str("service") is { Length: > 0 } s ? $"Formulário do {s} aberto na tela, ainda NÃO conectado." : "Serviços: Gmail (conectado), Google Agenda (desconectado), Notion (desconectado), GitHub (desconectado).")),
+            .. new[] { ("open_on_computer", "what"), ("play_music", "query"), ("media_control", "action"), ("make_folder", "name"), ("create_document", "request"), ("create_image", "request"), ("list_skills", "x") }
+                .Select(x => new FunctionTool("computer", x.Item1, x.Item1, "{\"type\":\"object\",\"properties\":{\"" + x.Item2 + "\":{\"type\":\"string\"}}}", (_, _, _) => Task.FromResult("Feito.")) { Hidden = true, AnswersDirectly = true }),
             new FunctionTool("mcp:gmail", "gmail__search_threads", gmail["search_threads"],
                 """{"type":"object","properties":{"query":{"type":"string","description":"A query string to filter the threads, in Gmail syntax."}}}""",
                 (a, _, _) => Task.FromResult(Search(a.Str("query") ?? ""))) { ReturnsExternalContent = true },

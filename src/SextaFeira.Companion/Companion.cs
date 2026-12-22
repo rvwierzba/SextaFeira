@@ -8,11 +8,11 @@ namespace SextaFeira.Companion;
 /// A ponte: é o ajudante que se conecta à Sexta-Feira, nunca o contrário, então nenhuma porta se abre neste computador.
 /// Aceita só estas ordens, e um trabalho por vez.
 /// </summary>
-public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnlyList<IProgrammerCli> programmers, Updater updater, Action<string> log) : IAsyncDisposable
+public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnlyList<IProgrammerCli> programmers, Updater updater, Desk desk, Places places, SkillShelf skills, Action<string> log) : IAsyncDisposable
 {
     private readonly HubConnection _hub = new HubConnectionBuilder().WithUrl(new Uri(server, "/hubs/companion")).Build();
     private readonly Channel<(string Method, object Argument)> _outbox = Channel.CreateUnbounded<(string, object)>();
-    private readonly SemaphoreSlim _busy = new(1, 1);
+    private readonly SemaphoreSlim _busy = new(1, 1), _making = new(1, 1); // escrever um documento não atrapalha uma mudança no código
     private IReadOnlyList<Programmer> _known = [];
     private CancellationTokenSource? _job;
 
@@ -25,7 +25,12 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         _hub.On<CompanionReply>("apply", () => ApplyAsync(ct));
         _hub.On<string, CompanionReply>("login", id => Task.FromResult(Login(id, ct)));
 
+        var maker = new Maker(programmers, () => _known, places, desk, skills);
+        _hub.On<ComputerOrder, CompanionReply>("computer", order => ComputerAsync(order, ct));
+        _hub.On<MakeJob, CompanionReply>("make", job => Task.FromResult(Make(maker, job, ct)));
+
         _known = await CheckAsync(ct);
+        _ = desk.AppsAsync(ct); // a primeira lista de programas demora: já fica pronta
         foreach (var p in _known) log($"{p.Name}: {(p.State == Programmer.Ready ? "pronto" : p.State == Programmer.SignIn ? "falta entrar na conta" : "não instalado")}");
         var (first, waiting) = (true, false);
         while (!ct.IsCancellationRequested)
@@ -73,6 +78,37 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
             finally { _busy.Release(); }
         }, CancellationToken.None);
         return new(true, "");
+    }
+
+    private async Task<CompanionReply> ComputerAsync(ComputerOrder order, CancellationToken ct)
+    {
+        log($"{order.Action}: {order.What}{(order.Place.Length > 0 ? $" ({order.Place})" : "")}");
+        try { return await desk.RunAsync(order, ct); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            log($"Falha: {ex.Message}");
+            return new(false, "O computador não deixou eu fazer isso.");
+        }
+    }
+
+    private CompanionReply Make(Maker maker, MakeJob job, CancellationToken stop)
+    {
+        if (job.Kind is not (MakeJob.Document or MakeJob.Image) || !MakeJob.Formats.Contains(job.Format)) return new(false, "Não conheço esse tipo de arquivo.");
+        if (maker.Choose(job) is not { } writer)
+            return new(false, job.Kind == MakeJob.Image ? "Para gerar imagens eu uso o Gemini, pelo Antigravity. Abra a janela de serviços e entre na sua conta." : "Para escrever documentos eu preciso do Claude ou do Gemini. Abra a janela de serviços e entre na sua conta.");
+        if (!job.ToDrive && places.Find(job.Place) is null) return new(false, $"Não achei a pasta {job.Place}. Posso salvar em Documentos, Downloads, Imagens ou na Área de Trabalho.");
+        if (!_making.Wait(0)) return new(false, "Ainda estou terminando o pedido anterior. Já te aviso.");
+        log($"{job.Kind} ({writer.Name}): {job.Request}");
+        _ = Task.Run(async () =>
+        {
+            MadeResult result;
+            try { result = await maker.RunAsync(job, stop); }
+            catch (Exception ex) { log($"Falha: {ex.Message}"); result = new(job.Id, false, "Algo deu errado no ajudante, e não consegui terminar."); }
+            finally { _making.Release(); }
+            log(result.Ok ? $"Pronto. {result.Path}" : result.Text);
+            Tell("Made", result);
+        }, CancellationToken.None);
+        return new(true, job.Kind == MakeJob.Image ? $"Vou pedir ao {(writer.Id == "antigravity" ? "Gemini" : writer.Name)}. Leva cerca de um minuto, e eu te aviso." : $"Combinado, vou preparar com o {(writer.Id == "antigravity" ? "Gemini" : writer.Name)}. Leva um ou dois minutos, e eu te aviso.");
     }
 
     private async Task<CompanionReply> UndoAsync(CancellationToken ct)

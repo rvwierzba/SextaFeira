@@ -132,7 +132,8 @@ public sealed partial class ConversationAgent
         else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
         var waitSaid = false;
-        var quick = pending == null ? Understand(conversation, mark, userText) : null;
+        var quick = approved ? null : Understand(conversation, mark, userText);
+        if (quick != null) _pending = pending = null; // mudou de assunto: o que esperava o sim fica para trás
         var route = pending == null && _learner != null ? await _learner.RouteAsync(userText, ct) : null;
         string? chatNote = null;
         Action? keep = null; // o que esta fala ensina. Só vale no fim: numa pausa no meio da frase, o turno é refeito com ela inteira
@@ -216,6 +217,7 @@ public sealed partial class ConversationAgent
 
         var retriedWithoutTools = false;
         var nudged = false;
+        var (fetched, reminded) = (false, false); // fetched: uma ferramenta já rodou nesta fala
         var recent = Parrot.Recent(conversation.All().Take(mark).ToList());
         var casual = pending == null && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, tools, conversation.All().Take(mark).ToList()));
         var ran = new HashSet<string>(); // o que já rodou nesta fala
@@ -239,7 +241,7 @@ public sealed partial class ConversationAgent
         for (var round = 0; round <= MaxToolRounds; round++)
         {
             var chatting = casual && engine.IsLocal;
-            var nudge = parroted ? NoParrot : nudged && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
+            var nudge = parroted ? NoParrot : reminded ? NudgeTell : nudged && !fetched && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
             var history = HouseRules.Remind(_rules, conversation.Snapshot(HistoryLimit));
             // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
             var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history, chatNote) : WithNotes(history, nudge),
@@ -415,6 +417,7 @@ public sealed partial class ConversationAgent
             if (failure == null && silent && !mute && toolCalls is not { Count: > 0 } && !retriedWithoutTools)
             {
                 retriedWithoutTools = true;
+                reminded = fetched; // calou-se com o resultado na mão: repetir o mesmo pedido daria o mesmo silêncio
                 toolSpecs = [];
                 round--;
                 continue;
@@ -434,7 +437,17 @@ public sealed partial class ConversationAgent
                 yield return new AgentTextDelta(" ");
                 continue;
             }
+            // Com o resultado na mão, prometeu de novo em vez de contar.
+            if (finished && failure == null && fetched && !reminded && EndsInPromise(roundText.ToString()))
+            {
+                reminded = true;
+                toolSpecs = [];
+                spokenText.Append(' ');
+                yield return new AgentTextDelta(" ");
+                continue;
+            }
             if (finished) break;
+            fetched = true;
             casual = false; // usou ferramenta: o papo não vê resultados
             if (spokenText.Length > 0 && !char.IsWhiteSpace(spokenText[^1])) spokenText.Append(' ');
 
@@ -544,7 +557,7 @@ public sealed partial class ConversationAgent
     }
 
     private static readonly (string Source, string Name, string[] Words)[] Services =
-        [("mcp:gmail", "Gmail", ["gmail", "email", "mail"]), ("mcp:agenda", "Google Agenda", ["agenda", "calendario"]), ("mcp:notion", "Notion", ["notion"]), ("mcp:github", "GitHub", ["github"])];
+        [("mcp:gmail", "Gmail", ["gmail", "email", "mail"]), ("mcp:agenda", "Google Agenda", ["agenda", "calendario"]), ("mcp:drive", "Google Drive", ["drive", "docs"]), ("mcp:notion", "Notion", ["notion"]), ("mcp:github", "GitHub", ["github"])];
 
     /// <summary>"Você está conectada à minha conta Google?" O código sabe; o modelo pequeno chuta.</summary>
     private string? Connections(string said)
@@ -554,7 +567,7 @@ public sealed partial class ConversationAgent
         var words = t.Split(' ');
         var google = words.Contains("google");
         var on = _tools.GetAll().Select(x => x.Source).ToHashSet();
-        var asked = Services.Where(s => google ? s.Name is "Gmail" or "Google Agenda" : s.Words.Any(words.Contains)).ToList();
+        var asked = Services.Where(s => google ? s.Name is "Gmail" or "Google Agenda" or "Google Drive" : s.Words.Any(words.Contains)).ToList();
         if (asked.Count == 0) { if (!words.Any(w => w.StartsWith("servic") || w.StartsWith("conta") || w == "quais")) return null; asked = [.. Services]; }
         var (yes, no) = (asked.Where(s => on.Contains(s.Source)).Select(s => s.Name).ToList(), asked.Where(s => !on.Contains(s.Source)).Select(s => s.Name).ToList());
         static string Join(List<string> l) => l.Count < 2 ? string.Concat(l) : $"{string.Join(", ", l[..^1])} e {l[^1]}";
@@ -642,14 +655,12 @@ public sealed partial class ConversationAgent
         if (tool.Harmless) return null;
         var all = conversation.All();
         var values = args.ValueKind == JsonValueKind.Object ? args.EnumerateObject().Select(p => p.Value.ToString()).ToList() : [];
-        // Buscar música no YouTube não entrega nada a quem escreveu o e-mail.
-        if (tool.Spec.Name == "open_on_computer" && values.All(v => v.StartsWith("https://www.youtube.com/results?search_query=", StringComparison.OrdinalIgnoreCase))) return null;
 
         static bool Read(AgentMessage m) => m.Role == Roles.Tool && ExternalContent.IsIn(m.Content);
         // Ler mais do mesmo lugar (outro e-mail, outra página da pesquisa) é o andamento normal.
         bool Elsewhere(AgentMessage m) => !tool.ReturnsExternalContent || SourceOf(m.ToolName) != SourceOf(tool.Spec.Name);
         // Um endereço montado agora pode levar dados embutidos ("?d=..."). Livre, só o que já estava escrito em algum lugar.
-        if (tool.Spec.Name is "read_webpage" or "open_on_computer" && all.Any(Read)
+        if (tool.Spec.Name == "read_webpage" && all.Any(Read)
             && !values.All(v => all.Any(m => (Read(m) || m.Role == Roles.User) && m.Content.Contains(v, StringComparison.Ordinal))))
             return Ask("abrir um endereço que pode levar seus dados para fora. Cuidado, parece golpe");
 
@@ -763,6 +774,7 @@ public sealed partial class ConversationAgent
     private const string NoParrot = "<nota>não repita a fala da pessoa nem algo que você já disse: reaja com suas palavras, como numa conversa</nota>";
     private const string NudgeFetch = "<nota>não responda de cabeça: chame agora a ferramenta que traz essa informação</nota>";
     private const string Nudge = "<nota>você anunciou, mas não fez: chame a ferramenta agora, sem repetir o anúncio</nota>";
+    private const string NudgeTell = "<nota>o resultado já está acima: conte agora o que ele diz, sem anunciar nada</nota>";
     // "manage_list clear" escrito na resposta em vez de chamado.
     private static readonly System.Text.RegularExpressions.Regex ToolAsText = new(@"\b[a-z]+_[a-z_]+\b", System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex Doing = new(

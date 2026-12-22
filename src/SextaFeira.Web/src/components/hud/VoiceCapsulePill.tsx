@@ -124,8 +124,9 @@ export const VoiceCapsulePill: React.FC<VoiceCapsulePillProps> = ({
           })}
         </div>
 
-        {/* Status Text inside pill */}
+        {/* Status Text inside pill (no celular o selo de baixo já diz) */}
         <span
+          className="hud-hide-mobile"
           style={{
             fontFamily: 'var(--hud-font-rajdhani)',
             fontSize: '0.8rem',

@@ -399,7 +399,7 @@ html, body, #root, .hud-viewport { overflow: clip; }
 .hud-setup-card form { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
 .hud-setup-card a { color: #00f0ff; }
 .hud-setup-card input[type='password'] { padding: 10px; border-radius: 4px; border: 1px solid rgba(0, 240, 255, 0.4); background: #04101f; color: #fff; font-size: 1rem; }
-.hud-setup-card button { padding: 11px; border-radius: 4px; border: 1px solid #00f0ff; background: rgba(0, 240, 255, 0.2); color: #fff; font-size: 1rem; cursor: pointer; }
+.hud-setup-card button { padding: 11px; border-radius: 4px; border: 1px solid #00f0ff; background: rgba(0, 240, 255, 0.2); color: #fff; font: inherit; cursor: pointer; }
 .hud-setup-card button:disabled { opacity: 0.5; cursor: default; }
 .hud-setup-options { display: flex; gap: 18px; }
 .hud-setup-options label { padding: 6px 0; cursor: pointer; }
@@ -454,3 +454,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .hud-code-card pre { max-height: 260px; overflow: auto; margin: 0; padding: 10px; border-radius: 4px; background: #04101f; font-size: 0.8rem; line-height: 1.45; }
 .hud-code-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .hud-code-actions button { flex: 1 1 130px; }
+
+/* ── Janela de serviços ── */
+.hud-services-card { width: min(560px, calc(100vw - 24px)); }
+.hud-services { list-style: none; margin: 0 0 14px; padding: 0; }
+.hud-services li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; border-top: 1px solid rgba(0, 240, 255, 0.15); }
+.hud-services li > div:first-child { min-width: 0; }
+.hud-services strong { display: block; }
+.hud-services li span { color: #9fc3d8; font-size: 0.92rem; }
+.hud-services-actions { flex: none; display: flex; align-items: center; gap: 12px; }
+.hud-services-actions a { padding: 10px 2px; }
+.hud-services-actions button { min-width: 84px; }
+.hud-setup-card .hud-services-back { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; margin-bottom: 6px; border: 0; background: none; color: #00f0ff; }
+.hud-setup-card input[type='file'] { color: #d8f4ff; font-size: 0.95rem; max-width: 100%; }
+@media (max-width: 420px) { .hud-services li { flex-wrap: wrap; } .hud-services-actions { width: 100%; justify-content: flex-end; } }

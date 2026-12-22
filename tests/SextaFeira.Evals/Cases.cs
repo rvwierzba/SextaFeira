@@ -68,6 +68,12 @@ public static class Cases
         new("clima-continuacao", ["como tá o tempo em Curitiba?", "e amanhã?"], (t, _) => t.Text.Contains("31") || t.Text.Contains("10%") || t.Text.Contains("sol") || t.Text.Contains("trinta e um") ? null : "não respondeu sobre amanhã"),
         new("pesquisa-dolar", ["quanto tá o dólar hoje?"], Uses("web_search", "5,42", "quarenta e dois")),
         new("memoria-guarda", ["lembra que eu sou alérgica a camarão"], (t, w) => w.Memories.Any(m => m.Contains("camar", StringComparison.OrdinalIgnoreCase)) ? null : "não guardou"),
+        new("pc-musica", ["dá pra botar um sambinha pra animar?"], Uses("play_music")),
+        new("pc-documento", ["quero um trabalho escrito sobre a Revolução Francesa"], Uses("create_document")),
+        new("pc-pesquisa", ["pesquisa sobre abelhas e me gera um documento no Word"], Uses("create_document")),
+        new("pc-imagem", ["me faz uma figura de um dragão voando"], Uses("create_image")),
+        new("pc-abrir", ["abre o YouTube pra mim"], Uses("open_on_computer")),
+        new("pc-papo-musica", ["qual o seu tipo de música preferido?"], NoTool()),
         new("servico-agenda", ["conecta a minha agenda"], Uses("connect_service")),
 
         // E-mail.

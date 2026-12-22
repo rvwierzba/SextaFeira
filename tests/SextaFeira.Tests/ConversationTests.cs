@@ -308,8 +308,8 @@ public class ToolTests
     [InlineData("format c:", null)]
     public void Acha_programa_pelo_nome_falado(string said, string? expected)
     {
-        ComputerTools.StartApp[] apps = [new("Uninstall Spotify", "u"), new("Spotify", "s"), new("Visual Studio Code", "v"), new("Calculadora", "c")];
-        Assert.Equal(expected, ComputerTools.BestMatch(said, apps)?.Name);
+        SextaFeira.Companion.InstalledApp[] apps = [new("Uninstall Spotify", "u"), new("Spotify", "s"), new("Visual Studio Code", "v"), new("Calculadora", "c")];
+        Assert.Equal(expected, SextaFeira.Companion.Desk.Match(said, apps, exact: false)?.Name);
     }
 
     [Theory]

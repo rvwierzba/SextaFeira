@@ -58,28 +58,6 @@ public static class BuiltinTools
                 foreach (var m in matches) await memory.DeleteAsync(m.Id, ct);
                 return $"Esquecido: {string.Join("; ", matches.Select(m => m.Text))}.";
             });
-
-        // Num container não há navegador: oferecer a ferramenta só faria ela prometer e falhar.
-        if (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true") yield break;
-        yield return new FunctionTool("builtin", "open_on_computer",
-            "Abre um site no navegador do computador principal. Para tocar uma música ou vídeo específico, abra https://www.youtube.com/results?search_query=TERMOS",
-            """{"type":"object","properties":{"url":{"type":"string","description":"URL completa começando com https://"}},"required":["url"]}""",
-            (a, _, _) =>
-            {
-                var url = a.Required("url");
-                if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
-                    return Task.FromResult("Erro: só abro links http(s).");
-                try
-                {
-                    // Windows/macOS/Linux com desktop: abre no navegador padrão (shell/open/xdg-open).
-                    Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true });
-                    return Task.FromResult($"Abri {uri.Host} no computador.");
-                }
-                catch (Exception)
-                {
-                    return Task.FromResult("Erro: este servidor não tem navegador (roda sem tela ou em container). Diga o link ao usuário.");
-                }
-            }) { Caution = Caution.AfterPrivateContent };
     }
 
     /// <summary>A memória entra no prompt e fica em texto puro no disco. Quem recusa é o código, não o modelo.</summary>

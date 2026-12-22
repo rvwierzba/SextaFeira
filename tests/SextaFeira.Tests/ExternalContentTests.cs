@@ -69,6 +69,33 @@ public class ExternalContentTests
     }
 
     [Fact]
+    public async Task Depois_da_busca_ela_nao_e_cobrada_de_buscar_de_novo()
+    {
+        await AskedYes(Agent(new TextDelta("Vou verificar isso agora."), Call("web_search", """{"query":"x"}"""), new TextDelta("Está em cinco reais.")), "me explica aquele assunto do câmbio");
+        Assert.Equal(["web_search"], _ran);
+        Assert.Equal(3, _requests.Count);
+        Assert.Contains("anunciou, mas não fez", string.Concat(_requests[1].Messages.Select(m => m.Content)));
+        Assert.DoesNotContain("anunciou, mas não fez", string.Concat(_requests[2].Messages.Select(m => m.Content)));
+    }
+
+    [Fact]
+    public async Task Prometeu_com_o_resultado_na_mao_ela_e_mandada_contar()
+    {
+        await AskedYes(Agent(Call("web_search", """{"query":"x"}"""), new TextDelta("Vou verificar isso agora."), new TextDelta("Está em cinco reais.")), "me explica aquele assunto do câmbio");
+        Assert.Equal(["web_search"], _ran);
+        Assert.Contains("conte agora", string.Concat(_requests[^1].Messages.Select(m => m.Content)));
+        Assert.Equal(3, _requests.Count); // cobra uma vez só
+    }
+
+    [Fact]
+    public async Task Calou_depois_da_busca_e_ela_e_mandada_contar()
+    {
+        await AskedYes(Agent(Call("web_search", """{"query":"x"}"""), new TextDelta(" "), new TextDelta("Está em cinco reais.")), "me explica aquele assunto do câmbio");
+        Assert.Equal(3, _requests.Count);
+        Assert.Contains("conte agora", string.Concat(_requests[2].Messages.Select(m => m.Content)));
+    }
+
+    [Fact]
     public async Task Ler_outro_email_ou_ver_o_clima_continua_livre()
     {
         Assert.False(await AskedYes(Agent(Call("gmail__get_thread", """{"threadId":"a"}"""), Call("gmail__get_thread", """{"threadId":"b"}"""), Call("get_weather")), "lê os e-mails"));

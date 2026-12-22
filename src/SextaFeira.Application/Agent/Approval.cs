@@ -82,7 +82,7 @@ public static partial class Approval
     {
         ["set_timer"] = "iniciar um timer", ["set_reminder"] = "criar um lembrete", ["cancel_reminder"] = "cancelar um lembrete", ["manage_list"] = "mexer nas suas listas",
         ["remember"] = "guardar na memória", ["forget"] = "apagar da memória", ["web_search"] = "pesquisar na internet", ["read_webpage"] = "abrir um endereço",
-        ["open_on_computer"] = "abrir um endereço", ["connect_service"] = "conectar um serviço", ["switch_brain"] = "trocar o modelo de IA",
+        ["open_on_computer"] = "abrir algo no computador", ["play_music"] = "tocar música", ["media_control"] = "controlar a música", ["make_folder"] = "criar uma pasta", ["create_document"] = "criar um documento", ["create_image"] = "gerar uma imagem", ["connect_service"] = "conectar um serviço", ["switch_brain"] = "trocar o modelo de IA",
         ["code_replace"] = "mudar meu código", ["code_write_file"] = "mudar meu código", ["code_build"] = "compilar meu código", ["restart_myself"] = "me reiniciar",
     };
 

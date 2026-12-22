@@ -28,6 +28,9 @@ public sealed record ServiceRecipe(
     /// <summary>Campos do resultado que só ocupam espaço no contexto (ou expõem dado sem necessidade).</summary>
     public string[] Noise { get; init; } = [];
 
+    /// <summary>Preenchido quando o serviço não tem servidor MCP e o login é direto na API dele.</summary>
+    public DirectLogin? Direct { get; init; }
+
     public string SecretsId => Group ?? Id;
 
     public McpServerConfig ToConfig(IReadOnlyDictionary<string, string> values)
@@ -36,7 +39,7 @@ public sealed record ServiceRecipe(
         if (values.TryGetValue("token", out var token)) config.Headers = new() { ["Authorization"] = $"Bearer {token}" };
         config.ClientId = values.GetValueOrDefault("clientId");
         config.ClientSecret = values.GetValueOrDefault("clientSecret");
-        if (Group != "google") return config;
+        if (Group != ServiceCatalog.Google) return config;
         config.GoogleLogin = true;
         // O Google só devolve login duradouro com estes dois parâmetros.
         config.LoginParameters = new() { ["access_type"] = "offline", ["prompt"] = "consent" };
@@ -52,6 +55,18 @@ public static class ServiceCatalog
         "Abra a página do Google e crie (ou escolha) um projeto.",
         "Dê um nome e cole o endereço de retorno abaixo no campo de URI de redirecionamento.",
         "Aceite a política, continue e copie o ID e o segredo do cliente para cá.",
+    ];
+    private static readonly string[] SpotifySteps =
+    [
+        "Abra o painel do Spotify, entre na sua conta (o Spotify exige que seja Premium) e clique em Create app.",
+        "Dê um nome, cole o endereço de retorno abaixo em Redirect URIs, marque Web API e salve.",
+        "Copie o Client ID para cá.",
+    ];
+    private static readonly string[] LinkedInSteps =
+    [
+        "Abra o painel do LinkedIn e crie um aplicativo. Se ele pedir uma página de empresa, pode ser uma criada só para isso.",
+        "Em Products, ative Share on LinkedIn e Sign In with LinkedIn using OpenID Connect.",
+        "Em Auth, cole o endereço de retorno abaixo e copie o Client ID e o Client Secret para cá.",
     ];
     private static readonly ServiceField[] GoogleFields = [new("clientId", "ID do cliente"), new("clientSecret", "Segredo do cliente")];
     private const string GoogleScope = "https://www.googleapis.com/auth/";
@@ -88,6 +103,25 @@ public static class ServiceCatalog
                 ["delete_event"] = "Apaga um compromisso, pelo id que veio de list_events.",
             },
         },
+        new("drive", "Google Drive", "Achar e ler seus arquivos e documentos, e guardar os que ela criar. Não apaga nem muda os que já existem.", "https://drivemcp.googleapis.com/mcp/v1",
+            ["drive", "google docs", "google documentos", "google planilhas", "docs"], GoogleSteps, GoogleSetup, GoogleFields, "google", [GoogleScope + "drive.readonly", GoogleScope + "drive.file"], "list_recent_files")
+        {
+            Tools = new Dictionary<string, string>
+            {
+                ["search_files"] = "Busca arquivos e documentos no Google Drive do usuário. query usa a sintaxe do Drive, ex.: title contains 'orçamento'. Devolve até 5, com id e título.",
+                ["read_file_content"] = "Lê o texto de um arquivo do Google Drive, pelo id que veio de search_files.",
+            },
+            Parameters = ["query", "fileId"],
+            FixedArguments = new Dictionary<string, Dictionary<string, object?>> { ["search_files"] = new() { ["pageSize"] = 5, ["excludeContentSnippets"] = true } },
+            Noise = ["viewUrl", "nextPageToken", "parentId", "owner", "commentThreads", "iconUrl"],
+            Topics = ["drive", "docs", "documento", "planilha"],
+        },
+        new("spotify", "Spotify", "Tocar a música, o artista ou a playlist que você pedir.", "", ["spotify", "musica"], SpotifySteps, "https://developer.spotify.com/dashboard/create",
+            [new("clientId", "Client ID")], Scopes: ["user-modify-playback-state", "user-read-playback-state"])
+        { Direct = new("https://accounts.spotify.com/authorize", "https://accounts.spotify.com/api/token", "127.0.0.1", Pkce: true) },
+        new("linkedin", "LinkedIn", "Publicar no seu perfil, sempre com o seu sim. O LinkedIn não deixa aplicativos lerem mensagens nem o feed.", "", ["linkedin", "linked in"], LinkedInSteps,
+            "https://www.linkedin.com/developers/apps/new", [new("clientId", "Client ID"), new("clientSecret", "Client Secret")], Scopes: ["openid", "profile", "w_member_social"])
+        { Direct = new("https://www.linkedin.com/oauth/v2/authorization", "https://www.linkedin.com/oauth/v2/accessToken", "localhost", Pkce: false) },
         new("notion", "Notion", "Buscar, ler e criar páginas.", "https://mcp.notion.com/mcp",
             ["notion"], ["Clique em entrar e autorize na sua conta do Notion."], null, []) { Topics = ["notion", "pagina", "anota"] },
         new("github", "GitHub", "Ver repositórios, issues e pull requests.", "https://api.githubcopilot.com/mcp/",
@@ -95,9 +129,15 @@ public static class ServiceCatalog
             "https://github.com/settings/personal-access-tokens/new", [new("token", "Token")]) { Topics = ["github", "repositorio", "issue", "pull", "commit"] },
     ];
 
+    public const string Google = "google";
+    /// <summary>Gmail, Agenda e Drive: um login só vale para todos.</summary>
+    public static IReadOnlyList<ServiceRecipe> GoogleServices { get; } = All.Where(s => s.Group == Google).ToList();
+    public static string[] GoogleScopes { get; } = GoogleServices.SelectMany(s => s.Scopes ?? []).Distinct().ToArray();
+
     public static ServiceRecipe? Find(string spoken)
     {
         var text = $" {WakeWord.Normalize(spoken)} ";
-        return All.FirstOrDefault(s => s.Id == text.Trim()) ?? All.FirstOrDefault(s => s.Aliases.Any(a => text.Contains($" {a} ")));
+        return All.FirstOrDefault(s => s.Id == text.Trim()) ?? All.FirstOrDefault(s => s.Aliases.Any(a => text.Contains($" {a} ")))
+            ?? (text.Contains(" google ") ? All.First(s => s.Group == Google) : null);
     }
 }

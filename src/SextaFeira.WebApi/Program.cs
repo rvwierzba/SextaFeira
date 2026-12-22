@@ -16,6 +16,8 @@ var builder = WebApplication.CreateBuilder(args);
 var repoRoot = DataPaths.FindRepoRoot(builder.Environment.ContentRootPath);
 DataPaths.Initialize(builder.Configuration["DataPath"] ?? Path.Combine(repoRoot ?? builder.Environment.ContentRootPath, "data"));
 
+if (BackupService.ApplyWaiting(DataPaths.Root, DateTime.Now)) DataPaths.Initialize(DataPaths.Root);
+
 var httpPort = builder.Configuration.GetValue("HttpPort", 5000);
 var httpsPort = builder.Configuration.GetValue("HttpsPort", 5001);
 // ListenOnLan=false restringe o servidor a este computador (sem microfones de outros dispositivos).
@@ -45,6 +47,8 @@ builder.Services.AddHttpClient("open-data", c =>
     c.Timeout = TimeSpan.FromSeconds(15);
     c.DefaultRequestHeaders.UserAgent.ParseAdd("SextaFeira/3.0 (assistente pessoal local; .NET)");
 }).AddHttpMessageHandler(() => new TransientRetryHandler());
+
+builder.Services.AddHttpClient("linkedin", c => c.Timeout = TimeSpan.FromSeconds(20));
 
 // ── Núcleo ────────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<ISettingsStore, JsonSettingsStore>();
@@ -76,12 +80,13 @@ builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
         .Concat(HouseRulesTools.Create(sp.GetRequiredService<IHouseRules>(), sp.GetRequiredService<BackgroundTaskStore>()))
         .Append(sp.GetRequiredService<BrainSelector>().CreateTool())
         .Append(sp.GetRequiredService<ConnectionService>().CreateTool())
-        .Concat(ComputerTools.Create())
+        .Append(ComputerTools.StatusTool())
         .Concat(sp.GetRequiredService<CodeTools>().Create())
         .ToList());
 
-builder.Services.AddSingleton(_ => new ConnectionStore());
+builder.Services.AddSingleton(_ => new ConnectionStore(shared: field => builder.Configuration[$"ServiceApps:{field}"]));
 builder.Services.AddSingleton<LoginCallbacks>();
+builder.Services.AddSingleton<DirectLogins>();
 builder.Services.AddSingleton<ConnectionService>();
 builder.Services.AddSingleton<McpManager>();
 builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<McpManager>());
@@ -90,6 +95,11 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<McpManager>());
 builder.Services.AddSingleton<ProgrammerBridge>();
 builder.Services.AddSingleton<IProgrammerBridge>(sp => sp.GetRequiredService<ProgrammerBridge>());
 builder.Services.AddSingleton<IToolProvider, ProgrammerTools>();
+builder.Services.AddSingleton<IComputerBridge>(sp => sp.GetRequiredService<ProgrammerBridge>());
+builder.Services.AddSingleton<SpotifyPlayer>();
+builder.Services.AddSingleton<LinkedInPoster>();
+builder.Services.AddSingleton<ComputerTools>();
+builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<ComputerTools>());
 
 builder.Services.AddSingleton<ToolRegistry>();
 builder.Services.AddSingleton<ConversationAgent>();

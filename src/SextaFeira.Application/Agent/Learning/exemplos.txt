@@ -193,15 +193,59 @@ codigo_andamento | o programador já acabou?
 ? codigo | cria uma tela nova pra mostrar a minha agenda
 ? codigo | altera o seu próprio código pra mostrar o relógio
 ? codigo | corrige esse bug no seu frontend
-outro | toca uma música do Tim Maia
-outro | abre o YouTube
-outro | aumenta o volume
-outro | pausa a música
+musica | toca uma música do Tim Maia
+musica | aumenta o volume
+musica | pausa a música
+musica | coloca Legião Urbana pra tocar
+musica | dá pra botar um sambinha?
+musica | quero ouvir alguma coisa calma
+musica | pula essa música
+musica | tá muito alto, abaixa o som
+? musica | põe um rock pra tocar
+? musica | passa pra próxima faixa
+? musica | bota aquele sertanejo novo
+abrir | abre o YouTube
+abrir | abre a calculadora do computador
+abrir | entra no site da prefeitura pra mim
+abrir | abre minha pasta de downloads
+abrir | cria uma pasta nova na área de trabalho
+abrir | você consegue abrir o Word aí?
+abrir | acessa o LinkedIn no navegador
+abrir | faz uma pasta chamada Viagem
+? abrir | abre o Spotify
+? abrir | entra no site do banco
+? abrir | cria uma pasta pros meus recibos
+documento | pesquisa sobre energia solar e me gera um documento
+documento | faz um relatório em PDF sobre o mercado de café
+documento | escreve isso num arquivo do Word
+documento | monta uma planilha com os preços dos celulares
+documento | cria um resumo e salva no meu Google Drive
+documento | prepara um documento com o plano da viagem
+documento | exporta essa pesquisa em markdown
+documento | quero um trabalho escrito sobre a Revolução Francesa
+? documento | me faz um PDF com as dicas de treino
+? documento | levanta os dados de inflação e põe num relatório
+? documento | gera um arquivo do Word com o currículo
+imagem | gera uma imagem de um gato astronauta
+imagem | desenha um farol no pôr do sol
+imagem | faz um logo pra minha padaria
+imagem | cria uma ilustração de floresta
+imagem | quero uma foto de um carro antigo na praia, inventada
+imagem | me faz uma figura de um dragão
+? imagem | desenha um cachorro de óculos
+? imagem | cria uma imagem de uma cidade futurista
+skills | quais são as minhas skills?
+skills | que skills você tem instaladas?
+skills | me fala as skills que eu tenho
+skills | você tem acesso às minhas skills?
+? skills | mostra as skills do computador
 outro | acende a luz da sala
-outro | coloca Legião Urbana pra tocar
-outro | abre a calculadora do computador
-? outro | põe um rock pra tocar
+outro | liga o ar-condicionado
+outro | tranca a porta da frente
+outro | pede uma pizza pra mim
+outro | liga pra minha mãe
 ? outro | apaga a luz do quarto
+? outro | chama um táxi
 jeito | não fica me dizendo os nomes das funções
 jeito | para de falar o que você está executando, eu não preciso saber disso
 jeito | fala mais curto comigo
@@ -255,6 +299,8 @@ aprovou | gostei dessa resposta
 ? aprovou | isso aí, muito bom
 ? aprovou | perfeito, era isso mesmo
 ? aprovou | agora você acertou
+proibe | te proíbo de abrir programas sem eu pedir
+proibe | eu te proíbo de abrir o LinkedIn
 proibe | nunca mexa na pasta documentos
 proibe:email | você está proibida de ler meus e-mails
 proibe:pesquisa | não quero que você pesquise nada na internet nunca mais
@@ -363,6 +409,13 @@ papo | friozinho gostoso, né?
 jeito:email | quando eu perguntar dos e-mails, resume cada um em uma frase
 jeito:email | sempre que eu pedir meus e-mails, fala primeiro os de hoje
 jeito:clima | sempre que eu pedir o clima, já diz se preciso de guarda-chuva
+jeito:email | quando eu pedir pra ver a caixa de entrada, me conta só o assunto
+jeito:email | toda vez que chegar e-mail, me fala só quem escreveu
+jeito:pesquisa | quando eu pedir uma pesquisa, me fala só o principal
+jeito:musica | quando eu pedir música, não fica falando o nome do cantor
+jeito:documento | quando eu pedir um documento, faz sempre curto
+proibe:email | te proíbo de abrir as minhas mensagens
+proibe:abrir | nunca abra o site do banco
 jeito:clima | quando for falar do tempo, não me conta a mínima e a máxima
 jeito:agenda | quando eu pedir a agenda, fala só os horários
 jeito:pesquisa | quando pesquisar alguma coisa, responde em uma frase só

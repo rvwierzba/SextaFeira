@@ -11,7 +11,7 @@ namespace SextaFeira.WebApi.Realtime;
 /// Liga os pedidos de código ao ajudante que roda no computador da pessoa. O servidor atende a rede local sem senha; por
 /// isso, quem pede precisa ter a mesma chave do ajudante, que só ele entrega ao navegador.
 /// </summary>
-public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge
+public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge, IComputerBridge
 {
     private sealed record Link(string ConnectionId, CompanionHello Hello);
 
@@ -21,7 +21,11 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
     private readonly ConcurrentDictionary<string, Link> _links = new();
     private string? _active, _askedFrom; // _active: o ajudante do aparelho que falou por último
 
+    private readonly ConcurrentDictionary<string, string?> _making = new(); // pedido de documento → aparelho que pediu
+
     public ConcurrentQueue<News> ToTell { get; } = new();
+    /// <summary>Documentos prontos que ainda vão para o Google Drive.</summary>
+    public ConcurrentQueue<(MadeResult Result, string? DeviceId)> ToDrive { get; } = new();
 
     public static string Screens(string key) => "ajudante:" + key;
 
@@ -44,6 +48,20 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
             : "Por segurança, só mudo o código a pedido de um aparelho liberado pelo ajudante. Abra o ajudante com a opção parear e use o navegador que ele abrir.";
     }
 
+    public string? RefuseComputer(string? key) => Refuse(key) == null ? null
+        : !Connected ? "Para mexer no seu computador eu preciso do ajudante aberto nele. Na pasta do projeto, rode o arquivo ajudante e me pede de novo."
+            : "Por segurança, só mexo no computador a pedido de um aparelho liberado pelo ajudante. Abra o ajudante com a opção parear e use o navegador que ele abrir.";
+
+    public Task<CompanionReply> ComputerAsync(string? key, ComputerOrder order, CancellationToken ct) => OrderAsync(key, "computer", order, ct, RefuseComputer(key), TimeSpan.FromSeconds(30));
+
+    public async Task<CompanionReply> MakeAsync(string? key, string? deviceId, MakeJob job, CancellationToken ct)
+    {
+        _making[job.Id] = deviceId; // antes de pedir: uma falha rápida pode voltar primeiro que a resposta
+        var reply = await OrderAsync(key, "make", job, ct, RefuseComputer(key), TimeSpan.FromSeconds(30));
+        if (!reply.Ok) _making.TryRemove(job.Id, out _);
+        return reply;
+    }
+
     public void ShowSetup() { if (Current is { } c) _ = screens.Clients.Group(Screens(c.Key)).SendAsync("programmer", View(c.Key, setup: true)); }
 
     public async Task<CompanionReply> StartAsync(string? key, string? deviceId, string programmer, string request, IReadOnlyList<string> forbidden, CancellationToken ct)
@@ -63,12 +81,12 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
         _ => Task.FromResult(new CompanionReply(false, "Não conheço essa ação.")),
     };
 
-    private async Task<CompanionReply> OrderAsync(string? key, string order, object? argument, CancellationToken ct)
+    private async Task<CompanionReply> OrderAsync(string? key, string order, object? argument, CancellationToken ct, string? refused = null, TimeSpan? time = null)
     {
-        if (Refuse(key) is { } no) return new(false, no);
+        if ((refused ?? Refuse(key)) is { } no) return new(false, no);
         var client = companions.Clients.Client(Find(key)!.ConnectionId);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(TimeSpan.FromMinutes(3));
+        limit.CancelAfter(time ?? TimeSpan.FromMinutes(3));
         try { return argument == null ? await client.InvokeAsync<CompanionReply>(order, limit.Token) : await client.InvokeAsync<CompanionReply>(order, argument, limit.Token); }
         catch (Exception ex) when (ex is IOException or HubException || ex is OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -105,6 +123,13 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
             ToTell.Enqueue(new(ProgrammerTools.Report(result, link.Hello.Programmers), _askedFrom, result));
     }
 
+    /// <summary>Só aceita o que foi pedido: um ajudante qualquer da rede não anuncia nem manda arquivos por conta própria.</summary>
+    public void Made(MadeResult result)
+    {
+        if (!_making.TryRemove(result.Id, out var device)) return;
+        if (result.Content != null) ToDrive.Enqueue((result, device)); else ToTell.Enqueue(new(result.Text, device, null));
+    }
+
     public void Notice(string connectionId, string text)
     {
         if (!_links.TryGetValue(connectionId, out var link)) return;
@@ -133,6 +158,7 @@ public sealed class CompanionHub(ProgrammerBridge bridge) : Hub
     public Task Programmers(IReadOnlyList<Programmer> programmers) => bridge.UpdateAsync(Context.ConnectionId, h => h with { Programmers = programmers });
     public Task Changed(CodeResult result) => bridge.UpdateAsync(Context.ConnectionId, h => h with { Last = result });
     public async Task Finished(CodeResult result) { await bridge.UpdateAsync(Context.ConnectionId, h => h with { Last = result, Phase = null }); bridge.Finished(Context.ConnectionId, result); }
+    public void Made(MadeResult result) => bridge.Made(result);
     public void Notice(string text) => bridge.Notice(Context.ConnectionId, text);
     public override Task OnDisconnectedAsync(Exception? exception) => bridge.GoneAsync(Context.ConnectionId);
 }

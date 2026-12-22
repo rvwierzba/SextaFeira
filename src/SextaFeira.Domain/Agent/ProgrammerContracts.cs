@@ -33,7 +33,7 @@ public static class ProjectGuards
     /// <summary>O que a impede de fazer estrago. Nem ela nem os programadores mudam: só a pessoa, no editor.</summary>
     public static readonly IReadOnlyList<string> Untouchable =
         ["Approval.cs", "HouseRules.cs", "ExternalContent.cs", "CodeTools.cs", "HouseRulesTools.cs", "LearningStores.cs", "LocalAccessMiddleware.cs", "PublicOnlyHandler.cs",
-         "ProgrammerContracts.cs", "ProgrammerTools.cs", "ProgrammerBridge.cs"];
+         "ProgrammerContracts.cs", "ProgrammerTools.cs", "ProgrammerBridge.cs", "ComputerContracts.cs", "ComputerTools.cs", "BackupService.cs"];
 
     /// <summary>Coração da conversa: quase toda melhoria passa por aqui, mas é também onde o "sim" é cobrado. Muda, com aviso.</summary>
     public const string Sensitive = "ConversationAgent.cs";

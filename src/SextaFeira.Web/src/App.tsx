@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Code2, Settings, MessagesSquare } from 'lucide-react';
+import { Code2, Plug, Settings, MessagesSquare } from 'lucide-react';
 import { HologramCoreCanvas } from './components/3d/HologramCoreCanvas';
 import { ConversationLog, HudStatusBar } from './components/hud/ConsoleAndStatusWidgets';
 import { HolographicSubtitles } from './components/hud/HolographicSubtitles';
@@ -8,7 +8,7 @@ import { SettingsPanel } from './components/hud/SettingsPanel';
 import { BrainSetupCard } from './components/hud/BrainSetupCard';
 import { ModelPicker } from './components/hud/ModelPicker';
 import { ApprovalCard } from './components/hud/ApprovalCard';
-import { ConnectServiceCard } from './components/hud/ConnectServiceCard';
+import { ServicesPanel } from './components/hud/ServicesPanel';
 import { ProgrammerCard } from './components/hud/ProgrammerCard';
 import { useAssistant } from './hooks/useAssistant';
 
@@ -43,6 +43,9 @@ export const App: React.FC = () => {
             <Code2 size={13} /> <span className="hud-hide-mobile">{a.programmer.phase ? 'PROGRAMANDO' : 'CÓDIGO'}</span>
           </button>
         )}
+        <button className="hud-dock-toggle-btn" onClick={() => a.setConnecting(a.connecting ? null : 'todos')} aria-label="Serviços" aria-expanded={!!a.connecting} style={{ borderRadius: 20, padding: '7px 14px' }}>
+          <Plug size={13} /> <span className="hud-hide-mobile">SERVIÇOS</span>
+        </button>
         <button className="hud-dock-toggle-btn" onClick={() => setSettingsOpen(true)} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Settings size={13} /> <span className="hud-hide-mobile">CONFIGURAÇÕES</span>
         </button>
@@ -54,7 +57,7 @@ export const App: React.FC = () => {
 
       {a.brain && !a.brain.ready && !logOpen && <BrainSetupCard canConfigure={a.brain.canConfigure} onReady={a.refreshBrain} />}
 
-      {a.connecting && !a.approval && <ConnectServiceCard key={a.connecting} serviceId={a.connecting} onClose={() => a.setConnecting(null)} />}
+      {a.connecting && !a.approval && <ServicesPanel key={a.connecting} focus={a.connecting} programmer={a.programmer} onAct={a.codeAction} onClose={() => a.setConnecting(null)} />}
       {a.programmer && a.programmerOpen && !a.approval && !a.connecting && <ProgrammerCard view={a.programmer} onAct={a.codeAction} onClose={() => a.setProgrammerOpen(false)} />}
       {a.approval && <ApprovalCard request={a.approval} onAnswer={a.sendText} />}
 

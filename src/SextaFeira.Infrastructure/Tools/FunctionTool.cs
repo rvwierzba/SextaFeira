@@ -27,6 +27,7 @@ public sealed class FunctionTool : ITool
     public bool AnswersDirectly { get; init; }
     public bool Harmless { get; init; }
     public bool Hidden { get; init; }
+    public IReadOnlyList<string> Topics { get; init; } = [];
     public Func<JsonElement, ApprovalRequest?>? Asks { get; init; }
     public Func<ToolContext, string?>? Refuses { get; init; }
 

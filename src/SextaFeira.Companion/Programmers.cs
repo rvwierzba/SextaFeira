@@ -17,6 +17,8 @@ public interface IProgrammerCli
     Task LoginAsync(CancellationToken ct);
     /// <param name="editing">Chamado quando passa a mudar arquivos.</param>
     Task<Work> WorkAsync(Workspace workspace, string prompt, string? session, Action editing, CancellationToken ct);
+    /// <summary>Pesquisa na internet e responde com um texto, ou gera uma imagem. Trabalha numa pasta de rascunho e não vê o resto do computador.</summary>
+    Task<Work> WriteAsync(string folder, string prompt, CancellationToken ct) => throw new NotSupportedException();
 }
 
 public abstract class ProgrammerCli : IProgrammerCli
@@ -32,6 +34,7 @@ public abstract class ProgrammerCli : IProgrammerCli
     protected abstract string[] LoginArgs { get; }
     protected abstract string[] StatusArgs { get; }
     public abstract Task<Work> WorkAsync(Workspace workspace, string prompt, string? session, Action editing, CancellationToken ct);
+    public abstract Task<Work> WriteAsync(string folder, string prompt, CancellationToken ct);
 
     protected string Exe => Locate() ?? throw new InvalidOperationException($"O {Name} não está instalado.");
 
@@ -63,7 +66,8 @@ public abstract class ProgrammerCli : IProgrammerCli
         e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString()! : "";
 }
 
-public sealed class ClaudeCli : ProgrammerCli
+/// <param name="shared">Pasta com a cópia das skills da pessoa, que ele pode ler além do projeto.</param>
+public sealed class ClaudeCli(string? shared = null) : ProgrammerCli
 {
     public override string Id => "claude";
     public override string Name => "Claude";
@@ -93,13 +97,19 @@ public sealed class ClaudeCli : ProgrammerCli
         return JsonSerializer.Serialize(new { permissions = new { deny = secret.Concat(guards) } });
     }
 
-    public override async Task<Work> WorkAsync(Workspace workspace, string prompt, string? session, Action editing, CancellationToken ct)
+    public override Task<Work> WorkAsync(Workspace workspace, string prompt, string? session, Action editing, CancellationToken ct) =>
+        AskAsync(workspace.Root, ["--permission-mode", "acceptEdits", "--tools", "Read,Edit,Write,Glob,Grep", "--settings", Settings(),
+            .. shared != null && Directory.Exists(shared) ? ["--add-dir", shared] : Array.Empty<string>(), .. session == null ? Array.Empty<string>() : ["--resume", session]], prompt, session, editing, ct);
+
+    // Só leitura e internet. Fora da pasta de rascunho, a leitura pediria permissão, e aqui não há quem dê.
+    public override Task<Work> WriteAsync(string folder, string prompt, CancellationToken ct) =>
+        AskAsync(folder, ["--tools", "WebSearch,WebFetch,Read", "--allowedTools", "WebSearch,WebFetch"], prompt, null, () => { }, ct);
+
+    private async Task<Work> AskAsync(string folder, string[] options, string prompt, string? session, Action editing, CancellationToken ct)
     {
         var (work, id) = ((Work?)null, session);
-        var run = await Shell.RunAsync(Exe,
-            ["-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--permission-prompts", "none", "--tools", "Read,Edit,Write,Glob,Grep",
-             "--setting-sources", "project", "--strict-mcp-config", "--settings", Settings(), .. session == null ? Array.Empty<string>() : ["--resume", session]],
-            workspace.Root, ct, Limit, prompt, line =>
+        var run = await Shell.RunAsync(Exe, ["-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none", "--setting-sources", "project", "--strict-mcp-config", .. options],
+            folder, ct, Limit, prompt, line =>
             {
                 if (Parse(line) is not { } e) return;
                 if (Text(e, "session_id") is { Length: > 0 } s) id = s;
@@ -117,7 +127,7 @@ public sealed class ClaudeCli : ProgrammerCli
     }
 }
 
-public sealed class AntigravityCli(string stateFolder) : ProgrammerCli
+public sealed class AntigravityCli(string stateFolder, string? shared = null) : ProgrammerCli
 {
     public override string Id => "antigravity";
     public override string Name => "Antigravity";
@@ -147,18 +157,28 @@ public sealed class AntigravityCli(string stateFolder) : ProgrammerCli
     {
         var settings = Path.Combine(stateFolder, "antigravity.json");
         await File.WriteAllTextAsync(settings, Settings(workspace.Root), ct);
-        var work = await OnceAsync(workspace, settings, prompt, session, editing, ct);
+        var work = await OnceAsync(workspace.Root, settings, prompt, session, editing, ct);
         // Ao pedir algo proibido, ele encerra calado no meio do trabalho. Uma cobrança o faz seguir sem aquilo.
         for (var i = 0; i < 2 && work is { Ok: true, Text.Length: 0, Session: not null }; i++)
-            work = await OnceAsync(workspace, settings, "Isso não é permitido aqui. Siga sem essa ação, termine o pedido e dê a resposta final.", work.Session, editing, ct);
+            work = await OnceAsync(workspace.Root, settings, "Isso não é permitido aqui. Siga sem essa ação, termine o pedido e dê a resposta final.", work.Session, editing, ct);
         return work;
     }
 
-    private async Task<Work> OnceAsync(Workspace workspace, string settings, string prompt, string? session, Action editing, CancellationToken ct)
+    public override async Task<Work> WriteAsync(string folder, string prompt, CancellationToken ct)
+    {
+        var settings = Path.Combine(stateFolder, "antigravity-escrita.json");
+        await File.WriteAllTextAsync(settings, """{"agentMode":"accept-edits","allowNonWorkspaceAccess":false,"permissions":{"deny":["command(*)"]}}""", ct);
+        var work = await OnceAsync(folder, settings, prompt, null, () => { }, ct);
+        for (var i = 0; i < 2 && work is { Ok: true, Text.Length: 0, Session: not null }; i++)
+            work = await OnceAsync(folder, settings, "Isso não é permitido aqui. Siga sem essa ação, termine o pedido e dê a resposta final.", work.Session, () => { }, ct);
+        return work;
+    }
+
+    private async Task<Work> OnceAsync(string folder, string settings, string prompt, string? session, Action editing, CancellationToken ct)
     {
         var (work, id) = ((Work?)null, session);
-        var run = await Shell.RunAsync(Exe, ["-p", prompt, "--output-format", "stream-json", "--settings", settings, "--disable-slash-commands", .. session == null ? Array.Empty<string>() : ["--conversation", session]],
-            workspace.Root, ct, Limit, onLine: line =>
+        var run = await Shell.RunAsync(Exe, ["-p", prompt, "--output-format", "stream-json", "--settings", settings, "--disable-slash-commands", .. shared != null && Directory.Exists(shared) ? ["--add-dir", shared] : Array.Empty<string>(), .. session == null ? Array.Empty<string>() : ["--conversation", session]],
+            folder, ct, Limit, onLine: line =>
             {
                 if (Parse(line) is not { } e) return;
                 if (Text(e, "conversation_id") is { Length: > 0 } c) id = c;

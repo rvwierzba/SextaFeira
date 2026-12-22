@@ -22,13 +22,16 @@ public sealed class JobRunner
     private readonly IReadOnlyList<IProgrammerCli> _programmers;
     private readonly IChecks _checks;
     private readonly string _file;
+    private readonly Func<string>? _extra;
 
     public SavedJob? Last { get; private set; }
     public string? Phase { get; private set; }
     public event Action<string?>? PhaseChanged;
 
-    public JobRunner(Workspace workspace, IReadOnlyList<IProgrammerCli> programmers, IChecks checks, string stateFolder)
+    /// <param name="extra">Acrescentado ao fim de cada pedido novo: as skills da pessoa.</param>
+    public JobRunner(Workspace workspace, IReadOnlyList<IProgrammerCli> programmers, IChecks checks, string stateFolder, Func<string>? extra = null)
     {
+        _extra = extra;
         (_workspace, _programmers, _checks, _file) = (workspace, programmers, checks, Path.Combine(stateFolder, "ultimo.json"));
         try { Last = File.Exists(_file) ? JsonSerializer.Deserialize<SavedJob>(File.ReadAllText(_file)) : null; }
         catch (JsonException) { /* arquivo cortado ao meio: só perde o "desfazer" do último pedido */ }
@@ -44,7 +47,7 @@ public sealed class JobRunner
         var session = Last is { Result: { Files.Count: 0, Ok: true } last } saved && last.Programmer == job.Programmer && DateTime.UtcNow - saved.AtUtc < SameTalk ? saved.Session : null;
         try
         {
-            var work = await cli.WorkAsync(_workspace, session == null ? Prompt(job.Request, job.Forbidden) : $"A pessoa respondeu, falando: «{job.Request}». Siga com as mesmas regras.", session, () => Step("mudando o código"), ct);
+            var work = await cli.WorkAsync(_workspace, session == null ? Prompt(job.Request, job.Forbidden) + _extra?.Invoke() : $"A pessoa respondeu, falando: «{job.Request}». Siga com as mesmas regras.", session, () => Step("mudando o código"), ct);
             var (files, after, warning) = await InspectAsync(before, git, job.Forbidden, ct);
             var check = new CheckResult(null, "");
             for (var fixes = 0; work.Ok && files.Count > 0; fixes++)
@@ -166,7 +169,7 @@ public sealed class JobRunner
         «{request}»
 
         Como trabalhar:
-        - Leia antes a documentação do projeto (README e a pasta .agents, se existirem) e siga as convenções que encontrar.
+        - Leia antes a documentação do projeto (README e a pasta .agents, se existirem) e siga as convenções que encontrar. O que você fizer precisa valer para todas as versões do projeto que existirem (web e celular).
         - Faça só o que foi pedido, por completo e do jeito mais simples. Crie ou ajuste testes e documentação quando a mudança pedir.
         - Você só pode ler e editar arquivos desta pasta. Não rode comandos: eu compilo e testo depois, e te devolvo os erros.
         - Não abra arquivos de senhas nem a pasta data.{(forbidden.Count > 0 ? $" A pessoa proibiu mexer em: {string.Join(", ", forbidden)}." : "")}

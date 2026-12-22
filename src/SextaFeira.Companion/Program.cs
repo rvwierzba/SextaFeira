@@ -29,9 +29,13 @@ if (!File.Exists(keyFile))
 }
 var key = (await File.ReadAllTextAsync(keyFile)).Trim();
 
-IReadOnlyList<IProgrammerCli> programmers = [new ClaudeCli(), new AntigravityCli(state)];
-var runner = new JobRunner(new Workspace(root), programmers, new ProjectChecks(root, state), state);
-await using var companion = new Companion(server, key, runner, programmers, new Updater(root, server), text => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {text}"));
+// As skills ficam numa cópia fora do projeto e das pastas proibidas.
+var (shelf, shared) = (new SkillShelf(), Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create), "sexta-feira", "skills"));
+IReadOnlyList<IProgrammerCli> programmers = [new ClaudeCli(shared), new AntigravityCli(state, shared)];
+var runner = new JobRunner(new Workspace(root), programmers, new ProjectChecks(root, state), state, () => shelf.Lend(shared));
+var places = new Places();
+var desk = new Desk(places, shelf);
+await using var companion = new Companion(server, key, runner, programmers, new Updater(root, server), desk, places, shelf, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {text}"));
 
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };

@@ -1,6 +1,6 @@
 # Sexta-Feira
 
-Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: um modelo local (Gemma 4 E2B, no Ollama), que funciona sem chave e sem internet, ou Groq e Gemini, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
+Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: um modelo local (Gemma 4 E2B, no Ollama), que funciona sem chave e sem internet, ou Groq e Gemini, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, entra nos seus serviços (Google, Spotify, LinkedIn, Notion, GitHub) com um botão, abre sites e programas, pesquisa e escreve documentos, gera imagens, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
 
 ## Como funciona
 
@@ -19,9 +19,34 @@ Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Fer
 3. O agente conversa com o LLM em streaming, executa ferramentas de verdade (clima, busca, memória, MCP, código), devolve os resultados ao modelo e repete até ter a resposta.
 4. Cada frase pronta já é falada no aparelho que perguntou, sem esperar o fim da resposta. Para interromper, diga "para" ou "Sexta-Feira, ...".
 
-## Começando
+## Instalar
 
-Pré-requisitos: **.NET 10 SDK** e **Node.js**. Prefere Docker? Veja [Docker](#docker).
+Precisa de **Docker** e do **.NET 10 SDK**. O instalador confere os dois, sobe tudo, baixa os modelos (4,5 GB, uma vez só) e abre o [ajudante](#ajudante-o-seu-computador-por-voz). Pode rodar de novo quando quiser, inclusive para atualizar: ele não apaga nada.
+
+```powershell
+git clone https://github.com/rvwierzba/SextaFeira.git
+cd SextaFeira
+powershell -ExecutionPolicy Bypass -File ./instalar.ps1   # Windows
+```
+
+```bash
+./instalar.sh        # Linux e macOS (--sem-ajudante para um servidor sem tela)
+```
+
+### Formatou o computador?
+
+1. **Antes:** clique em **SERVIÇOS → Cópia de segurança**, escolha uma senha e guarde o arquivo fora do computador (Drive, pen drive). Sem ele não há como recuperar.
+2. **Depois:** clone, rode o instalador e, na mesma janela, clique em **Restaurar uma cópia**.
+
+Voltam as contas conectadas, a memória, as conversas, as regras e as configurações. O arquivo é cifrado com a sua senha (AES-256); **se você esquecer a senha, ninguém recupera**. Um serviço ainda pode pedir login de novo se o acesso tiver vencido. As contas do Claude e do Gemini usadas pelo ajudante não vão na cópia: entre nelas outra vez.
+
+### Outras pessoas
+
+Cada pessoa instala no próprio computador e entra com as próprias contas: dados, acessos e memória ficam separados porque cada instalação tem os seus. Duas pessoas na mesma instalação dividem tudo.
+
+### Sem Docker
+
+Precisa de **.NET 10 SDK** e **Node.js**.
 
 ```powershell
 ./start.ps1      # Windows (no Linux/macOS: ./start.sh)
@@ -64,15 +89,15 @@ docker compose up -d                                              # usa o Ollama
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
 
-Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe os modelos uma vez (4,3 GB do cérebro e 239 MB do aprendizado) com o comando abaixo, que também tira do cérebro a parte de imagem e áudio, sem uso aqui, e economiza 1 GB de memória. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
+O [instalador](#instalar) já faz o que segue. À mão, para o Ollama subir junto, crie um `.env` na raiz (modelo em `.env.example`) com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe os modelos uma vez (4,3 GB do cérebro e 239 MB do aprendizado) com o comando abaixo, que também tira do cérebro a parte de imagem e áudio, sem uso aqui, e economiza 1 GB de memória. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
 
 ```bash
 docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz && ollama pull embeddinggemma:300m-qat-q4_0"
 ```
 
-Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. O container não enxerga o seu computador: para ela mexer no código a partir dele, abra o [ajudante](#ajudante-mudar-o-código-por-voz).
+Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. O container não enxerga o seu computador: para ela mexer nele, abra o [ajudante](#ajudante-o-seu-computador-por-voz).
 
-**Do Docker para o Windows:** `./start.ps1 -FromDocker` (uma vez só) para o container e traz chaves, memória, conversas e modelos para `data/`. O que já havia em `data/` vai para uma pasta `backup-...`, e o volume do Docker fica intacto. Direto no Windows ela também abre programas e controla música e volume. Para voltar: feche o terminal dela e rode `docker compose up -d`.
+**Do Docker para o Windows:** `./start.ps1 -FromDocker` (uma vez só) para o container e traz chaves, memória, conversas e modelos para `data/`. O que já havia em `data/` vai para uma pasta `backup-...`, e o volume do Docker fica intacto. Para voltar: feche o terminal dela e rode `docker compose up -d`.
 
 Se o Ollama do host só escuta em `127.0.0.1`, o container não o alcança: inicie-o com `OLLAMA_HOST=0.0.0.0`.
 
@@ -107,24 +132,38 @@ Um segundo modelo, pequeno, entende o sentido de cada fala (uns 30 ms no process
 - **Para depois:** "pesquisa sobre X e me avisa". Ela pesquisa enquanto vocês conversam e conta em voz alta (até 5 na fila).
 - **Conversa longa:** o que sai da memória do modelo fica num resumo, em vez de ser esquecido.
 
-Uma versão nova só entra se passar numa prova fixa de 74 frases, contra o modelo original: no máximo um acerto a menos. Medido: o classificador acerta 70 das 74; com 10 exemplos do jeito de falar de uma pessoa, frases novas dela foram de 3 para 6 acertos em 10. Ela aprende o que você quer e como prefere; não fica mais inteligente em assuntos gerais. Tudo fica em `data/learning.json` e `data/rules.json`, só neste computador.
+Uma versão nova só entra se passar numa prova fixa de 92 frases, contra o modelo original: no máximo um acerto a menos. Medido: o classificador acerta 86 das 92; com 10 exemplos do jeito de falar de uma pessoa, frases novas dela foram de 3 para 6 acertos em 10. Ela aprende o que você quer e como prefere; não fica mais inteligente em assuntos gerais. Tudo fica em `data/learning.json` e `data/rules.json`, só neste computador.
 
 ## Serviços
 
-Diga "Sexta-feira, se conecta com o Gmail" ou use **Configurações → Serviços**. A tela mostra o que criar e onde; você cola a chave ali e entra na sua conta. **Nunca dite chaves:** elas só entram pela tela, ficam em `data/connections.json` e não passam pelo modelo de IA.
+Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **Entrar**, faz o login no site do próprio serviço e autoriza. Uma vez só: o acesso fica guardado e se renova. Ela nunca vê a sua senha.
 
-| Serviço | Precisa de | Permissão pedida |
+| Serviço | O que ela faz | Permissão pedida |
 |---|---|---|
-| Gmail | registro no Google, uma vez só; depois, um clique | só leitura |
-| Google Agenda | o mesmo registro do Gmail | ver a lista de agendas; ver e editar eventos |
-| Notion | só o login | definida pelo Notion |
-| GitHub | token criado por você | a que você der ao token |
+| Google | lê o Gmail, vê e marca na Agenda, acha, lê e guarda arquivos no Drive e no Google Docs | Gmail e Drive só leitura, mais os arquivos que ela mesma criar; eventos da Agenda |
+| Spotify | toca o que você pedir | ver e controlar a reprodução |
+| LinkedIn | publica no seu perfil, sempre com o seu "sim" | publicar; o LinkedIn não libera ler mensagens nem o feed |
+| Notion | busca, lê e cria páginas | definida pelo Notion |
+| GitHub | vê repositórios, issues e pull requests | a do token que você criar |
+| Gemini e Claude | pesquisam, escrevem documentos e programam; o Gemini gera imagens | a sua conta, pelo [ajudante](#ajudante-o-seu-computador-por-voz) |
+
+**O registro, uma vez por instalação.** Google, Spotify e LinkedIn só mostram a tela de autorização para um aplicativo registrado no site deles. A janela traz o passo a passo e o link, e quem instala faz isso uma vez. Para entregar pronto a outra pessoa, preencha `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SPOTIFY_CLIENT_ID`, `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET` no `.env`: ela só clica em Entrar.
+
+| Limite do próprio serviço (dez/2026) | |
+|---|---|
+| Google | o registro do modo pessoal vale só para a conta que o criou; cada pessoa cria o seu ([regras](https://support.google.com/cloud/answer/15549945)) |
+| Spotify | o dono do registro precisa ser Premium; até 5 pessoas além dele ([regras](https://developer.spotify.com/documentation/web-api/concepts/access-tiers)); novo login a cada 180 dias ([regras](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)) |
+| LinkedIn | novo login a cada 60 dias ([regras](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow)) |
+
+**Sem conectar também funciona, em parte:** ela abre a busca no Spotify ou no YouTube, e abre o LinkedIn com o texto pronto para você publicar.
+
+O login precisa ser feito no computador onde ela roda. As chaves ficam em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
 
 O que você lê por ela (e-mails, páginas) vai para o modelo de IA em uso. No plano grátis, o Google pode usar as conversas do Gemini para melhorar os produtos dele.
 
 **Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
 
-**Confirmação:** em serviços conectados, só leitura roda direto. Enviar, criar, mudar ou apagar aparece por inteiro na tela e espera o seu "sim" na fala seguinte. "Sim, mas troca o assunto" não executa.
+**Confirmação:** em serviços conectados, só leitura roda direto. Enviar, publicar, mudar ou apagar aparece por inteiro na tela e espera o seu "sim" na fala seguinte. "Sim, mas troca o assunto" não executa. A exceção é guardar no Drive um documento que você acabou de pedir para guardar lá.
 
 ### Outros servidores MCP
 
@@ -151,21 +190,19 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `web_search` / `read_webpage` | Wikipédia + Google Notícias (RSS); opcionalmente seu SearXNG (`SearxngUrl`) |
 | `remember` / `forget` | memória de longo prazo local; as memórias relevantes entram sozinhas no contexto |
 | `switch_brain` | diz ou troca o modelo de IA ("troca para o 3.1 flash lite", "usa o modelo local") |
-| `connect_service` | abre o formulário para conectar um serviço, ou diz quais estão conectados |
+| `connect_service` | abre a janela para entrar num serviço, ou diz quais estão conectados |
 | `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
 | `manage_list` | listas de compras, tarefas etc. |
-| `open_app` | abre um programa instalado (Windows) |
-| `media_control` | tocar/pausar, faixa e volume (Windows) |
 | `system_status` | bateria, memória e disco |
-| `open_on_computer` | abre um link no navegador do PC (inclusive buscas no YouTube) |
-| `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status` | **pede código ao Claude ou ao Antigravity** pelo [ajudante](#ajudante-mudar-o-código-por-voz) |
+| `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante |
+| `create_document`, `create_image` | pesquisa e escreve um arquivo, ou gera uma imagem, pelo ajudante |
+| `linkedin_post` | publica no LinkedIn, com o seu "sim" |
+| `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status` | **pede código ao Claude ou ao Antigravity** pelo [ajudante](#ajudante-o-seu-computador-por-voz) |
 | demais `code_*`, `restart_myself` | **autoprogramação** sem o ajudante, só fora do Docker: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Commit e desfazer pedem o seu "sim". Só ficam disponíveis quando você fala do código. |
 
-## Ajudante: mudar o código por voz
+## Ajudante: o seu computador por voz
 
-O modelo local conversa bem, mas não programa bem. Para isso ela chama um programador de IA que já esteja no seu computador, **Claude Code** ou **Antigravity**, e pergunta qual você quer usar. Quem faz a ponte é o ajudante, um programa pequeno que roda fora do Docker.
-
-**Precisa de:** Git, .NET 10 SDK, Node.js e pelo menos um dos dois programadores, com a sua conta já conectada. O uso conta no plano dessa conta; o ajudante não usa chaves de API pagas.
+Dentro do Docker ela não alcança o seu computador. O ajudante é um programa pequeno que roda fora dele e faz a ponte. Ele abre sites e programas, cria pastas e arquivos, e chama o **Claude Code** ou o **Gemini** (pelo Antigravity) com a sua conta, sem chave de API paga; o uso conta no plano dela.
 
 ```powershell
 ./ajudante.ps1               # Windows
@@ -176,6 +213,27 @@ O modelo local conversa bem, mas não programa bem. Para isso ela chama um progr
 ```bash
 ./ajudante.sh                # Linux e macOS (--parear libera outro aparelho)
 ```
+
+| Diga | O que acontece |
+|---|---|
+| "abre o YouTube", "abre a calculadora", "abre globo ponto com" | abre o site ou programa |
+| "toca Legião Urbana", "pula essa música", "abaixa o som" | música e volume |
+| "cria uma pasta chamada Viagem na área de trabalho" | cria a pasta |
+| "pesquisa sobre energia solar e me faz um PDF" | pesquisa na internet, escreve com as fontes e salva. Leva um ou dois minutos, e ela avisa |
+| "faz uma planilha com... e salva no meu Google Drive" | vira um Google Docs ou Planilhas na sua conta |
+| "gera uma imagem de um farol ao pôr do sol" | gera com o Gemini, em cerca de um minuto |
+| "abre o documento" | abre o último que ela criou |
+| "quais são as minhas skills?" | lista as que você instalou |
+
+- **Formatos:** Word, PDF, Excel, CSV, Markdown, HTML e texto. Sem dizer o formato, sai em Word. O PDF usa o Edge ou o Chrome instalado.
+- **Onde fica:** pasta `Sexta-feira`, em Documentos, ou onde você disser. Um arquivo existente nunca é sobrescrito.
+- **Quem escreve:** o Claude, ou o Gemini se você disser "com o Gemini".
+- **Skills:** as de `~/.claude/skills` vão numa cópia para quem escreve ou programa, que decide quais usar.
+- **Confira os fatos.** O texto é de um modelo de IA; as fontes ficam no fim do documento.
+
+### Mudar o código dela
+
+O modelo local conversa bem, mas não programa bem. Para isso ela chama o Claude Code ou o Antigravity e pergunta qual você quer usar. **Precisa de:** Git, .NET 10 SDK, Node.js e pelo menos um dos dois, com a sua conta já conectada.
 
 Deixe a janela aberta. Na primeira vez ele abre o navegador já liberado. Depois é só falar:
 
@@ -190,7 +248,7 @@ A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o pro
 | Problema | O que fazer |
 |---|---|
 | "preciso do ajudante aberto" | rode `ajudante` na pasta do projeto |
-| "só mudo o código a pedido de um aparelho liberado" | `./ajudante.ps1 -Parear` e use o navegador que abrir |
+| "só mexo no computador" ou "só mudo o código a pedido de um aparelho liberado" | `./ajudante.ps1 -Parear` e use o navegador que abrir |
 | "Nenhum programador está pronto" | use os botões que aparecem na tela para entrar na conta |
 | ela roda em outro computador | `./ajudante.ps1 -Servidor https://IP:5001`; "aplicar" só funciona onde está o Docker dela |
 
@@ -225,13 +283,13 @@ As conversas ficam salvas em `data/conversations` e continuam depois de reinicia
 - Outros sites abertos no navegador não conseguem falar com o servidor (checagem de origem e de endereço).
 - Configurações, chaves e servidores MCP só podem ser alterados no computador principal. Em Docker isso é controlado por `ALLOW_REMOTE_ADMIN`.
 - O leitor de páginas não acessa a rede local.
-- Pedir mudança no código exige a chave do ajudante, guardada em `data/ajudante/chave.txt` e no navegador liberado. Quem tiver essa chave pode pedir mudanças: não a compartilhe. Para trocá-la, feche o ajudante, apague o arquivo e abra de novo.
+- Mexer no computador, criar documentos, publicar no LinkedIn, mudar o código e baixar a cópia de segurança exigem a chave do ajudante, guardada em `data/ajudante/chave.txt` e no navegador liberado. Quem tiver essa chave pode fazer tudo isso: não a compartilhe. Para trocá-la, feche o ajudante, apague o arquivo e abra de novo.
 - **Não há senha na rede local:** quem estiver no mesmo Wi-Fi consegue conversar com ela e usar as ferramentas. Em redes que não são suas, use `./start.ps1 -LocalOnly`.
 
 ## Estrutura
 
 ```
-src/SextaFeira.Companion       ajudante: roda no computador e chama o Claude ou o Antigravity
+src/SextaFeira.Companion       ajudante: roda no computador, abre, cria e chama o Claude ou o Antigravity
 src/SextaFeira.Domain          contratos: mensagens, engines, ferramentas, memória, voz, configurações
 src/SextaFeira.Application     agente (loop de ferramentas), prompt, divisor de frases, palavra de ativação
 src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Parakeet/Whisper, voz, memória, ferramentas
@@ -242,6 +300,8 @@ data/                          (fora do git) configurações, chaves, memória, 
 ```
 
 ## Desenvolvimento
+
+Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo de celular independente está planejado no [ROADMAP](.agents/ROADMAP.md).
 
 ```powershell
 dotnet test -c Release                        # testes (sem Release, o treino do classificador leva minutos)

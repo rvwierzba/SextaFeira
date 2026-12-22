@@ -24,7 +24,13 @@ public static class Topics
         ("codigo_aplica", ["code_apply"], "trocar minha versão", "codigo"),
         ("codigo_andamento", ["code_status"], "contar do meu código", "codigo"),
         ("codigo", ["code_", "restart_myself"], "mexer no meu código", "codigo"),
-        ("outro", ["open_on_computer"], "abrir coisas no computador", ""),
+        ("musica", ["play_music", "media_control"], "tocar música ou mexer no volume", ""),
+        ("documento", ["create_document"], "criar documentos", ""),
+        ("imagem", ["create_image"], "gerar imagens", ""),
+        ("skills", ["list_skills"], "falar das suas skills", ""),
+        ("abrir", ["open_on_computer", "make_folder"], "abrir ou criar coisas no computador", ""),
+        ("linkedin", ["linkedin_post"], "publicar no LinkedIn", "linkedin"),
+        ("drive", ["drive__"], "ler seus arquivos do Google Drive", "drive"),
     ];
 
     public static bool IsTask(string topic) => All.Any(t => t.Topic == topic);

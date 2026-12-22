@@ -18,7 +18,7 @@ public sealed partial class ConversationAgent
     public static string Working(string tool) => Topics.Of(tool) switch
     {
         "clima" => "Vendo o tempo...", "pesquisa" => "Pesquisando...", "email" => "Olhando seus e-mails...", "agenda" => "Olhando sua agenda...",
-        "lista" => "Mexendo na lista...", "conta" => "Fazendo a conta...", "codigo" or "codigo_desfaz" or "codigo_salva" or "codigo_aplica" or "codigo_andamento" => "Trabalhando no código...", _ => "Só um instante...",
+        "lista" => "Mexendo na lista...", "conta" => "Fazendo a conta...", "codigo" or "codigo_desfaz" or "codigo_salva" or "codigo_aplica" or "codigo_andamento" => "Trabalhando no código...", "abrir" => "Abrindo...", "musica" => "Procurando a música...", "documento" or "imagem" => "Passando o pedido...", _ => "Só um instante...",
     };
 
     /// <summary>Papo ou tarefa? Vale o que ela aprendeu; sem certeza, as regras de <see cref="SmallTalk"/>.</summary>
@@ -81,6 +81,11 @@ public sealed partial class ConversationAgent
                 return (new(null, "code_task", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
             case "codigo_desfaz" or "codigo_salva" or "codigo_aplica" or "codigo_andamento" when Topics.Tools(route.Topic)[0] is var code && Has(code):
                 return (new(null, code, "{}"), null, null);
+            case "documento" when Has("create_document"): return (new(null, "create_document", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
+            case "imagem" when Has("create_image"): return (new(null, "create_image", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
+            case "skills" when Has("list_skills"): return (new(null, "list_skills", "{}"), null, null);
+            // "Dá pra colocar um sambinha?": o assunto ela pegou; o nome da coisa, só se sobrar algo depois do verbo.
+            case "musica" or "abrir" when Has("play_music") && Intents.Rest(route.Topic, said) is { } rest: return (rest, null, null);
             default:
                 return default;
         }
