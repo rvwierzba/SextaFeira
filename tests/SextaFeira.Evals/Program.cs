@@ -1,4 +1,5 @@
 // Bateria de avaliação do modelo local: agente, prompt, guias e definições de ferramentas reais; resultados de mentira.
+// Reconhecimento de fala: --ears pastaA,pastaB --folder pasta [--record] [--cut] (ver EarReport).
 // Uso: dotnet run --project tests/SextaFeira.Evals -- [filtro] [--url http://127.0.0.1:11434] [--model gemma4:e2b-voz]
 using System.Diagnostics;
 using System.Text.Json;
@@ -14,6 +15,8 @@ Environment.SetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER", "true");
 Console.OutputEncoding = System.Text.Encoding.UTF8;
 string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
 var filter = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "";
+
+if (Option("--ears") is { } ears) return await EarReport.RunAsync(ears.Split(','), Option("--folder") ?? "data/ouvido", args.Contains("--record"), args.Contains("--cut"));
 
 var settings = new FixedSettings(new AssistantSettings
 {

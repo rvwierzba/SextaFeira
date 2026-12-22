@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.12.0] - 2026-12-22
+
+**Novo**
+- Ouvido ajustado para o português do Brasil. Na primeira execução baixa 0,67 GB.
+- `tests/SextaFeira.Evals --ears`: compara reconhecedores com gravações da própria pessoa, que ficam só no computador dela.
+
+**Correção**
+- Pausa no meio da frase: os pedaços eram transcritos sozinhos e saíam errados. Agora a fala é ouvida inteira.
+- Fala em três pedaços: o do meio podia se perder.
+
+**No aplicativo Android:** a junção da fala já está na parte comum (`Application`). O ouvido novo ainda precisa ser medido no celular.
+
 ## [v3.11.0] - 2026-12-22
 
 **Novo**

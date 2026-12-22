@@ -60,7 +60,7 @@ O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
-Na primeira execução o núcleo baixa o reconhecimento de voz (Parakeet, 488 MB) e a voz (Erinome, 403 MB) para `data/models`. O andamento aparece no status; depois disso, a voz funciona sem internet.
+Na primeira execução o núcleo baixa o reconhecimento de voz (Parakeet do Brasil, 673 MB) e a voz (Erinome, 403 MB) para `data/models`. O andamento aparece no status; depois disso, a voz funciona sem internet.
 
 ### Outros dispositivos (celular, tablet, outro PC)
 
@@ -259,7 +259,7 @@ A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o pro
 
 ## Voz
 
-- **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3, local e na CPU (~0,4 s por frase). Em 30 gravações reais de brasileiros (FLEURS) errou 4,7% das palavras, contra 7,9% do Whisper small, em 1/6 do tempo. O Whisper continua disponível em **Configurações → Voz**.
+- **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3 [ajustado para o português do Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx) por Alexandre Costa Ferro Filho (CC BY 4.0; dados de treino para uso não comercial), local e na CPU (~0,4 s por frase). Uma pausa no meio da frase não atrapalha: ela ouve a fala inteira de novo. O Whisper continua disponível em **Configurações → Voz**.
 - **Fim da fala:** depois de 0,5 s de silêncio ela já prepara a resposta. Se você voltar a falar antes de ela começar, as partes viram um pedido só; se a frase ficou no ar ("me lembra de..."), ela espera 2,2 s.
 - **Fala:** uma voz só, igual em todos os aparelhos: Erinome, feminina e brasileira ([Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ajustado, licença CC BY 4.0). É gerada no núcleo e começa a tocar antes de a frase ficar pronta. Se falhar, aparece só a legenda.
 - **Transcrição de alta precisão (opcional):** refaz com o Whisper large-v3-turbo da Groq só as falas dirigidas a ela. Cada fala consome a cota gratuita de áudio.

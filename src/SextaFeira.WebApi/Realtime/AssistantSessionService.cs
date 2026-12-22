@@ -64,6 +64,8 @@ public sealed class AssistantSessionService
         public bool Addressed { get; } = addressed;
         public Conversation Conversation { get; } = conversation;
         public bool Spoken { get; init; }
+        /// <summary>O áudio da fala, para ouvir de novo inteira se a pessoa continuar depois de uma pausa.</summary>
+        public byte[]? Pcm { get; init; }
         public CancellationTokenSource Cts { get; } = new(TimeSpan.FromMinutes(10));
         /// <summary>Já falou algo ou usou uma ferramenta: não dá mais para refazer do zero.</summary>
         public bool Acted { get; set; }
@@ -245,8 +247,10 @@ public sealed class AssistantSessionService
             if (_devices.TryGetValue(connectionId, out var device)) device.TalkingUntilUtc = DateTime.MinValue;
             if (slot.Busy)
             {
-                if (slot.Pending != null) _logger.LogDebug("Descartando fala antiga pendente de {Connection}", connectionId);
-                slot.Pending = new(pcm16, startedUtc, overSpeaker);
+                // Vários pedaços enquanto ela transcrevia o primeiro: são a mesma fala, nenhum se perde.
+                slot.Pending = slot.Pending is { } waiting && SpokenPieces.Join(waiting.Pcm, pcm16) is { } both
+                    ? new(both, waiting.StartedUtc, waiting.OverSpeaker && overSpeaker)
+                    : new(pcm16, startedUtc, overSpeaker);
                 return;
             }
             slot.Busy = true;
@@ -347,7 +351,14 @@ public sealed class AssistantSessionService
         }
 
         var continues = decision.Action == GateAction.Continue ? active : null;
-        await StartTurnAsync(device, finalText, decision.Addressed, continues, spoken: true);
+        string? whole = null;
+        if (continues != null && SpokenPieces.Join(continues.Pcm, pcm16) is { } joined)
+        {
+            WakeWord.TryStrip((await _stt.TranscribeAsync(joined)).Text.Trim(), voice.WakeWords, out var full);
+            whole = SpokenPieces.Best(full, continues.Text, finalText);
+            _logger.LogInformation("[{Device}] fala inteira: {Text}", device.Name, whole);
+        }
+        await StartTurnAsync(device, finalText, decision.Addressed, continues, pcm16, whole);
     }
 
     public async Task HandleTextAsync(string connectionId, string text)
@@ -408,8 +419,9 @@ public sealed class AssistantSessionService
     }
 
     /// <param name="continues">Turno que esta fala completa (a pessoa fez uma pausa no meio da frase): os dois viram um pedido só.</param>
-    private async Task StartTurnAsync(DeviceInfo device, string text, bool addressed, Turn? continues = null, bool spoken = false)
+    private async Task StartTurnAsync(DeviceInfo device, string text, bool addressed, Turn? continues = null, byte[]? pcm = null, string? whole = null)
     {
+        var spoken = pcm != null;
         CancelPrefetch();
         if (!IsTurnActive && IsStale) Conversation = FileConversationStore.CreateNew();
 
@@ -420,9 +432,14 @@ public sealed class AssistantSessionService
         {
             // Pode ter começado a agir entre a decisão e agora; aí vira um pedido novo, sem desfazer nada.
             if (continues is { Acted: true } || continues != _activeTurn) continues = null;
-            if (continues != null) { text = $"{continues.Text} {text}"; addressed |= continues.Addressed; }
+            if (continues != null)
+            {
+                text = whole ?? $"{continues.Text} {text}";
+                addressed |= continues.Addressed;
+                if (pcm != null) pcm = SpokenPieces.Join(continues.Pcm, pcm);
+            }
             _activeTurn?.Cts.Cancel();
-            var turn = new Turn(device, text, addressed, Conversation) { Spoken = spoken };
+            var turn = new Turn(device, text, addressed, Conversation) { Spoken = spoken, Pcm = pcm };
             _activeTurn = turn;
             CancelPrefetch(); // pode ter começado enquanto o áudio parava
             // Espera o turno anterior terminar de se desfazer, senão os dois escreveriam no histórico ao mesmo tempo.

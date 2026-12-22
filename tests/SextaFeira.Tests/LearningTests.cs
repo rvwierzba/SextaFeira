@@ -392,6 +392,8 @@ public class LearningAgentTests
     [InlineData("a pesquisa saiu hoje", null)]
     // Falas reais de 22/12/2026.
     [InlineData("Pesquisa o site Baixa aqui.", "o site Baixaki")]
+    [InlineData("Pesquisa o site do Baixa King no Google", "o site do Baixaki")]
+    [InlineData("Pesquisa o site do Baixaqui no Google", "o site do Baixaki")]
     [InlineData("Tá, deixa eu pesquisa para mim o site do baixo aqui no Google.", "o site do Baixaki")]
     [InlineData("procura no Google um hotel em Gramado", "um hotel em Gramado")]
     [InlineData("procura a minha chave", null)]

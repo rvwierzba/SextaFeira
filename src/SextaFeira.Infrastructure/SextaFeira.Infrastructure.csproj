@@ -29,6 +29,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SextaFeira.Tests" />
+    <InternalsVisibleTo Include="SextaFeira.Evals" />
   </ItemGroup>
 
 </Project>

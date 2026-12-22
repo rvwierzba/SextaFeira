@@ -132,7 +132,7 @@ public sealed partial class ConversationAgent
     [GeneratedRegex(Before + @"(?:pesquis(?:a|e|ar)|(?:procur(?:a|e|ar)|busc(?:a|ar)|busque|da uma (?:pesquisad|olhad)a)(?=.*\b(?:google|internet|web)\b))\b(?!.*\b(?:e-?mails?|agenda|drive|pasta|arquivos?|documento|planilha|codigo|cri[ae]|escrev\w+|salv[ae]|mand[ae]|envi[ae]|abr[ae]|faz|faca)\b)", RegexOptions.CultureInvariant)]
     private static partial Regex PlainSearch();
 
-    [GeneratedRegex(@"(?<=\b(?:site|o|do|da) )baix[ao] ?aqui\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<=\b(?:site|o|do|da) )baix[ao] ?(?:a?qui|king)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex HeardName();
     // "... aqui no Google pra mim": onde procurar, não o que procurar.
     [GeneratedRegex(@"(?:[\s,]+(?:aqui|ai|(?:pra|para) mim|(?:no|pelo) google|na (?:internet|web)|por favor)\b)*[\s.!?]*$", RegexOptions.CultureInvariant)]

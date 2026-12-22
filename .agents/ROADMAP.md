@@ -65,7 +65,7 @@ Na prática:
 - **O que ela aprende fica nela, nunca no modelo.** Trocar de motor não joga nada fora (`ModelProfile` guarda o que muda de um para o outro).
 - **O código decide o que dá para decidir por código.** O modelo pequeno só recebe o que precisa dele.
 - **Toda melhoria se mede com o mesmo modelo, com e sem ela** (`tests/SextaFeira.Evals`). Sem ganho medido, não fica.
-- **Vale para web e celular.**
+- **Vale para web e celular.** Toda entrega diz o que já vale para o aplicativo e o que falta nele. Enquanto o APK não existe, só a web é atualizada no ar.
 - **Local é só o cérebro.** Ela usa a internet normalmente, em qualquer aparelho: pesquisar, abrir sites, Google, Spotify e outros serviços.
 
 Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em casa, com placa de vídeo, servindo um modelo maior para a mesma Sexta-feira. Depende de dinheiro que hoje tem outras prioridades.
@@ -85,7 +85,7 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 | Peça | No computador | No celular |
 |---|---|---|
 | Modelo | Ollama, Gemma 4 E2B | llama.cpp dentro do aplicativo, LFM3 1.7B BR |
-| Ouvido | Parakeet (642 MB) | reconhecimento do próprio Android, se tiver português sem internet; senão, um modelo menor |
+| Ouvido | Parakeet do Brasil (0,67 GB) | medir o mesmo no aparelho; se não couber, o reconhecimento do próprio Android ou um modelo menor |
 | Voz | Erinome | a mesma Erinome ([já roda em Android](https://github.com/Glowing-Radiant/pocket-tts-android), 1,64 vez o tempo real num aparelho parecido) |
 | Vetores | EmbeddingGemma (239 MB) | o mesmo |
 
@@ -111,11 +111,22 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 
 ## Ouvido em português do Brasil
 
-**Problema (22/12/2026):** o Parakeet v3 atual conhece 25 línguas. Erra nomes ("Itajay", "Baixa aqui"), troca palavras ("vocalização" por "localização") e às vezes escreve em inglês.
+**Feito na web (22/12/2026).** O usuário gravou 20 frases (144 palavras). Teste pequeno, de uma pessoa só, lendo:
 
-- **Candidato:** [Parakeet v3 ajustado para o Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx), do projeto [TAGARELA](https://arxiv.org/html/2603.15326v1) (8.130 horas de podcasts brasileiros). Versão int8 com 0,67 GB, o tamanho do atual. O modelo diz CC BY 4.0, mas o conjunto de dados diz uso não comercial: conferir antes de publicar o aplicativo.
-- **Teste:** baixar (com o "ok" do usuário), separar o arquivo no formato que o sherpa-onnx lê e comparar os dois com frases gravadas pelo próprio usuário. Só troca se errar menos sem ficar mais lento.
+| Palavras erradas | Parakeet de 25 línguas | Parakeet do Brasil |
+|---|---|---|
+| Frase inteira | 2,8% (4 de 144) | 2,8% (4 de 144; duas são "emails" por "e-mails") |
+| Frases perfeitas | 16 de 20 | 18 de 20 |
+| Frase cortada no meio, cada pedaço transcrito sozinho | 11,8% | 9,7% |
+| Mesmo corte, com pausa, pelo sistema inteiro já corrigido | não medido | 18 de 20 frases perfeitas (antes, 7 de 20) |
+| Tempo por frase, no computador | 0,32 s | 0,39 s |
+
+- **O maior estrago era o corte, não o modelo.** Uma pausa de meio segundo separa a fala em dois pedaços. Agora a fala é ouvida de novo inteira (`SpokenPieces`), e nenhum pedaço é descartado.
+- **Modelo:** [Parakeet v3 ajustado para o Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx), int8, 0,67 GB. `TransducerSplit` o põe no formato do sherpa-onnx.
+- **Licença:** o modelo é CC BY 4.0, mas os dados do [TAGARELA](https://arxiv.org/html/2603.15326v1) são para uso não comercial. Resolver antes de vender ou publicar o aplicativo.
+- **No Android:** `SpokenPieces` e a correção de nomes estão em `Application` e valem lá. Falta medir se este modelo cabe na memória e responde rápido no A37.
 - **Dica de palavras (hotwords):** nesse modelo o sherpa-onnx [perde fala](https://github.com/k2-fsa/sherpa-onnx/issues/3267). Não usar enquanto não corrigirem.
+- **Trocar de novo:** `dotnet run --project tests/SextaFeira.Evals -- --ears pastaA,pastaB --folder data/ouvido` compara; `--record` grava; `--cut` imita a pausa.
 
 ## Etapa 9: agente autônomo
 
