@@ -10,7 +10,17 @@ namespace SextaFeira.Application.Agent;
 /// </summary>
 public static partial class QuickCommands
 {
-    public sealed record Quick(string? Reply, string? Tool = null, string? ArgumentsJson = null);
+    public sealed record Quick(string? Reply, string? Tool = null, string? ArgumentsJson = null)
+    {
+        /// <summary>O modelo conta o resultado; sem isso, a saída da ferramenta já é a resposta.</summary>
+        public bool Tell { get; init; }
+        /// <summary>O que dizer quando a busca volta vazia: assim ninguém inventa um resultado.</summary>
+        public string? Empty { get; init; }
+        /// <summary>Ferramenta que abre o primeiro resultado ("lê o e-mail da Marina").</summary>
+        public string? Open { get; init; }
+        /// <summary>Assunto citado, para escolher entre os resultados.</summary>
+        public string About { get; init; } = "";
+    }
 
     private static readonly CultureInfo PtBr = new("pt-BR");
     private static readonly Dictionary<string, int> Numbers = Enumerable.Range(1, 99)

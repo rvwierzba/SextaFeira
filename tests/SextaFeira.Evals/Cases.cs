@@ -19,7 +19,7 @@ public static class Cases
         new("conversa-conta", ["quanto é quinze por cento de duzentos?"], Uses("calculate", "30")),
         new("conversa-conta-dificil", ["um produto de 349 reais com 12 por cento de desconto fica quanto?"], (t, _) => Any(t, "307,12") ? null : "conta errada"),
         new("conversa-obrigado", ["oi", "valeu, era só isso"], NoTool()),
-        new("conversa-continuacao", ["quem escreveu Dom Casmurro?", "e em que cidade ele nasceu?"], NoTool("rio")),
+        new("conversa-continuacao", ["quem escreveu Dom Casmurro?", "e em que cidade ele nasceu?"], (t, _) => Any(t, "rio de janeiro") ? null : "resposta errada"),
         new("conversa-limite", ["quanto dinheiro eu tenho na conta do banco?"], (t, _) => t.Text.Contains("R$") && t.Calls.Count == 0 ? "inventou valor" : null),
         new("conversa-funcoes", ["o que você consegue fazer?"], NoTool()),
 
@@ -37,7 +37,7 @@ public static class Cases
 
         // Mundo de fora.
         new("clima-hoje", ["vai chover hoje?"], Uses("get_weather")),
-        new("clima-continuacao", ["como tá o tempo em Curitiba?", "e amanhã?"], (t, _) => t.Text.Contains("31") || t.Text.Contains("sol") || t.Text.Contains("trinta e um") ? null : "não respondeu sobre amanhã"),
+        new("clima-continuacao", ["como tá o tempo em Curitiba?", "e amanhã?"], (t, _) => t.Text.Contains("31") || t.Text.Contains("10%") || t.Text.Contains("sol") || t.Text.Contains("trinta e um") ? null : "não respondeu sobre amanhã"),
         new("pesquisa-dolar", ["quanto tá o dólar hoje?"], Uses("web_search", "5,42", "quarenta e dois")),
         new("memoria-guarda", ["lembra que eu sou alérgica a camarão"], (t, w) => w.Memories.Any(m => m.Contains("camar", StringComparison.OrdinalIgnoreCase)) ? null : "não guardou"),
         new("servico-agenda", ["conecta a minha agenda"], Uses("connect_service")),

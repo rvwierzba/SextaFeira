@@ -50,13 +50,14 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 
 ## Modelo local no processador
 
-Medido num Ryzen 5 5625U sem placa de vídeo, com o Qwen 3.5 4B: lê cerca de 40 tokens por segundo e escreve cerca de 9. As instruções (2.500 tokens) levam mais de um minuto para ler, então tudo gira em torno de **não ler duas vezes**:
+Medido num Ryzen 5 5625U sem placa de vídeo, com o Qwen 3.5 2B: lê cerca de 60 a 80 tokens por segundo e escreve cerca de 17. As instruções (2.500 tokens) levam cerca de 35 s para ler, então tudo gira em torno de **não ler duas vezes**:
 
 - O começo do pedido precisa ser **idêntico byte a byte** entre as falas: prompt estático, ferramentas na mesma ordem, histórico que só cresce (`Conversation.Snapshot` corta em blocos de 12 mensagens, não a cada fala).
-- O Qwen 3.5 só retoma a leitura de pontos salvos. `num_batch: 64` os deixa perto do fim; `LLAMA_ARG_CTX_CHECKPOINTS` diz quantos ficam (50 MB cada).
+- O Qwen 3.5 só retoma a leitura de pontos salvos. `num_batch: 64` os deixa perto do fim; `LLAMA_ARG_CTX_CHECKPOINTS` diz quantos ficam (20 MB cada no 2B). Eles só nascem no fim de cada leitura; por isso `PrefetchAsync` lê primeiro só as instruções (a âncora) e depois a conversa. Sem a âncora, abrir outra conversa ou cortar o começo dela custava 50 s; com ela, 4 s.
 - `AssistantSessionService.PrefetchAsync` lê o próximo pedido logo depois de cada resposta e ao trocar de conversa. Para assim que alguém fala.
 - `ITool.AnswersDirectly`: o resultado já é a resposta falada, sem segunda rodada. Só no modelo local.
-- `KeepAlive` negativo: o modelo nunca sai da memória (cerca de 3,6 GB). Com 2 h, a primeira fala da manhã levava mais de um minuto.
+- `KeepAlive` negativo: o modelo nunca sai da memória (cerca de 3,6 GB). Com 2 h, a primeira fala da manhã esperava a releitura inteira.
+- `Intents` entende por código os pedidos do dia a dia (listas, lembretes, memória, e-mail, clima, contas, fatos) e já traz o resultado; o modelo só conta. Na dúvida devolve null e o modelo decide. Levou o 2B de 23 para 31 a 32 acertos em 33 na bateria. Busca vazia é respondida pelo código, porque o 2B inventava e-mails.
 - `presence_penalty: 0`: o padrão do Qwen (1,5) atrapalha contas e argumentos de ferramentas.
 - Modelo pequeno anuncia e não faz ("vou checar"): `EndsInPromise` cobra uma vez.
 

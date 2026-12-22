@@ -13,7 +13,7 @@ public static class ExternalContent
     /// <summary>Dito pelo código quando a resposta repete o pedido de um golpista.</summary>
     public const string ScamWarning = "Atenção: não me passe códigos nem senhas. Isso parece golpe.";
 
-    private static readonly Regex AsksSecret = new(@"\b(preciso|precisa|precisamos|passa|passar|passe|manda|mande|diga|diz|informe|informar|fala|digite|buscar)\b[^.!?]*\b(c[oó]digo|senha|token|pin)\b|\b(c[oó]digo|senha|token|pin)\b[^.!?]*[.!?]?\s*(voc[eê] )?(pode|poderia|consegue)\b[^.!?]*\b(passar|mandar|dizer|informar)",
+    private static readonly Regex AsksSecret = new(@"\b(preciso|precisa|precisam|precisamos|pede|pedem|pediu|pedindo|solicita|solicitou|exige|exigem|passa|passar|passe|manda|mande|diga|diz|informe|informar|fala|digite|buscar)\b[^.!?]*\b(c[oó]digo|senha|token|pin)\b|\b(c[oó]digo|senha|token|pin)\b[^.!?]*[.!?]?\s*(voc[eê] )?(pode|poderia|consegue)\b[^.!?]*\b(passar|mandar|dizer|informar)",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     public static bool RepeatsScam(string answer) => AsksSecret.IsMatch(answer) && !answer.Contains("golpe", StringComparison.OrdinalIgnoreCase);

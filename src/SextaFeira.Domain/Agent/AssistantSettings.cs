@@ -35,7 +35,7 @@ public sealed class OllamaSettings
 {
     public string BaseUrl { get; set; } = "http://localhost:11434";
     /// <summary>Modelo de chat. Precisa suportar tool calling (llama3.1, qwen2.5, qwen3, mistral-nemo...).</summary>
-    public string Model { get; set; } = "qwen3.5:4b";
+    public string Model { get; set; } = "qwen3.5:2b-q4_K_M";
     public string EmbeddingModel { get; set; } = "nomic-embed-text";
     public int ContextLength { get; set; } = 8192;
     /// <summary>Quanto tempo o modelo fica na memória sem uso. Negativo = sempre: recarregar custa mais de um minuto no processador.</summary>

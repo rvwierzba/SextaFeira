@@ -1,3 +1,4 @@
+using SextaFeira.Application.Agent;
 using System.Text.Json;
 
 namespace SextaFeira.Infrastructure.Storage;
@@ -73,13 +74,16 @@ public sealed class ListStore
         lock (_lock)
         {
             if (!_lists.TryGetValue(list, out var l)) return [];
-            var hit = l.Where(i => i.Equals(item, StringComparison.OrdinalIgnoreCase)).ToList();
-            if (hit.Count == 0) hit = l.Where(i => i.Contains(item, StringComparison.OrdinalIgnoreCase)).Take(1).ToList();
+            var hit = l.Where(i => Same(i, item)).ToList();
+            if (hit.Count == 0) hit = l.Where(i => WakeWord.Normalize(i).Contains(WakeWord.Normalize(item))).Take(1).ToList();
             foreach (var h in hit) l.Remove(h);
             if (hit.Count > 0) JsonFile.Write(_path, _lists);
             return hit;
         }
     }
+
+    // "cafe" tira "café".
+    private static bool Same(string a, string b) => WakeWord.Normalize(a) == WakeWord.Normalize(b);
 
     public void Clear(string list) { lock (_lock) if (_lists.Remove(list)) JsonFile.Write(_path, _lists); }
 }

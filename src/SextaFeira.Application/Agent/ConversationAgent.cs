@@ -25,6 +25,7 @@ public sealed class ConversationAgent
 {
     private const int MaxToolRounds = 6;
     private const int MaxHistoryMessages = 24;
+    private const int MaxLocalHistoryMessages = 16; // modelo pequeno se perde em conversa longa, e relê o que sobra a cada corte
     private const int MaxToolOutputChars = 4000;
     private const int MaxLocalToolOutputChars = 1800; // no processador, cada mil caracteres lidos custam uns 8 segundos
     private const int MaxCodeOutputChars = 12000;
@@ -101,19 +102,34 @@ public sealed class ConversationAgent
         }
         else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
-        if (pending == null && addressed && QuickCommands.Match(userText, SystemPromptBuilder.LocalNow) is { } quick)
+        var waitSaid = false;
+        if (pending == null && addressed && Understand(conversation, mark, userText) is { } quick)
         {
             var reply = quick.Reply;
-            if (quick.Tool != null && _tools.GetAll().FirstOrDefault(t => t.Spec.Name == quick.Tool) is { } quickTool)
+            var (toolName, argsJson, empty) = (quick.Tool, quick.ArgumentsJson, quick.Empty);
+            while (toolName != null && _tools.GetAll().FirstOrDefault(t => t.Spec.Name == toolName) is { } quickTool)
             {
-                var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], quick.Tool, quick.ArgumentsJson!);
+                var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], toolName, argsJson!);
+                toolName = null;
+                yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
+                if (!waitSaid && quickTool.ReturnsExternalContent)
+                {
+                    waitSaid = true;
+                    yield return new AgentSentence(WaitPhrase(call.Name));
+                }
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await RunToolAsync(quickTool, ParseArgs(call)!.Value, context, ct);
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
+                var isEmpty = ok && empty != null && FirstId(output, "") == null && output.Length < 200;
+                var seen = _router.ResolveActive().IsLocal ? LimitForLocal(output) : output;
                 conversation.Add(AgentMessage.Assistant("", [call]));
-                conversation.Add(AgentMessage.ToolResult(call, output));
-                reply = ok ? output : "Não consegui fazer isso.";
+                conversation.Add(AgentMessage.ToolResult(call, quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) : seen));
+                empty = null; // só a busca pode voltar vazia; o texto aberto depois não tem id
+                // Com erro, o modelo explica; com resultado para contar, também.
+                reply = isEmpty ? quick.Empty : ok && !quick.Tell ? output : null;
+                if (ok && !isEmpty && quick.Open != null && call.Name != quick.Open && FirstId(output, quick.About) is { } id)
+                    (toolName, argsJson) = (quick.Open, JsonSerializer.Serialize(new { threadId = id }));
             }
             if (reply != null)
             {
@@ -124,10 +140,11 @@ public sealed class ConversationAgent
                 yield return new AgentTurnCompleted(reply, "codigo", "resposta direta", ms, ms);
                 yield break;
             }
+            yield return new AgentStatus("THINKING", "Analisando resultado...");
         }
 
         // As que já estão numa nota ainda visível não se repetem: gastariam contexto a cada fala.
-        var inWindow = conversation.Snapshot(MaxHistoryMessages);
+        var inWindow = conversation.Snapshot(HistoryLimit);
         var memories = (await RecallAsync(userText, ct)).Where(m => !inWindow.Any(v => v.Note?.Contains(m.Text, StringComparison.Ordinal) == true)).ToList();
         var tools = ToolSelector.Select(_tools.GetAll(), conversation.All());
         var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools, _router.ResolveActive().CurrentModel);
@@ -139,14 +156,13 @@ public sealed class ConversationAgent
 
         var retriedWithoutTools = false;
         var nudged = false;
-        var waitSaid = false;
         (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
 
         for (var round = 0; round <= MaxToolRounds; round++)
         {
-            var request = new ChatRequest(systemPrompt, WithNotes(conversation.Snapshot(MaxHistoryMessages), nudged && round > 0 ? Nudge : null),
-                round < MaxToolRounds ? toolSpecs : []);
+            var request = new ChatRequest(systemPrompt, WithNotes(conversation.Snapshot(HistoryLimit), nudged && round > 0 ? Nudge : null),
+                round < MaxToolRounds ? toolSpecs : [], Temperature: engine.IsLocal ? 0.3 : 0.6); // modelo pequeno inventa menos com pouca variação
             var splitter = new SentenceSplitter();
             var roundText = new StringBuilder();
             List<ToolCall>? toolCalls = null;
@@ -290,7 +306,7 @@ public sealed class ConversationAgent
                 if (engine.IsLocal && !waitSaid && spokenText.Length == 0 && Find(call, tools) is { ReturnsExternalContent: true })
                 {
                     waitSaid = true;
-                    yield return new AgentSentence(call.Name.StartsWith("gmail__") ? "Vou olhar seus e-mails." : call.Name == "web_search" ? "Vou pesquisar." : "Só um instante.");
+                    yield return new AgentSentence(WaitPhrase(call.Name));
                 }
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await ExecuteToolAsync(call, tools, context, ct);
@@ -338,6 +354,43 @@ public sealed class ConversationAgent
         yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, answeredBy ?? engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
     }
 
+    private QuickCommands.Quick? Understand(Conversation conversation, int mark, string userText)
+    {
+        var now = SystemPromptBuilder.LocalNow;
+        bool Has(string tool) => _tools.GetAll().Any(t => t.Spec.Name == tool);
+        // "Me lembra de ligar pro dentista amanhã." "A que horas?" "Às nove."
+        var before = conversation.All().Take(mark).ToList();
+        if (before is [.., { Role: Roles.User } asked, { Role: Roles.Assistant, Content: Intents.AskHour }] && Intents.Match(CompleteHour(asked.Content, userText), now, Has) is { Tool: "set_reminder" } complete)
+            return complete;
+        return QuickCommands.Match(userText, now) ?? Intents.Match(userText, now, Has);
+    }
+
+    private static string CompleteHour(string request, string hour)
+    {
+        var h = hour.Trim().TrimEnd('.', '!');
+        return $"{request.TrimEnd('.', '!', '?', ' ')} {(WakeWord.Normalize(h).Split(' ')[0] is "as" or "a" or "ao" or "pelas" or "pela" or "la" or "meio" or "meia" or "daqui" or "em" ? "" : "às ")}{h.ToLowerInvariant()}";
+    }
+
+    private string? _anchored;
+    private int HistoryLimit => _router.ResolveActive().IsLocal ? MaxLocalHistoryMessages : MaxHistoryMessages;
+
+    private static string WaitPhrase(string tool) => tool.StartsWith("gmail__") ? "Vou olhar seus e-mails." : tool == "web_search" ? "Vou pesquisar." : "Só um instante.";
+
+    /// <summary>Id do primeiro resultado da busca de e-mails, de preferência um que cite o assunto pedido.</summary>
+    private static string? FirstId(string json, string about)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("threads", out var threads) || threads.ValueKind != JsonValueKind.Array) return null;
+            var words = WakeWord.Normalize(about).Split(' ').Where(w => w.Length > 3).ToList();
+            return threads.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.Object && t.TryGetProperty("id", out _))
+                .OrderByDescending(t => { var text = WakeWord.Normalize(t.ToString()); return words.Count(w => text.Contains(w)); })
+                .Select(t => t.GetProperty("id").ToString()).FirstOrDefault();
+        }
+        catch (JsonException) { return null; }
+    }
+
     /// <summary>
     /// Faz o modelo local ler, enquanto ninguém fala, tudo o que o próximo pedido vai repetir (regras, ferramentas e a
     /// conversa até aqui). Sem isso, essa leitura (até um minuto e meio no processador) cairia em cima de uma fala.
@@ -346,10 +399,20 @@ public sealed class ConversationAgent
     {
         if (_router.ResolveActive() is not { IsLocal: true } engine) return;
         var next = new Conversation(conversation.Id, conversation.All().Append(AgentMessage.User("ok")));
+        var fresh = !await engine.IsLoadedAsync(ct);
         var tools = ToolSelector.Select(_tools.GetAll(), next.All());
-        var request = new ChatRequest(SystemPromptBuilder.BuildStatic(_settings.Current, tools, engine.CurrentModel),
-            WithNotes(next.Snapshot(MaxHistoryMessages)), tools.Select(t => t.Spec).ToList(), MaxTokens: 1);
-        await foreach (var _ in engine.StreamChatAsync(request, ct)) { }
+        var system = SystemPromptBuilder.BuildStatic(_settings.Current, tools, engine.CurrentModel);
+        var specs = tools.Select(t => t.Spec).ToList();
+        // O modelo só guarda pontos de retomada no fim do que leu. Ler antes só as instruções deixa um ali: sem ele,
+        // abrir outra conversa ou cortar o começo desta relê tudo (50 s em vez de 4).
+        var key = $"{engine.CurrentModel}\n{system}\n{string.Join('\n', specs.Select(t => t.Name))}";
+        if (fresh || _anchored != key)
+        {
+            _anchored = null;
+            await foreach (var _ in engine.StreamChatAsync(new ChatRequest(system, [AgentMessage.User("ok")], specs, MaxTokens: 1), ct)) { }
+            _anchored = key;
+        }
+        await foreach (var _ in engine.StreamChatAsync(new ChatRequest(system, WithNotes(next.Snapshot(HistoryLimit)), specs, MaxTokens: 1), ct)) { }
     }
 
     private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, IReadOnlyList<ITool> offered, ToolContext context, CancellationToken ct)

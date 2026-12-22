@@ -4,7 +4,7 @@
 # Para subir o Ollama junto, crie um .env com as duas linhas abaixo e use o mesmo comando:
 #   COMPOSE_PROFILES=ollama
 #   OLLAMA_URL=http://ollama:11434
-# Depois, uma vez só: docker exec sextafeira-ollama ollama pull qwen3.5:4b
+# Depois, uma vez só: docker exec sextafeira-ollama ollama pull qwen3.5:2b-q4_K_M
 #
 # Abra http://localhost:5000 no próprio servidor ou https://<IP-do-servidor>:5001 nos outros aparelhos.
 # Defina PUBLIC_HOSTS com o IP/nome do servidor na rede para o certificado HTTPS valer nesses endereços.
@@ -50,7 +50,9 @@ services:
     environment:
       # Sem isto, o cache de conversas pode crescer até 8 GB.
       LLAMA_ARG_CACHE_RAM: "512"
-      LLAMA_ARG_CTX_CHECKPOINTS: "16" # 50 MB cada; com poucos, relê as instruções no meio da conversa
+      # Pontos de onde o modelo retoma a leitura (20 MB cada no 2B). O mais antigo fica no fim das instruções
+      # (ver PrefetchAsync); se ele for descartado, cada corte da conversa relê tudo, cerca de 50 s.
+      LLAMA_ARG_CTX_CHECKPOINTS: "48"
       OLLAMA_NUM_PARALLEL: "1"
       OLLAMA_MAX_LOADED_MODELS: "2" # conversa e, se baixado, o de busca na memória
     mem_limit: ${OLLAMA_MEMORY:-7g}

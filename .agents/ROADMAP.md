@@ -14,7 +14,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 
 ## Limites que moldam o plano
 
-- **Modelo local:** o cérebro é o Qwen 3.5 4B no processador (decisão do usuário em 21/12/2026: nada pago, sem o Gemini). Conversa e ferramentas simples funcionam; programar não (ver etapa 5). Um segundo modelo ao mesmo tempo não cabe na memória com folga.
+- **Modelo local:** o cérebro é o Qwen 3.5 2B no processador (trocado do 4B em 22/12/2026 pela velocidade, por decisão do usuário; em 21/12/2026: nada pago, sem o Gemini). Conversa e ferramentas simples funcionam; programar não (ver etapa 5). Um segundo modelo ao mesmo tempo não cabe na memória com folga.
 - **Cota grátis do Gemini:** o Google recusou a chave com limite de **20 pedidos por dia** no 3.8 Flash e no 3.7 Flash, e limite zero no 3.1 Pro e no 4 Neon e Carbon (medido em 21/12/2026). Um pedido com ferramenta gasta dois ou mais. Conversa: Flash Lite. Programar exige um modelo forte com cota maior.
 - **Docker:** o container não enxerga o repositório, o login do Git nem os programas do Windows. Autoprogramação e controle do computador precisam dela rodando direto no Windows (`start.ps1`). O Docker continua valendo para servidores.
 

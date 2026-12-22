@@ -1,5 +1,5 @@
 // Bateria de avaliação do modelo local: agente, prompt, guias e definições de ferramentas reais; resultados de mentira.
-// Uso: dotnet run --project tests/SextaFeira.Evals -- [filtro] [--url http://127.0.0.1:11434] [--model qwen3.5:4b]
+// Uso: dotnet run --project tests/SextaFeira.Evals -- [filtro] [--url http://127.0.0.1:11434] [--model qwen3.5:2b-q4_K_M]
 using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,7 +18,7 @@ var settings = new FixedSettings(new AssistantSettings
 {
     UserName = "Ana",
     ActiveEngine = "ollama",
-    Ollama = new OllamaSettings { BaseUrl = Option("--url") ?? "http://127.0.0.1:11434", Model = Option("--model") ?? "qwen3.5:4b" },
+    Ollama = new OllamaSettings { BaseUrl = Option("--url") ?? "http://127.0.0.1:11434", Model = Option("--model") ?? "qwen3.5:2b-q4_K_M" },
 });
 var engine = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
 

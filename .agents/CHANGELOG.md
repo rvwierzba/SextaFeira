@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.6.0] - 2026-12-22
+
+**Novo**
+- Cérebro local mais rápido: Qwen 3.5 2B no lugar do 4B.
+- Listas, lembretes, memória, e-mail, clima, contas e perguntas de fato ("quem escreveu...") entendidos por código, ditos de várias formas. O modelo só conta o resultado.
+- "Me lembra de ligar pro dentista amanhã" pergunta "A que horas?" e completa com a resposta.
+
+**Correção**
+- O modelo saía da memória depois de 2 h parado, e a fala seguinte esperava mais de um minuto. Agora fica sempre carregado.
+- Conversa longa travava cerca de 50 s de tempos em tempos, quando o começo era cortado. Agora custa cerca de 4 s.
+- Busca de e-mail vazia é dita pelo código: o modelo pequeno afirmava ter e-mail que não existe.
+
 ## [v3.5.0] - 2026-12-22
 
 **Novo**

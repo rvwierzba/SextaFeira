@@ -50,7 +50,7 @@ public static class PersonalTools
 
         yield return new FunctionTool("builtin", "cancel_reminder", "Cancela um timer ou lembrete pelo id (veja list_reminders).",
             """{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}""",
-            (a, _, _) => Text(reminders.Remove(a.Required("id")) ? "Cancelado." : "Erro: não existe lembrete com esse id. Use list_reminders.")) { AnswersDirectly = true };
+            (a, _, _) => Text(reminders.Remove(a.Str("id") is { Length: > 0 } id ? id : reminders.List() is [var only] ? only.Id : "") ? "Cancelado." : "Erro: não sei qual cancelar. Pendentes: " + string.Join("; ", reminders.List().Select(r => $"id {r.Id} = {(r.IsTimer ? "timer " : "")}{r.Text} {Local(r.DueAt).ToString("dd/MM HH:mm", PtBr)}")))) { AnswersDirectly = true };
 
         yield return new FunctionTool("builtin", "manage_list",
             "Listas do usuário (compras, tarefas...): mostrar, adicionar, remover itens ou esvaziar.",
@@ -58,7 +58,7 @@ public static class PersonalTools
             (a, _, _) =>
             {
                 var list = (a.Str("list") ?? "").Trim().ToLowerInvariant();
-                var items = (a.Str("items") ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                var items = Regex.Split(a.Str("items") ?? "", @";|,(?!\d)").SelectMany(i => i.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)).ToArray();
                 var action = a.Required("action");
                 if (list.Length == 0)
                 {
