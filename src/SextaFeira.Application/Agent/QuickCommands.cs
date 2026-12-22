@@ -18,6 +18,8 @@ public static partial class QuickCommands
         public string? Empty { get; init; }
         /// <summary>Ferramenta que abre o primeiro resultado ("lê o e-mail da Marina").</summary>
         public string? Open { get; init; }
+        /// <summary>A pessoa mandou pesquisar: além de contar, abre a busca na tela dela.</summary>
+        public bool Show { get; init; }
         /// <summary>Assunto citado, para escolher entre os resultados.</summary>
         public string About { get; init; } = "";
     }
@@ -37,11 +39,16 @@ public static partial class QuickCommands
 
     [GeneratedRegex(@"^(?:o )?que (?:e que )?(?:tem|ta|esta|falta) (?:na|n) (?:minha )?lista (?:de |do |da )?(?<list>\p{L}+)$|^(?:me )?(?:mostra|mostre|le|leia|fala|diz) (?:a |minha |a minha )?lista (?:de |do |da )?(?<list>\p{L}+)$")] private static partial Regex ShowList();
 
+    [GeneratedRegex(@"^(?:(?:quais|que)(?: sao)?(?: os)?(?: meus)? (?:lembretes?|timers?)(?: (?:que )?(?:eu )?(?:tenho|tem|estao|ta) ?(?:hoje|ativos?|marcados?|pendentes?|ligados?)?)?|(?:eu )?tenho algum (?:lembrete|timer)|(?:me )?(?:mostra|le|fala|diz) (?:os )?meus (?:lembretes|timers))(?: agora)?$")] private static partial Regex ShowReminders();
+
     public static Quick? Match(string userText, DateTime now)
     {
         var text = Name().Replace(WakeWord.Normalize(userText), "");
         if (Hour().IsMatch(text)) return new Quick(now.Hour is 0 or 1 ? $"É {now:H'h'mm}." : $"São {now:H'h'mm}.");
         if (Today().IsMatch(text)) return new Quick($"Hoje é {now.ToString("dddd, d 'de' MMMM", PtBr)}.");
+
+        // O modelo pequeno lia a hora da nota como se fosse um lembrete.
+        if (ShowReminders().IsMatch(text)) return new Quick(null, "list_reminders", "{}") { Tell = true };
 
         if (ShowList().Match(text) is { Success: true } show)
             return new Quick(null, "manage_list", JsonSerializer.Serialize(new { action = "show", list = WithAccents(show.Groups["list"].Value, userText) }));

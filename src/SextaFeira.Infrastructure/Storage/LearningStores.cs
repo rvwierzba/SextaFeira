@@ -11,6 +11,14 @@ public sealed class FileLearningStore(string? path = null) : ILearningStore
     public void Save(IReadOnlyList<LearnedExample> examples) => JsonFile.Write(_path, examples.Where(e => !BuiltinTools.LooksSecret(e.Text)).ToList());
 }
 
+/// <summary>Experiências em data/experiences.json. Também são frases da pessoa: mesmo cuidado.</summary>
+public sealed class FileExperienceStore(string? path = null) : IExperienceStore
+{
+    private readonly string _path = path ?? DataPaths.Experiences;
+    public IReadOnlyList<Experience> Load() => JsonFile.Read<List<Experience>>(_path) ?? [];
+    public void Save(IReadOnlyList<Experience> experiences) => JsonFile.Write(_path, experiences.Where(e => !BuiltinTools.LooksSecret(e.Text) && !BuiltinTools.LooksSecret(e.Arguments ?? "")).ToList());
+}
+
 /// <summary>Orientações e proibições em data/rules.json.</summary>
 public sealed class HouseRulesStore : IHouseRules
 {

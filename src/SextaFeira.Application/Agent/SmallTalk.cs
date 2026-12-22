@@ -40,9 +40,15 @@ public static partial class SmallTalk
         return last >= 0 && before.Skip(last).Any(m => m.Role == Roles.Tool);
     }
 
-    public static string Prompt(AssistantSettings s)
+    public static string Prompt(AssistantSettings s, bool compact = false)
     {
         var name = string.IsNullOrWhiteSpace(s.UserName) ? "a pessoa" : s.UserName;
+        // O compacto levava "irônica" e "opinião própria" ao pé da letra e falava coisas sem sentido.
+        if (compact) return $"""
+            Você é a {s.AssistantName}, uma assistente pessoal brasileira. Quem fala com você é {name}, por voz: responda diretamente a essa pessoa, chamando de "você". Fale de si no feminino.
+            Responda sempre em português, em uma ou duas frases curtas, simples e que façam sentido. Seja simpática e atenciosa: comente o que a pessoa disse ou faça uma pergunta sobre isso. Se pedirem uma dica, dê uma, com nome.
+            Não invente fatos nem coisas que você fez. Se não sabe, diga que não sabe. Nada de listas, emojis ou inglês.
+            """;
         return $"""
             Você é a {s.AssistantName}, assistente pessoal de {name}, inspirada na F.R.I.D.A.Y. do Homem de Ferro. Vocês conversam por voz, em português do Brasil.
             Personalidade: esperta, calorosa, irônica na medida, com opinião própria. Fala como brasileira, de si no feminino.
@@ -64,9 +70,10 @@ public static partial class SmallTalk
     ];
 
     /// <summary>Os exemplos e só o que foi dito: sem notas nem resultados de ferramentas, que aqui só confundem.</summary>
-    public static IReadOnlyList<AgentMessage> Messages(IReadOnlyList<AgentMessage> history, string? note = null)
+    public static IReadOnlyList<AgentMessage> Messages(IReadOnlyList<AgentMessage> history, string? note = null, bool compact = false)
     {
-        var list = Examples.Concat(history.Where(m => m.Role is Roles.User or Roles.Assistant && m.Content.Length > 0)
+        // O compacto copiava os exemplos em vez do estilo: conversa melhor sem eles.
+        var list = (compact ? [] : Examples).Concat(history.Where(m => m.Role is Roles.User or Roles.Assistant && m.Content.Length > 0)
             .Select(m => m.Role == Roles.User ? AgentMessage.User(m.Content) : AgentMessage.Assistant(m.Content))).ToList();
         if (note != null && list[^1].Role == Roles.User) list[^1] = list[^1] with { Content = $"{list[^1].Content}\n<nota>{note}</nota>" };
         return list;

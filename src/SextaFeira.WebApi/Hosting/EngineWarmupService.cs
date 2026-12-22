@@ -19,13 +19,15 @@ public sealed class EngineWarmupService : BackgroundService
     private readonly AssistantSessionService _session;
     private readonly McpManager _mcp;
     private readonly Learner _learner;
+    private readonly ExperienceMemory _experience;
     private readonly ILogger<EngineWarmupService> _logger;
 
-    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, AssistantSessionService session, McpManager mcp, Learner learner, ILogger<EngineWarmupService> logger)
+    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, AssistantSessionService session, McpManager mcp, Learner learner, ExperienceMemory experience, ILogger<EngineWarmupService> logger)
     {
         _session = session;
         _mcp = mcp;
         _learner = learner;
+        _experience = experience;
         _stt = stt;
         _router = router;
         _tools = tools;
@@ -47,6 +49,7 @@ public sealed class EngineWarmupService : BackgroundService
         {
             await _session.RenewIfIdleAsync();
             if (!_learner.Ready) await _learner.PrepareAsync(stoppingToken);
+            else if (!_experience.Ready) await _experience.PrepareAsync(stoppingToken);
             else if (_learner.HasNews) await _session.WhenIdleAsync(ct => Task.Run(() => _learner.RetrainAsync(ct), ct), stoppingToken);
             // Com um cérebro na nuvem na frente, o local é só reserva: não ocupa a memória do computador à toa.
             if (_router.ResolveActive() is { IsLocal: true } engine)

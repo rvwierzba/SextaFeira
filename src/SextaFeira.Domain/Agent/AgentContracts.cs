@@ -194,6 +194,17 @@ public interface ILearningStore
     void Save(IReadOnlyList<LearnedExample> examples);
 }
 
+/// <summary>Um caminho que ela já usou para atender um pedido, e como se saiu.</summary>
+/// <param name="Arguments">Nulo quando só a ferramenta vale para outra vez.</param>
+/// <param name="Taught">Veio de uma correção da pessoa, e não de um palpite que deu certo.</param>
+public sealed record Experience(string Text, string Tool, string? Arguments, int Wins, int Losses, DateTime AtUtc, DateTime UsedUtc, bool Taught = false);
+
+public interface IExperienceStore
+{
+    IReadOnlyList<Experience> Load();
+    void Save(IReadOnlyList<Experience> experiences);
+}
+
 /// <summary>Uma orientação da pessoa sobre como responder. Sem assunto, vale sempre.</summary>
 public sealed record Lesson(string Id, string Text, string Topic, DateTime AtUtc);
 /// <summary>Algo que ela não pode fazer, conferido pelo código antes de cada ação.</summary>

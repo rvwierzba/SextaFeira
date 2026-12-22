@@ -96,8 +96,15 @@ public sealed class ParakeetSpeechToText(ISettingsStore settings, WhisperSpeechT
         using var stream = recognizer.CreateStream();
         stream.AcceptWaveform(16000, samples);
         recognizer.Decode(stream);
-        return stream.Result.Text.Trim();
+        return InLatin(stream.Result.Text.Trim());
     }
+
+    private const string Cyrillic = "абвгдезийклмнопрстуфхыэіј";
+    private const string Latin = "abvgdeziiklmnoprstufhieij";
+
+    /// <summary>O modelo conhece 25 línguas e às vezes escreve em letra russa o som que ouviu: "Но Google" era "no Google".</summary>
+    internal static string InLatin(string text) => string.Concat(text.Select(c =>
+        Cyrillic.IndexOf(char.ToLowerInvariant(c)) is >= 0 and var i ? char.IsUpper(c) ? char.ToUpperInvariant(Latin[i]) : Latin[i] : c));
 
     public void Dispose() => _recognizer?.Dispose();
 }

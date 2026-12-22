@@ -25,6 +25,14 @@ public static partial class Approval
         return words.Length is > 0 and <= 8 && words.Any(Yes.Contains) && words.All(w => Yes.Contains(w) || Filler.Contains(w));
     }
 
+    // Só estas palavras: "não, muda o assunto" é outro pedido e segue para o modelo.
+    private static readonly HashSet<string> No =
+        ["nao", "deixa", "pra", "para", "la", "quieto", "cancela", "cancelar", "esquece", "esquecer", "nada", "precisa", "quero", "melhor", "mais", "isso", "ai", "sexta", "feira", "por", "favor", "obrigado", "obrigada", "valeu"];
+
+    /// <summary>Desistiu da ação que esperava o sim, sem pedir outra coisa.</summary>
+    public static bool IsNo(string text) =>
+        WakeWord.Normalize(text) is { Length: > 0 } said && !text.Contains('?') && Refusal().IsMatch(said) && said.Split(' ', StringSplitOptions.RemoveEmptyEntries).All(No.Contains);
+
     /// <summary>Qual opção a pessoa escolheu. Nula se citou duas, recusou ou falou de outra coisa.</summary>
     public static ChoiceOption? Pick(Choice choice, string text)
     {

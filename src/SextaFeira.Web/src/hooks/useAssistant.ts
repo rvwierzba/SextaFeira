@@ -16,7 +16,10 @@ export interface LogEntry {
   detail?: string;
   deviceName?: string;
   ok?: boolean;
+  url?: string;
 }
+
+export interface PageInfo { url: string; title: string; opened: boolean; }
 
 export interface DeviceSummary { deviceId: string; name: string; kind: string; micActive: boolean; }
 
@@ -25,6 +28,12 @@ export interface ConversationInfo { id: string; title: string; }
 type ConnState = 'connecting' | 'online' | 'offline';
 
 const uid = () => Math.random().toString(36).slice(2, 10);
+
+/** Só roda com a permissão já dada, ou no clique que a pede. */
+const sendPosition = (hub: signalR.HubConnection) => new Promise<number>((resolve, reject) => navigator.geolocation.getCurrentPosition(
+  p => hub.send('Position', p.coords.latitude, p.coords.longitude, p.coords.accuracy).then(() => resolve(p.coords.accuracy), reject),
+  e => { hub.send('Position', null, null, null).catch(() => {}); reject(e); },
+  { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }));
 
 export function useAssistant() {
   const device = useRef(getDevice()).current;
@@ -43,6 +52,9 @@ export function useAssistant() {
 
   const [conversation, setConversation] = useState<ConversationInfo | null>(null);
   const [approval, setApproval] = useState<ApprovalInfo | null>(null); // ação esperando o "sim"
+  const [page, setPage] = useState<PageInfo | null>(null); // o navegador não deixou abrir sozinho: vira botão
+  const [askPlace, setAskPlace] = useState(false); // ela precisa saber onde a pessoa está, e o navegador ainda não perguntou
+  const refusedPlace = useRef(false);
   const [connecting, setConnecting] = useState<string | null>(null);   // serviço com o formulário aberto
   const [programmer, setProgrammer] = useState<ProgrammerView | null>(null);
   const [programmerOpen, setProgrammerOpen] = useState(false);
@@ -124,6 +136,7 @@ export function useAssistant() {
       if (t.deviceId === device.id) setPartial('');
       if (t.accepted) {
         setApproval(null); // só a resposta seguinte vale
+        setPage(null);
         setLastUser(t.text);
         setAssistantText('');
         // Completou a frase depois de uma pausa: o pedido inteiro toma o lugar da primeira parte.
@@ -161,6 +174,23 @@ export function useAssistant() {
         setAgentState(micRef.current?.active ? 'LISTENING' : 'IDLE');
         setStatusText(micRef.current?.active ? 'Ouvindo...' : 'Pronta.');
       }
+    });
+
+    hub.on('locate', async (q: { deviceId: string; ask: boolean }) => {
+      if (q.deviceId !== device.id) return;
+      const state = !navigator.geolocation ? 'denied' : await navigator.permissions?.query({ name: 'geolocation' }).then(p => p.state, () => 'prompt') ?? 'prompt';
+      if (state === 'granted') { sendPosition(hub).catch(() => {}); return; }
+      hub.send('Position', null, null, null).catch(() => {});
+      if (state === 'prompt' && q.ask && !refusedPlace.current) setAskPlace(true);
+      else if (state === 'denied' && q.ask) setStatusText('A localização está bloqueada neste navegador. Libere no cadeado, ao lado do endereço.');
+    });
+
+    hub.on('page', (p: PageInfo) => {
+      if (!p.url.startsWith('https://')) return;
+      const tab = p.opened ? null : window.open(p.url, '_blank');
+      if (tab) tab.opener = null;
+      setPage(p.opened || tab ? null : p);
+      pushLog({ kind: 'notice', text: `Google: ${p.title}`, url: p.url });
     });
 
     hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));
@@ -218,6 +248,15 @@ export function useAssistant() {
     start();
     return () => { cancelled = true; hub.stop(); micRef.current?.stop(); speakerRef.current?.stop(); };
   }, [device, pushLog]);
+
+  const answerPlace = useCallback(async (yes: boolean) => {
+    setAskPlace(false);
+    if (!yes) { refusedPlace.current = true; return; }
+    try {
+      const meters = await sendPosition(hubRef.current!);
+      setStatusText(meters > 10000 ? 'Este aparelho só tem uma localização vaga. Me diga a sua cidade.' : 'Localização liberada. Pode perguntar de novo.');
+    } catch { setStatusText('O navegador não informou a localização. Me diga a sua cidade.'); }
+  }, []);
 
   // ── Microfone ───────────────────────────────────────────────────────────
   const startMic = useCallback(async () => {
@@ -290,6 +329,6 @@ export function useAssistant() {
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
-    approval, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
+    approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
   };
 }

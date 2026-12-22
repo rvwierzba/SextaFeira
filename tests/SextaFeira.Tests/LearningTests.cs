@@ -293,6 +293,7 @@ public class LearningAgentTests
         public Task SaveAsync(AssistantSettings settings, CancellationToken ct = default) => Task.CompletedTask;
     }
 
+    private readonly List<AgentShow> _shown = [];
     private Task<string> SayAsync(string said, Learner? learner, params ChatEvent[][] rounds) => SayAsync(said, learner, false, rounds);
 
     private async Task<string> SayAsync(string said, Learner? learner, bool interrupted, params ChatEvent[][] rounds)
@@ -306,6 +307,7 @@ public class LearningAgentTests
         await foreach (var e in agent.RunTurnAsync(new Conversation("c", _before), said, new ToolContext("d", null), ct: stop.Token))
         {
             if (e is AgentSentence s) spoken += s.Text + " ";
+            if (e is AgentShow page) _shown.Add(page);
             if (interrupted && e is AgentTextDelta) stop.Cancel();
             stop.Token.ThrowIfCancellationRequested();
         }
@@ -325,6 +327,92 @@ public class LearningAgentTests
         var spoken = await SayAsync("me conta a situação do clima lá em casa agora", null, [new TextDelta("get_"), new TextDelta("weather{}")], [new TextDelta("Faz 24 graus.")]);
         Assert.Equal(["get_weather"], _ran);
         Assert.Equal("Faz vinte e quatro graus.", spoken);
+    }
+
+    [Fact]
+    public async Task Dizer_que_fez_sem_ter_feito_nao_e_falado_e_vira_pedido_de_verdade()
+    {
+        var spoken = await SayAsync("põe um pão naquela lista minha", null, [new TextDelta("Entendido. "), new TextDelta("Coloquei o pão na lista.")],
+            [new ToolCallsRequested([new ToolCall("1", "manage_list", "{}")])], [new TextDelta("O pão está na lista.")]);
+        Assert.Equal(["manage_list"], _ran);
+        Assert.DoesNotContain("Coloquei", spoken);
+    }
+
+    [Fact]
+    public async Task Cobrada_por_anunciar_tambem_nao_pode_dizer_que_fez()
+    {
+        var spoken = await SayAsync("põe um pão naquela lista minha", null, [new TextDelta("Vou colocar o pão na lista.")], [new TextDelta("Coloquei o pão na lista.")],
+            [new ToolCallsRequested([new ToolCall("1", "manage_list", "{}")])], [new TextDelta("O pão está na lista.")]);
+        Assert.Equal(["manage_list"], _ran);
+        Assert.DoesNotContain("Coloquei", spoken);
+    }
+
+    [Fact]
+    public async Task Insistindo_na_mentira_ela_admite_que_nao_conseguiu()
+    {
+        var spoken = await SayAsync("põe um pão naquela lista minha", null, [new TextDelta("Coloquei o pão na lista.")], [new TextDelta("Pronto, coloquei o pão na lista!")]);
+        Assert.Empty(_ran);
+        Assert.StartsWith("Não consegui fazer isso.", spoken);
+    }
+
+    // As três primeiras são falas reais de 22/12/2026: viravam pesquisa em segundo plano da própria pergunta.
+    [Theory]
+    [InlineData("Você consegue fazer pesquisa no Google, por exemplo.", "Consigo, sim. O que você quer que eu procure?")]
+    [InlineData("Cara, eu fiz uma pergunta simples para você. Eu quero saber se, se eu te pedir para pesquisar alguma coisa, você consegue pesquisar no Google.", "Consigo, sim. O que você quer que eu procure?")]
+    [InlineData("O que é ferramenta isso? Eu perguntei se você consegue pesquisar no Google alguma coisa para mim.", "Consigo, sim. O que você quer que eu procure?")]
+    [InlineData("você sabe tocar música?", "Consigo, sim. O que você quer ouvir?")]
+    [InlineData("você consegue mandar e-mail?", "Ainda não. Por enquanto eu só leio os seus e-mails.")]
+    [InlineData("você consegue pesquisar o preço do dólar?", null)]
+    [InlineData("você sabe quem descobriu o Brasil?", null)]
+    [InlineData("pesquisa no Google o preço do dólar", null)]
+    public void Pergunta_sobre_o_que_ela_sabe_fazer_e_respondida_na_hora(string said, string? answer) => Assert.Equal(answer, Abilities.Answer(said, _ => said.Contains("mandar") is false || _ != "gmail__send"));
+
+    [Theory]
+    [InlineData("Eu faço isso através da ferramenta web_search.", "Eu faço isso através da ferramenta certa.")]
+    public void Nome_interno_nao_deixa_frase_quebrada(string written, string spoken)
+    {
+        var w = new WrittenCalls(["web_search"]);
+        Assert.Equal(spoken, w.Push(written) + w.Flush());
+    }
+
+    [Theory]
+    [InlineData("Coloquei o pão na lista.", true)]
+    [InlineData("Entendido, Ana. Já anotei para você.", true)]
+    [InlineData("Pronto! Enviei o e-mail.", true)]
+    [InlineData("Entendi. Que dia puxado!", false)]
+    [InlineData("Colocar pão na lista é fácil.", false)]
+    public void Reconhece_quando_diz_que_fez(string reply, bool done) => Assert.Equal(done, Claims.Done(reply));
+
+    [Theory]
+    [InlineData("pesquisa o preço do bitcoin", "o preço do bitcoin")]
+    [InlineData("Pesquisa as ações da Petrobras.", "as ações da Petrobras")]
+    [InlineData("pesquisa sobre o samba e me avisa", null)]
+    [InlineData("pesquisa sobre o samba e cria um documento", null)]
+    [InlineData("pesquisa nos meus e-mails a fatura", null)]
+    [InlineData("a pesquisa saiu hoje", null)]
+    // Falas reais de 22/12/2026.
+    [InlineData("Pesquisa o site Baixa aqui.", "o site Baixaki")]
+    [InlineData("Tá, deixa eu pesquisa para mim o site do baixo aqui no Google.", "o site do Baixaki")]
+    [InlineData("procura no Google um hotel em Gramado", "um hotel em Gramado")]
+    [InlineData("procura a minha chave", null)]
+    public void Pesquisa_clara_sai_sem_esperar_o_modelo(string said, string? query) =>
+        Assert.Equal(query, ConversationAgent.Search(said, _ => true)?.ArgumentsJson is { } args ? System.Text.Json.JsonDocument.Parse(args).RootElement.GetProperty("query").GetString() : null);
+
+    [Fact]
+    public async Task Mandou_pesquisar_o_Google_abre_com_a_fala_da_pessoa_e_ela_conta_o_que_achou()
+    {
+        var spoken = await SayAsync("pesquisa o preço do café & leite no Google", null, [new TextDelta("Subiu dois por cento.")]);
+        Assert.Equal(["web_search"], _ran);
+        Assert.Equal("https://www.google.com/search?q=o%20pre%C3%A7o%20do%20caf%C3%A9%20%26%20leite", Assert.Single(_shown).Url);
+        Assert.EndsWith("Subiu dois por cento.", spoken);
+    }
+
+    [Fact]
+    public async Task Busca_que_o_modelo_decide_fazer_nao_abre_pagina()
+    {
+        await SayAsync("me conta a situação do dólar", null, [new ToolCallsRequested([new ToolCall("1", "web_search", """{"query":"dólar"}""")])], [new TextDelta("Subiu.")]);
+        Assert.Equal(["web_search"], _ran);
+        Assert.Empty(_shown);
     }
 
     [Fact]

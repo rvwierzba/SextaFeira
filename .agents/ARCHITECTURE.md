@@ -85,6 +85,12 @@ Medido num Ryzen 5 5625U sem placa de vídeo, com o Gemma 4 E2B: lê cerca de 15
 - `stop: <nota`: o Gemma copiava a nota interna no fim da resposta, 2 a 5 s a mais por fala.
 - `SmallTalk`: papo solto com personalidade e conversa de exemplo, escritas por um modelo grande e conferidas na bateria (ideia do OpenJarvis). Num modelo pequeno, os exemplos pesam mais do que as regras.
 - Modelo pequeno anuncia e não faz ("vou checar"): `EndsInPromise` cobra uma vez.
+- Ou diz que fez sem ter feito ("coloquei o pão na lista"): `Claims` segura a frase antes de ela ser falada, cobra a ação e, se ele insistir, ela admite que não conseguiu.
+- "Você consegue pesquisar no Google?" é pergunta sobre ela (`Abilities`): resposta na hora, pelo código. Virava pesquisa da própria pergunta.
+- **Mostrar na tela (`AgentShow`):** quem manda pesquisar vê o Google abrir enquanto ela lê. O agente só diz "mostre esta página"; cada aparelho abre do seu jeito. No computador, o ajudante; em outro aparelho, a própria tela, com um botão se o navegador bloquear. O aplicativo Android vai tratar o mesmo evento. Uma busca que o modelo decide fazer sozinho não abre nada.
+- **Onde a pessoa está (`PlaceFinder`):** primeiro o aparelho (`ILocator`: navegador na web, GPS no Android), com permissão; depois a cidade que ela informou ("eu estou numa cidade chamada Itajaí"); por último, o provedor de internet, dito como palpite. Raio acima de 10 km não conta como localização. O nome da cidade vem do Nominatim, do OpenStreetMap: a [regra de uso](https://operations.osmfoundation.org/policies/nominatim/) limita o aplicativo inteiro a uma consulta por segundo e pede guardar resultados; no Android, usar o `Geocoder` do sistema.
+- Só vai para segundo plano quem pede ("me avisa", "enquanto isso"). Se a conversa não para, depois de 30 segundos ela lê o resultado mesmo assim: antes, cada fala recomeçava a leitura e a resposta nunca vinha.
+- "Não, adiciona ovos na lista": o "não," é sobre a resposta anterior; o código tira e reconhece o pedido. "Pesquisa X", sozinho, também sai direto, sem esperar o modelo decidir.
 
 ## Aprendizado com o uso
 
@@ -97,6 +103,36 @@ Vetor da frase (EmbeddingGemma, ~30 ms) → regressão logística (`SoftmaxClass
 - **`needs` no agente:** a pessoa pediu clima, e-mail ou agenda e o modelo respondeu sem buscar: a resposta não é falada e a busca é feita. Antes, ele inventou uma temperatura. Em perguntas gerais, só pesquisa se ele ia dizer "não sei".
 - **Medir:** `dotnet run -c Release --project tests/SextaFeira.Evals -- --learner`.
 - Orientação nova nunca vai nas instruções fixas: invalidava a leitura e a resposta seguinte levava 20 s.
+
+### Experiência (`Learning/ExperienceMemory`)
+
+O classificador aprende o que a pessoa quer; a experiência aprende **como ela mesma deve trabalhar**. Guarda, por pedido, a ferramenta e os dados que resolveram, com acertos e erros (`data/experiences.json`, até 300).
+
+- **Quando aprende:** só na fala seguinte. Seguiu a conversa: acerto. "Não era isso": erro, e o pedido refeito (na mesma fala ou na próxima) ensina à frase original o caminho certo. Repetiu: não conta.
+- **Semelhança:** vetor da frase mais até 0,25 pelas palavras raras em comum ("moedinha laranja" pesa mais do que "quanto tá"). O modelo de vetores não conhece o apelido que a pessoa inventou.
+- **Exemplo:** pedido parecido (≥ 0,6) leva à nota da fala até dois caminhos que deram certo. Quase igual (≥ 0,8) também decide o assunto. No papo, só os quase iguais.
+- **Reflexo:** a consulta sai sem esperar o modelo quando a pessoa ensinou aquele caminho e o pedido é quase igual, ou quando as mesmas palavras já deram certo duas vezes. Um erro acaba com o reflexo. Dado dito na frase ensinada precisa estar na nova ("tempo em Curitiba" não responde por "tempo em Recife"). Só para ferramentas que não mudam nada.
+- **Tradução (`Translate`):** se a pessoa explicou que "rancho" é a lista de compras, os próximos pedidos trocam um pelo outro, também nos que o código reconhece.
+- **Esquecer:** a força cai pela metade em 45 dias sem uso, multiplicados por 1 + acertos (até 8). Fraca demais ou com mais erros do que acertos, some.
+- **O que não entra:** ação que pediu "sim", frase com cara de senha, número que a pessoa não disse (data calculada e código interno envelhecem) e, com texto de terceiros na conversa, dados que a pessoa não falou.
+- **Medir:** `dotnet run -c Release --project tests/SextaFeira.Evals -- --experience [--arm com|sem] [--set b]`.
+
+**Medido em 22/12/2026** com seis pedidos cheios de apelidos ("quanto tá o pretinho básico?" = preço do café), corrigidos uma vez cada. As frases do grupo c nunca foram usadas para ajustar o código:
+
+| Modelo | Pedido parecido, outras palavras | O mesmo pedido, dias depois |
+|---|---|---|
+| LFM3 1.7B BR, sem experiência | 1 de 6 | 0 de 6 |
+| LFM3 1.7B BR, com experiência | 6 de 6 | 6 de 6 |
+| Gemma 4 E2B, sem experiência | 0 de 6 | 0 de 6 |
+| Gemma 4 E2B, com experiência | 5 de 6 | 6 de 6 |
+
+São poucas frases, inventadas: mostra que o mecanismo funciona, não a taxa do dia a dia. No Gemma, o que falhou foi pôr um item na lista: às vezes ele não chama a ferramenta nem com o exemplo (numa rodada anterior, foram 5 e 5).
+
+Base: [Memento](https://arxiv.org/abs/2508.16153) (casos que deram certo e errado, sem treinar o modelo) e [estudo sobre memória de agentes](https://arxiv.org/abs/2505.16067): o agente copia o que está guardado, inclusive os erros; por isso só entra o que foi aprovado, e o que falha sai.
+
+### Modelo enxuto (`ModelProfile`)
+
+O LFM3 do celular usa instruções curtas, pouca variação (0,1) e nenhum exemplo de conversa: com as do Gemma, ele se calava ou falava coisas sem sentido. Quem decide se a fala é com ela, nele, é o código. `TagFilter` tira marcas internas da fala, em qualquer modelo.
 
 **Avaliação:** `tests/SextaFeira.Evals` usa o agente, o prompt e as definições reais com respostas inventadas; nada da pessoa é tocado. Rode depois de mexer em prompt, guia, ferramenta ou modelo.
 

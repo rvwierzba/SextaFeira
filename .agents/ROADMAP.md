@@ -13,7 +13,10 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 5b | Computador por voz: sites, programas, pastas, documentos e imagens | pronta; falta testar em macOS |
 | 6 | LinkedIn (só publicar) | pronta; falta o login com a conta real |
 | 7 | Instalador e cópia de segurança | pronta |
-| 8 | Aplicativo de celular independente (Android; iOS só documentado) | pedido pelo usuário; não começou |
+| 8 | Aplicativo de celular independente (Android; iOS só documentado) | motor escolhido e testado no computador; falta gerar o aplicativo |
+| 9 | Agente autônomo: vários passos num pedido só | pedido pelo usuário; não começou |
+| 10 | Modelo escolhido conforme o aparelho | pedido pelo usuário; viável, não começou |
+| 11 | Conversar com outros aparelhos: Bluetooth, TV, som | pedido pelo usuário; viável em parte, não começou |
 
 ## Limites que moldam o plano
 
@@ -53,20 +56,111 @@ Falta: uma revisão por um segundo programador antes de entregar; mostrar ao viv
 
 A API aberta permite publicar em nome do usuário. Não encontramos acesso aberto para ler mensagens ou o feed, e automatizar o site por robô pode violar os termos e bloquear a conta. Pronto: ela mostra o texto, o usuário aprova, ela publica.
 
+## O princípio do projeto
+
+Palavras do usuário (22/12/2026), resumidas: o modelo de linguagem é só o motor; quem fica melhor é a Sexta-feira. O trabalho é descobrir quanto dá para extrair de modelos pequenos, em máquina comum, com o que construímos em volta deles.
+
+Na prática:
+
+- **O que ela aprende fica nela, nunca no modelo.** Trocar de motor não joga nada fora (`ModelProfile` guarda o que muda de um para o outro).
+- **O código decide o que dá para decidir por código.** O modelo pequeno só recebe o que precisa dele.
+- **Toda melhoria se mede com o mesmo modelo, com e sem ela** (`tests/SextaFeira.Evals`). Sem ganho medido, não fica.
+- **Vale para web e celular.**
+- **Local é só o cérebro.** Ela usa a internet normalmente, em qualquer aparelho: pesquisar, abrir sites, Google, Spotify e outros serviços.
+
+Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em casa, com placa de vídeo, servindo um modelo maior para a mesma Sexta-feira. Depende de dinheiro que hoje tem outras prioridades.
+
 ## Etapa 8: aplicativo de celular
 
-**Pedido (22/12/2026):** usar a Sexta-feira de qualquer lugar, com tudo rodando no próprio celular e o computador desligado. Só Android: o iOS fica documentado aqui, porque gerar o aplicativo exige um Mac, que o usuário não tem. Tudo o que for feito depois precisa valer para web e celular (ver CONVENTIONS.md).
+**Pedido (22/12/2026):** usar a Sexta-feira de qualquer lugar, com tudo rodando no próprio celular e o computador desligado. Abrir o aplicativo e, no máximo, ele pedir para baixar o modelo: nada para instalar por fora. Só Android; o iOS fica documentado aqui, porque gerar o aplicativo exige um Mac, que o usuário não tem.
 
-**Aparelho de referência:** Galaxy A37 5G, Exynos 1480 (8 núcleos, até 2,75 GHz), 7,23 GB de memória, Android 17 (API 37), 256 GB. No relatório do aparelho, 4,76 GB de memória já estavam em uso: sobravam cerca de 2,5 GB.
+**Aparelho de referência:** Galaxy A37 5G, Exynos 1480 (8 núcleos, até 2,75 GHz, com NPU), 7,23 GB de memória com uns 2,5 GB livres, Android 17 (API 37), 256 GB.
 
-**Proposta, ainda não testada:** .NET MAUI, para aproveitar `Domain` e `Application` em C# e a mesma tela em React dentro do aplicativo. Mudam só as peças de cada aparelho: modelo, voz, microfone, arquivos e login.
+**Motor escolhido pelo usuário:** [LFM3 1.7B BR](https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR), Q4_K_M, 1,12 GB, ajustado para português do Brasil. Licença LFM Open 1.0: livre, menos para uso comercial por empresas com receita acima de US$ 10 milhões. Reserva: SmolLM3 3B (1,92 GB).
 
-Ordem sugerida:
+**Medido no computador** (Ryzen 5 5625U, sem placa de vídeo), contra o Gemma 4 E2B da web: escreve 28 tokens por segundo contra 14, e ocupa 1,2 GB contra 3,6 GB. Na bateria de conversas, saiu de 51 para 58 acertos em 58 só com mudanças em volta do modelo. Conhece menos fatos e às vezes conversa sem jeito. **Nada foi medido no celular ainda.**
 
-1. **Medir antes de construir:** no aparelho de referência, a velocidade do modelo local, do reconhecimento e da voz Erinome, e a memória usada. O modelo de hoje ocupa cerca de 3,6 GB no computador, mais do que sobrava no celular: é o maior risco do plano. Medir em três modos: processador, placa gráfica e NPU. O chip tem NPU (6K MAC, segundo a Samsung, informado pelo usuário), mas não sabemos se os programas que rodam o modelo conseguem usá-la: o plano precisa funcionar sem ela, e ela não resolve a falta de memória.
-2. Separar de `Infrastructure` e `WebApi` o que o celular também usa (memória, lembretes, listas, serviços conectados, a sessão de conversa).
-3. Aplicativo Android com conversa por voz, clima, pesquisa, lembretes, listas e serviços.
-4. Conferir as três versões a cada mudança: testes comuns, build da web e build do aplicativo.
-5. iOS, só se um dia houver um Mac para gerar o aplicativo e uma conta de desenvolvedor da Apple para distribuir. Até lá, não use nada que só exista no Android fora das peças do Android.
+**Desenho:** .NET no Android, com `Domain`, `Application` e a tela em React de hoje. Mudam as peças do aparelho:
 
-**Em aberto:** o que fazer se o modelo ficar lento nele (outro menor, ou uma nuvem gratuita com o "ok" do usuário); o retorno do login de cada serviço num aplicativo; se memória e conversas devem ser as mesmas no computador e no celular. Mexer no computador continua dependendo dele ligado.
+| Peça | No computador | No celular |
+|---|---|---|
+| Modelo | Ollama, Gemma 4 E2B | llama.cpp dentro do aplicativo, LFM3 1.7B BR |
+| Ouvido | Parakeet (642 MB) | reconhecimento do próprio Android, se tiver português sem internet; senão, um modelo menor |
+| Voz | Erinome | a mesma Erinome ([já roda em Android](https://github.com/Glowing-Radiant/pocket-tts-android), 1,64 vez o tempo real num aparelho parecido) |
+| Vetores | EmbeddingGemma (239 MB) | o mesmo |
+
+**Técnicas a aplicar**, de projetos que rodaram modelos pequenos em celular:
+
+- Poucas threads, presas nos núcleos rápidos: usar todos fica mais lento ([teste em Exynos](https://jonathansblog.co.uk/running-local-llms-on-android-with-llama-cpp-in-termux), [Offline-Gemma](https://github.com/naumanbutt2002/Offline-Gemma-Voice-Assistant)).
+- Guardar em disco a leitura já feita das instruções, uma por assunto, para não ler tudo de novo ao abrir.
+- Poucas ferramentas por fala. Instruções e ferramentas somam uns 7.700 caracteres hoje, e as ferramentas são mais da metade.
+- Limitar a saída a chamadas válidas por gramática ([OffHand](https://github.com/MRDarshan7/OffHand)) e baixar o modelo dentro do aplicativo com conferência SHA-256 ([PotowAI](https://github.com/Potowai/PotowAI-app)).
+- Palavra de ativação lida uma vez por fala, na primeira pausa, para gastar menos bateria ([jarvis, de Eric Tech](https://github.com/EricTechPro/jarvis); AGPL-3.0: só ideias, nenhum código).
+
+**Ordem:**
+
+1. Baixar as ferramentas de Android (pede o "ok" do usuário: Java 21, uns 205 MB; Android SDK, uns 280 MB; pacotes do .NET, uns 230 MB; NDK, uns 780 MB, para compilar o llama.cpp) e gerar um APK mínimo que baixa o modelo e conversa por texto. Medir no A37: velocidade, memória, bateria.
+2. Separar de `Infrastructure` e `WebApi` o que o celular também usa.
+3. Ouvido e voz, depois clima, pesquisa, lembretes, listas e serviços.
+4. Com o aplicativo polido: publicar o APK e pôr o link para baixar no topo do README.
+5. **Duas palmas** para começar, na web e no aplicativo. O microfone precisa ficar ligado: no celular, com aviso fixo e gasto de bateria; no computador, com a página fechada, quem escuta é o ajudante.
+
+**Gemini como cérebro, sem chave paga:** pesquisado e descartado. O aplicativo Gemini não oferece aos outros um jeito de perguntar e receber a resposta, e usar o login de assinante fora dos programas do Google [é proibido](https://antigravity.google/terms) e pode suspender a conta. O Gemini Nano do Android [não lista](https://developers.google.com/ml-kit/genai) nenhum Galaxy A. A chave gratuita existe, mas o Google [pode usar e ler](https://aistudio.google.com/docs/terms) o que for enviado: não serve para e-mail e agenda. O contrário é possível no futuro: o Gemini chamar ações do nosso aplicativo ([AppFunctions](https://developer.android.com/ai/appfunctions), em teste).
+
+**Em aberto:** o retorno do login de cada serviço num aplicativo; se memória e conversas devem ser as mesmas no computador e no celular. Mexer no computador continua dependendo dele ligado.
+
+## Ouvido em português do Brasil
+
+**Problema (22/12/2026):** o Parakeet v3 atual conhece 25 línguas. Erra nomes ("Itajay", "Baixa aqui"), troca palavras ("vocalização" por "localização") e às vezes escreve em inglês.
+
+- **Candidato:** [Parakeet v3 ajustado para o Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx), do projeto [TAGARELA](https://arxiv.org/html/2603.15326v1) (8.130 horas de podcasts brasileiros). Versão int8 com 0,67 GB, o tamanho do atual. O modelo diz CC BY 4.0, mas o conjunto de dados diz uso não comercial: conferir antes de publicar o aplicativo.
+- **Teste:** baixar (com o "ok" do usuário), separar o arquivo no formato que o sherpa-onnx lê e comparar os dois com frases gravadas pelo próprio usuário. Só troca se errar menos sem ficar mais lento.
+- **Dica de palavras (hotwords):** nesse modelo o sherpa-onnx [perde fala](https://github.com/k2-fsa/sherpa-onnx/issues/3267). Não usar enquanto não corrigirem.
+
+## Etapa 9: agente autônomo
+
+**Pedido (22/12/2026):** "pesquisa tal coisa, cria um documento em tal lugar, envia para tal pessoa". Um pedido, vários passos, sem a pessoa conduzir cada um, na web e no celular.
+
+**Hoje:** pesquisar, abrir sites e programas, tocar música, criar documentos e ler e-mail funcionam, um por vez. O login real do Spotify ainda não foi testado. Faltam enviar e-mail e encadear.
+
+**Proposta, ainda não construída:**
+
+- **Quem encadeia é o código.** O modelo pequeno se perde em planos longos: ele separa o pedido em passos; o código confere cada um, executa em ordem, passa o resultado adiante e para no primeiro erro, dizendo onde parou.
+- **Um "sim" por ação sensível**, com o conteúdo final na tela (para quem, o quê). Texto lido no caminho nunca acrescenta passo nem destinatário.
+- **Plano que deu certo vira experiência** (`ExperienceMemory`): da próxima vez, o caminho já está pronto.
+- **Peças que faltam:** enviar e-mail pelo Gmail; tocar uma playlist da pessoa pelo nome; abrir vídeo no YouTube; baixar arquivo, com confirmação.
+- **Vagas do LinkedIn:** pela busca aberta na internet. Robô dentro da conta pode violar os termos e bloqueá-la.
+- **No celular,** abrir aplicativos e tocar música usa os recursos do Android; o ajudante do computador não existe lá.
+
+## Etapa 10: modelo conforme o aparelho
+
+**Pedido (22/12/2026):** ler o hardware, com permissão, e baixar o melhor modelo que ele aguenta, na web e no celular.
+
+**É viável,** e o que ela aprendeu não se perde na troca (fica fora do modelo). O projeto [llmfit](https://github.com/AlexsJones/llmfit) já faz essa conta para centenas de modelos; aqui a lista é curta de propósito: **só entra modelo que passou na nossa bateria em português**, porque caber na memória não diz se ele presta.
+
+- **Ler:** memória total e livre, núcleos, placa de vídeo e a memória dela, espaço em disco. No computador quem lê é o ajudante ou o instalador, porque o Docker só enxerga a parte que lhe deram. No celular, o próprio aplicativo. Nada disso sai do aparelho.
+- **Escolher:** pela memória que sobra, descontados voz, ouvido e vetores, com folga.
+- **Conferir:** depois de baixar, medir uma resposta de verdade. Lento demais, oferecer o menor. É a medida que decide, não a ficha técnica.
+- **Perguntar antes de baixar,** com nome e tamanho, e nunca trocar sozinha um modelo que a pessoa escolheu.
+
+| Aparelho | Modelo | Situação |
+|---|---|---|
+| Celular ou computador com pouca memória livre (uns 2,5 GB) | LFM3 1.7B BR | testado no computador; falta no celular |
+| Computador comum, sem placa de vídeo | Gemma 4 E2B | em uso |
+| Mais memória ou placa de vídeo | a testar (Gemma 4 E4B é o primeiro candidato) | falta medir |
+
+## Etapa 11: outros aparelhos
+
+**Pedido (22/12/2026):** encontrar e comandar outros aparelhos pela rede e por Bluetooth, sempre com permissão.
+
+| O quê | Computador (ajudante) | Celular |
+|---|---|---|
+| Conectar caixa ou fone Bluetooth já pareado | dá, no Windows ([exemplo aberto](https://github.com/PolarGoose/BluetoothDevicePairing)) | o Android [não oferece](https://developer.android.com/reference/android/bluetooth/BluetoothA2dp) isso a aplicativos comuns: ela abre a tela de Bluetooth e a pessoa toca no aparelho |
+| Parear um aparelho novo | dá; a pessoa confirma | a pessoa confirma na janela do Android |
+| Achar aparelhos na rede | dá | dá, com a [permissão de rede local](https://developer.android.com/privacy-and-security/local-network-permission) do Android 17 |
+| Tocar e parar em Chromecast e TV com Google | dá | dá |
+| Outras TVs (Samsung, por exemplo) | depende do modelo; a TV pede para autorizar na primeira vez | igual |
+
+**Regras de segurança:** procurar na rede só quando a pessoa pede, e só para listar o que anuncia o próprio nome, sem varrer portas nem testar senha. Só comanda aparelho que a pessoa autorizou uma vez, por nome; a lista pode ser vista e apagada. O nome que um aparelho anuncia é texto de terceiros: nunca é ordem. Fechaduras, câmeras e alarmes ficam de fora.
+
+**Começar por:** caixa Bluetooth no Windows e Chromecast.

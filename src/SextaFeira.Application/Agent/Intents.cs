@@ -27,7 +27,7 @@ public static partial class Intents
     [GeneratedRegex(@"^(?:adiciona|adicionar|acrescenta|acrescentar|inclui|incluir|coloca|colocar|coloque|bota|botar|poe|por|anota|anotar) (?:ai )?(?<items>.+?) (?:na|a) (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListAdd();
     [GeneratedRegex(@"^(?:adiciona|acrescenta|inclui|coloca|coloque|bota|poe|anota) (?:ai )?na (?:minha )?lista (?:de |do |da )(?<list>\w+)[:,]? (?<items>.+)$", Opt)] private static partial Regex ListAddAfter();
     [GeneratedRegex(@"^(?:esvazia|esvaziar|esvazie|limpa|limpar|limpe|zera|zerar|apaga|apagar) (?:tod[oa] )?(?:a )?(?:minha )?lista (?:de |do |da )?(?<list>\w+)(?: (?:toda|inteira))?$", Opt)] private static partial Regex ListClear();
-    [GeneratedRegex(@"^(?:conecta|conectar|conecte|liga) (?:ai )?(?:com )?(?:o |a |no |na |ao )?(?:meu |minha )?(?<service>(?:google )?(?:gmail|e-?mail|agenda|calendario|drive|docs|notion|git ?hub|spotify|linked ?in)|google)$", Opt)] private static partial Regex Connect();
+    [GeneratedRegex(@"^(?:conecta|conectar|conecte|liga|loga|logar|faz(?:er)? login|quero conectar) (?:ai )?(?:com )?(?:o |a |no |na |ao |em )?(?:meu |minha )?(?:conta (?:do|da|no|na) )?(?<service>(?:google )?(?:gmail|e-?mail|agenda|calendario|drive|docs|notion|git ?hub|spotify|linked ?in)|google)$", Opt)] private static partial Regex Connect();
     [GeneratedRegex(@"^(?:tira|tirar|tire|remove|remover|risca|apaga|exclui) (?:o |a |os |as )?(?<items>.+?) da (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListRemove();
 
     [GeneratedRegex(@"^(?:me lembr[ae](?:r)?|me avis[ae](?:r)?|(?:cria|coloca|bota|poe|faz|marca) (?:um )?lembrete)\b(?<rest>.*)$", Opt)] private static partial Regex Remind();
@@ -48,6 +48,9 @@ public static partial class Intents
     [GeneratedRegex(@"^(?:mim|hoje|ontem|trabalho|cobranca|promocao|gente|alguem|quem|ele|ela|eles|elas|voce|que|ninguem)$", Opt)] private static partial Regex NotAName();
 
     [GeneratedRegex(@"^(?:e )?(?:(?:sera que )?(?:vai|ta) (?:chover|chovendo|fazer (?:sol|frio|calor)|esfriar|esquentar)|(?:como|que tal) (?:e que )?(?:ta|esta|vai estar|vai ficar|fica|anda|e) o (?:tempo|clima)|qual (?:e )?a (?:previsao(?: do tempo)?|temperatura)|(?:a )?previsao do tempo|(?:me (?:diz|fala) )?(?:o |a )?(?:clima|temperatura)|quantos graus (?:ta|esta|tem|faz|vai fazer)|(?:ta|esta) (?:muito )?(?:frio|calor|quente))(?<rest>(?: .*)?)$", Opt)] private static partial Regex Weather();
+    [GeneratedRegex(@"^(?:(?:e )?(?:voce )?sabe (?:me dizer )?)?(?:(?:onde|aonde|em que (?:cidade|lugar)) (?:e que )?(?:eu )?(?:to|tou|estou)(?: eu)?|qual (?:e )?(?:a )?minha (?:localizacao|cidade))(?: (?:agora|atual|exata))*$", Opt)] private static partial Regex WhereAmI();
+    // Também no fim da fala: "você está enganado. Eu estou numa cidade chamada Itajaí."
+    [GeneratedRegex(@"\b(?:(?:estou|to|tou|moro) (?:numa|em uma|na) cidade (?:chamada|de)|(?:a )?minha cidade (?:e|se chama)|moro em) (?!um\b|uma\b|casa\b|apartamento\b)(?<city>[a-z][a-z' -]{2,40})$", Opt)] private static partial Regex MyCity();
     [GeneratedRegex(@"^(?: (?:agora|ai|la fora|" + Day + @"|de (?:manha|tarde|noite)|(?:em|no|na|pra|para|de) (?<city>(?!casa\b|semana\b)[a-z][a-z' -]{2,40}?)))*$", Opt)] private static partial Regex WeatherRest();
 
     [GeneratedRegex(@"^(?:entao )?(?:me )?(?:conta|fala|diz|da|manda|quero|sabe) (?:pra mim |me |ai )*(?:uma|alguma|outra) curiosidade(?: (?:sobre|de|do|da) (?<topic>\w.*?))?$", Opt)] private static partial Regex Trivia();
@@ -64,6 +67,7 @@ public static partial class Intents
     public static QuickCommands.Quick? Match(string said, DateTime now, Func<string, bool> has)
     {
         var (text, original) = Prepare(said);
+        if (has("set_place") && MyCity().Match(text) is { Success: true } my) return Tool("set_place", new { city = Slice(original, my.Groups["city"]) });
         if (text.Length is < 4 or > 240) return null;
 
         // Antes do teste de dois pedidos: o que ela não faz, não faz de nenhum jeito.
@@ -101,6 +105,7 @@ public static partial class Intents
         // Depois do e-mail: "abre o e-mail da Marina" é ler, não abrir um site.
         if (OnComputer(text, original, has) is { } onComputer) return onComputer;
 
+        if (has("where_am_i") && WhereAmI().IsMatch(text)) return Tool("where_am_i", new { });
         if (has("get_weather") && Weather().Match(text) is { Success: true } w && WeatherRest().Match(w.Groups["rest"].Value) is { Success: true } where)
         {
             if (!where.Groups["city"].Success) return Tool("get_weather", new { }, tell: true);

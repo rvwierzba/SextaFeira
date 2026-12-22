@@ -81,7 +81,7 @@ public sealed class Learner(ITextEmbedder embedder, ILearningStore store, ILogge
     }
 
     /// <summary>A transcrição vem com maiúsculas e ponto; os exemplos, não. Sem igualar, "pasta Contratos" mudava de assunto.</summary>
-    private static string Plain(string text) => text.ToLowerInvariant().Trim(' ', '.', '!', '…');
+    internal static string Plain(string text) => text.ToLowerInvariant().Trim(' ', '.', '!', '…');
 
     public async Task<IReadOnlyList<float>> SimilarityAsync(float[] to, IReadOnlyList<string> texts, CancellationToken ct = default) =>
         texts.Count > 0 && await embedder.EmbedAsync(texts.Select(Plain).ToList(), ct) is { } vectors ? vectors.Select(v => SoftmaxClassifier.Dot(to, v)).ToList() : [];

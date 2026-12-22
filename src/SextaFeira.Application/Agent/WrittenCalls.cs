@@ -18,6 +18,7 @@ public sealed partial class WrittenCalls
     private char _last = '\n';
     private bool _lineHasText;
     private bool _skipping;
+    private string _said = "";
 
     public WrittenCalls(IEnumerable<string> toolNames) =>
         _forms = toolNames.SelectMany(n => n.Contains('_') ? new[] { (n, n), (Regex.Replace(n, "_+", " "), n) } : [(n, n)]).Append(("call:", "")).ToArray();
@@ -51,8 +52,9 @@ public sealed partial class WrittenCalls
             if (call is { Name.Length: > 0 }) Found.Add(call);
             _buffer = _buffer[length..].TrimStart('`');
             if (hadArguments || call?.Name == "") continue;
+            // "Através da ferramenta isso" chegou a ser falado: depois dessa palavra, o que cabe é "certa".
             // "Vou usar get_weather para isso": no meio da frase, troca o nome. No começo da linha ("manage_list clear"), a linha toda é interna.
-            if (_lineHasText) output += Emit("isso"); else _skipping = true;
+            if (_lineHasText) output += Emit(_said.EndsWith("ferramenta ", StringComparison.OrdinalIgnoreCase) ? "certa" : "isso"); else _skipping = true;
         }
         return output;
     }
@@ -61,6 +63,7 @@ public sealed partial class WrittenCalls
     {
         foreach (var c in text) _lineHasText = c != '\n' && (_lineHasText || char.IsLetterOrDigit(c));
         if (text.Length > 0) _last = text[^1];
+        _said = (_said + text)[^Math.Min(12, _said.Length + text.Length)..];
         return text;
     }
 

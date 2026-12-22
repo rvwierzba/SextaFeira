@@ -72,8 +72,20 @@ public class ApprovalTests
         Assert.Contains("JÁ FOI EXECUTADA", _script.Requests[^1].Messages[^1].Content);
     }
 
+    [Fact]
+    public async Task Recusa_e_respondida_na_hora_pelo_codigo_e_nao_fica_pendente()
+    {
+        Given(Send("ana@x.com"), Say("Oi."));
+        await Say("manda um oi pra Ana", true);
+        var events = await Say("não", true);
+        Assert.Equal("Tá bom, não fiz nada.", events.OfType<AgentSentence>().Single().Text);
+        Assert.Single(_script.Requests); // sem gastar o modelo
+        await Say("sim", true);
+        Assert.Empty(_tool.Sent);
+    }
+
     [Theory]
-    [InlineData("não")]
+    [InlineData("não, muda o assunto")]
     [InlineData("sim, mas troca o assunto")]
     [InlineData("qual é o assunto?")]
     public async Task Qualquer_outra_resposta_nao_executa_e_nao_fica_pendente(string answer)

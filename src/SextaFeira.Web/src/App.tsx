@@ -59,6 +59,26 @@ export const App: React.FC = () => {
 
       {a.connecting && !a.approval && <ServicesPanel key={a.connecting} focus={a.connecting} programmer={a.programmer} onAct={a.codeAction} onClose={() => a.setConnecting(null)} />}
       {a.programmer && a.programmerOpen && !a.approval && !a.connecting && <ProgrammerCard view={a.programmer} onAct={a.codeAction} onClose={() => a.setProgrammerOpen(false)} />}
+      {a.askPlace && !a.approval && !a.connecting && !a.page && (
+        <section className="hud-panel hud-setup-card" aria-labelledby="place-title">
+          <h2 id="place-title">Posso usar a sua localização?</h2>
+          <p>Serve para a previsão do tempo e para dizer onde você está. A posição exata não fica gravada.</p>
+          <div className="hud-approval-actions">
+            <button type="button" className="hud-approval-no" onClick={() => a.answerPlace(false)}>Agora não</button>
+            <button type="button" onClick={() => a.answerPlace(true)}>Permitir</button>
+          </div>
+        </section>
+      )}
+      {a.page && !a.approval && !a.connecting && (
+        <section className="hud-panel hud-setup-card" aria-labelledby="page-title">
+          <h2 id="page-title">Pesquisando: {a.page.title}</h2>
+          <p>O navegador bloqueou a janela. Libere os pop-ups deste endereço para ela abrir sozinha.</p>
+          <div className="hud-approval-actions">
+            <button type="button" className="hud-approval-no" onClick={() => a.setPage(null)}>Fechar</button>
+            <button type="button" onClick={() => { window.open(a.page!.url, '_blank', 'noopener'); a.setPage(null); }}>Ver no Google</button>
+          </div>
+        </section>
+      )}
       {a.approval && <ApprovalCard request={a.approval} onAnswer={a.sendText} />}
 
       <div className="hud-subtitles-anchor">

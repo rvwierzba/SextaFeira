@@ -30,6 +30,7 @@ public sealed class ErinomeVoice(ILogger<ErinomeVoice> logger) : ITextToSpeech, 
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private readonly CancellationTokenSource _stopping = new();
+    private readonly SpokenCache _spoken = new();
     private PocketTts? _tts;
 
     public string Status { get; private set; } = "carregando";
@@ -73,6 +74,12 @@ public sealed class ErinomeVoice(ILogger<ErinomeVoice> logger) : ITextToSpeech, 
         var output = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true, SingleWriter = true });
         // Ainda baixando ou carregando: não segura a resposta, vai só a legenda.
         if (_tts is not { } tts || !Regex.IsMatch(text, @"[\p{L}\p{N}]")) { output.Writer.Complete(); return output.Reader; }
+        if (_spoken.Get(text) is { } ready)
+        {
+            foreach (var piece in ready) output.Writer.TryWrite(piece);
+            output.Writer.Complete();
+            return output.Reader;
+        }
         _ = Task.Run(async () =>
         {
             try
@@ -81,6 +88,7 @@ public sealed class ErinomeVoice(ILogger<ErinomeVoice> logger) : ITextToSpeech, 
                 try
                 {
                     var pcm = new List<byte>();
+                    var pieces = new List<byte[]>();
                     var (frames, target) = (0, FirstFrames);
                     var started = System.Diagnostics.Stopwatch.GetTimestamp();
                     foreach (var frame in tts.Generate(text, ct))
@@ -92,11 +100,15 @@ public sealed class ErinomeVoice(ILogger<ErinomeVoice> logger) : ITextToSpeech, 
                             target = BusyFirstFrames;
                             continue;
                         }
-                        output.Writer.TryWrite(Pcm.ToWav([.. pcm], PocketTts.SampleRate));
+                        Send();
                         pcm.Clear();
                         (frames, target) = (0, NextFrames);
                     }
-                    if (pcm.Count > 0) output.Writer.TryWrite(Pcm.ToWav([.. pcm], PocketTts.SampleRate));
+                    if (pcm.Count > 0) Send();
+                    ct.ThrowIfCancellationRequested();
+                    _spoken.Keep(text, pieces);
+
+                    void Send() { pieces.Add(Pcm.ToWav([.. pcm], PocketTts.SampleRate)); output.Writer.TryWrite(pieces[^1]); }
                 }
                 finally { _lock.Release(); }
             }

@@ -67,7 +67,7 @@ export const ConversationLog: React.FC<ConversationLogProps> = ({ entries, conve
             <span style={{ marginTop: 3 }}>{icon(e)}</span>
             <div style={{ minWidth: 0 }}>
               <div style={{ color: e.kind === 'assistant' ? '#d8f4ff' : e.kind === 'user' ? '#c8ffe4' : '#a9c4d6', wordBreak: 'break-word' }}>
-                {e.text}
+                {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer" style={{ color: 'inherit' }}>{e.text}</a> : e.text}
               </div>
               {(e.detail || e.deviceName) && (
                 <div style={{ fontSize: '0.72rem', color: '#55708a', wordBreak: 'break-word' }}>

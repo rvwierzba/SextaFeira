@@ -126,13 +126,18 @@ As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OP
 Um segundo modelo, pequeno, entende o sentido de cada fala (uns 30 ms no processador) e um classificador treinado neste computador decide do que ela trata. Não há palavra-chave a decorar.
 
 - **Pedido atendido vira exemplo.** Se você seguir a conversa sem reclamar, ela aprende que aquela frase queria dizer aquilo. "Não era isso" descarta o exemplo e, quando você explica, ensina o certo. O treino leva segundos e roda quando ninguém está falando.
+- **Ela aprende a trabalhar melhor.** Cada pedido resolvido deixa guardado o caminho que funcionou. Se ela erra e você corrige ("não, pesquisa a cotação do dólar"), a frase original passa a levar ao caminho certo, inclusive dita de outro jeito, e na vez seguinte ela nem espera o modelo decidir. O que falha ou fica sem uso é esquecido.
 - **Orientações:** "fala mais curto", "quando eu perguntar do tempo, só a temperatura". Ela guarda e segue nas próximas conversas; as de um assunto só entram nele.
 - **Proibições:** "nunca mexa na pasta Contratos", "não leia meus e-mails". Ela repete o que entendeu, espera o "sim", e a partir daí quem impede é o código. "Pode voltar a..." desfaz, também com "sim".
 - **Conferir:** "quais regras eu te passei?".
+- **Pesquisa na tela:** "pesquisa hotéis em Gramado no Google". O Google abre com a busca enquanto ela lê e conta o que achou. No computador com o [ajudante](#ajudante-o-seu-computador-por-voz) abre sozinho; sem ele, o navegador pode pedir para liberar pop-ups.
+- **Onde você está:** na primeira previsão do tempo sem cidade, um cartão pede para usar a sua localização. No celular ela costuma ser precisa; num computador, depende das redes Wi-Fi por perto. Também dá para dizer "eu moro em Itajaí". Sem nenhum dos dois, sobra o provedor de internet, que erra a cidade.
 - **Para depois:** "pesquisa sobre X e me avisa". Ela pesquisa enquanto vocês conversam e conta em voz alta (até 5 na fila).
 - **Conversa longa:** o que sai da memória do modelo fica num resumo, em vez de ser esquecido.
 
-Uma versão nova só entra se passar numa prova fixa de 92 frases, contra o modelo original: no máximo um acerto a menos. Medido: o classificador acerta 86 das 92; com 10 exemplos do jeito de falar de uma pessoa, frases novas dela foram de 3 para 6 acertos em 10. Ela aprende o que você quer e como prefere; não fica mais inteligente em assuntos gerais. Tudo fica em `data/learning.json` e `data/rules.json`, só neste computador.
+Uma versão nova só entra se passar numa prova fixa de 94 frases, contra o modelo original: no máximo um acerto a menos. Medido: o classificador acerta 87 das 94; com 10 exemplos do jeito de falar de uma pessoa, frases novas dela foram de 3 para 6 acertos em 10. Ela aprende o que você quer e como prefere; não fica mais inteligente em assuntos gerais. Tudo fica em `data/learning.json`, `data/experiences.json` e `data/rules.json`, só neste computador.
+
+Medido com seis apelidos inventados, corrigidos uma vez: sem essa memória, os dois modelos acertam no máximo 1 de 6 depois; com ela, o Gemma acerta 5 ou 6 e o modelo escolhido para o celular, 6. É um teste pequeno; os detalhes estão em [ARCHITECTURE.md](.agents/ARCHITECTURE.md).
 
 ## Serviços
 

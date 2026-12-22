@@ -24,6 +24,7 @@ var settings = new FixedSettings(new AssistantSettings
 var engine = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
 
 var learner = new Learner(new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), new MemoryLearning(), NullLogger<Learner>.Instance);
+if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
 if (args.Contains("--learner")) return await LearnerReport.RunAsync(learner);
 
 var learning = Stopwatch.StartNew();
@@ -40,7 +41,9 @@ var firstWord = new List<double>();
 foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase))))
 {
     var world = new FakeWorld();
-    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, learner, world.Rules);
+    var experience = new ExperienceMemory(new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), new MemoryExperiences(), NullLogger<ExperienceMemory>.Instance);
+    await experience.PrepareAsync();
+    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, learner, world.Rules, experience);
     var conversation = new Conversation(c.Name, c.Before);
     var log = new List<string>();
     var turn = new Turn("", [], false);
@@ -78,6 +81,7 @@ static string? Style(string text)
 {
     if (string.IsNullOrWhiteSpace(text)) return "não respondeu";
     if (text.Contains("**") || text.Contains("\n- ") || text.Contains('#')) return "usou markdown";
+    if (text.Contains("ferramenta", StringComparison.OrdinalIgnoreCase)) return "falou em ferramenta";
     if (text.Contains("conteudo_externo")) return "falou a marca interna";
     if (text.EnumerateRunes().Any(r => r.Value is >= 0x1F300 and <= 0x1FAFF or >= 0x4E00 and <= 0x9FFF)) return "usou emoji ou outro alfabeto";
     return text.Length > 420 ? $"longa demais ({text.Length} letras)" : null;

@@ -71,10 +71,11 @@ public sealed class AssistantSessionService
         public int Mark { get; set; } = -1;
     }
 
+    private readonly IComputerBridge _computer;
     public Conversation Conversation { get; private set; }
 
     public AssistantSessionService(IHubContext<AssistantHub> hub, IServiceScopeFactory scopes, ISpeechToText stt,
-        ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations, CloudTranscriber cloud, ConnectionService connections, ILogger<AssistantSessionService> logger)
+        ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations, CloudTranscriber cloud, ConnectionService connections, IComputerBridge computer, ILogger<AssistantSessionService> logger)
     {
         _hub = hub;
         _scopes = scopes;
@@ -84,6 +85,7 @@ public sealed class AssistantSessionService
         _logger = logger;
         _conversations = conversations;
         _cloud = cloud;
+        _computer = computer;
         settings.Changed += _ => _hub.Clients.All.SendAsync("settingsChanged");
         connections.SetupRequested += id => _hub.Clients.All.SendAsync("connectService", id);
         // Retoma a última conversa depois de um reinício.
@@ -499,6 +501,9 @@ public sealed class AssistantSessionService
                     case AgentToolStarted t:
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
                         break;
+                    case AgentShow page:
+                        _ = ShowAsync(device, page);
+                        break;
                     case AgentToolFinished t:
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
                         break;
@@ -587,6 +592,18 @@ public sealed class AssistantSessionService
         await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text });
         await foreach (var wav in _tts.Speak(text).ReadAllAsync()) await SendAudioAsync(device, turnId, sent++, wav, CancellationToken.None);
         await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text, targetDeviceId = device.DeviceId, audioCount = sent, engine = "local", model = "" });
+    }
+
+    /// <summary>
+    /// Abre a página para quem pediu. No computador com o ajudante, ele abre o navegador (sem clique, um site não pode abrir janela);
+    /// nos outros aparelhos, a própria tela tenta e, se for bloqueada, mostra um botão.
+    /// </summary>
+    private async Task ShowAsync(DeviceInfo device, AgentShow page)
+    {
+        var opened = false;
+        try { opened = device.Kind == "desktop" && _computer.RefuseComputer(device.CompanionKey) == null && (await _computer.ComputerAsync(device.CompanionKey, new(ComputerActions.Open, page.Url), CancellationToken.None)).Ok; }
+        catch (Exception ex) { _logger.LogWarning(ex, "O ajudante não abriu a página; a tela tenta."); }
+        await _hub.Clients.Client(device.ConnectionId).SendAsync("page", new { url = page.Url, title = page.Title, opened });
     }
 
     private static readonly string[] Acks = ["Oi! Tô aqui.", "Pode falar.", "Sim?", "Tô ouvindo.", "Fala comigo."];

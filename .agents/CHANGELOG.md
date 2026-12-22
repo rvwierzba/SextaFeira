@@ -1,5 +1,30 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.11.0] - 2026-12-22
+
+**Novo**
+- Memória de experiências: ela guarda o caminho que resolveu cada pedido, aprende com a correção, entende os apelidos que a pessoa usa e esquece o que falha ou fica sem uso. Números em ARCHITECTURE.md.
+- Perfil para modelo enxuto (`ModelProfile`), testado com o LFM3 1.7B BR, o escolhido para o celular.
+- "Pesquisa X" abre o Google na tela enquanto ela lê e conta.
+- Localização do aparelho, com permissão, para a previsão e para "onde eu estou?". A cidade informada também vale.
+- Plano do aplicativo Android e do agente autônomo no ROADMAP.
+
+**Mudança**
+- Pesquisa mais rápida: os links embaralhados das notícias não vão mais para o modelo.
+- Frases curtas já faladas tocam de novo sem gerar a voz outra vez.
+- "Não, deixa" depois de uma pergunta de confirmação é respondido na hora, pelo código.
+
+**Correção**
+- "Você consegue pesquisar no Google?" é respondido na hora, sem pesquisar a pergunta nem falar em "ferramenta".
+- Assunto antigo voltando do nada: eram pesquisas presas na fila, com a fala inteira repetida.
+- Previsão da cidade do provedor de internet dita como certa.
+- Fala transcrita em letra russa ("Но Google").
+- Pesquisa simples não vai mais para segundo plano, e a que vai não fica presa quando a conversa não para.
+- Ela dizia "coloquei na lista" sem ter colocado. Agora a frase não sai: ou faz de verdade, ou diz que não conseguiu.
+- "Quais lembretes eu tenho?" vem da lista; o modelo chegou a inventar um.
+- Cidade dita pela pessoa e esquecida pelo modelo: a previsão saía de outro lugar.
+- Marca interna do sistema nunca mais é falada.
+
 ## [v3.10.0] - 2026-12-22
 
 **Novo**

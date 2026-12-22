@@ -86,6 +86,12 @@ public class SentenceSplitterTests
     public void Hora_e_data_sem_modelo(string said, string? reply) => Assert.Equal(reply, QuickCommands.Match(said, new DateTime(2026, 12, 21, 22, 8, 0))?.Reply);
 
     [Theory]
+    [InlineData("Quais lembretes eu tenho?", true)]
+    [InlineData("me mostra meus lembretes", true)]
+    [InlineData("quais lembretes você acha importantes?", false)]
+    public void Lembretes_vem_da_lista_e_nao_da_cabeca_do_modelo(string said, bool listed) => Assert.Equal(listed ? "list_reminders" : null, QuickCommands.Match(said, DateTime.Now)?.Tool);
+
+    [Theory]
     [InlineData("coloca um timer de dez minutos pro macarrão", """{"seconds":600,"label":"macarr\u00E3o"}""")]
     [InlineData("me avisa daqui a uma hora e meia", """{"seconds":5400,"label":""}""")]
     [InlineData("timer de 2 horas e vinte e cinco minutos", """{"seconds":8700,"label":""}""")]

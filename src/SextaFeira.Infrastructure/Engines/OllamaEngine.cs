@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Infrastructure.Engines;
@@ -86,6 +87,7 @@ public sealed class OllamaEngine : IChatEngine
             },
         };
         if (request.Casual) (body["options"]!["top_p"], body["options"]!["top_k"]) = (0.95, 64); // recomendação do Google
+        if (ModelProfile.For(s.Model).Compact) (body["options"]!["top_k"], body["options"]!["top_p"], body["options"]!["repeat_penalty"]) = (50, 1.0, 1.1); // recomendação da Liquid
         if (s.Model.StartsWith("qwen", StringComparison.OrdinalIgnoreCase))
         {
             // Vem com 1.5, que castiga repetir nomes e números: atrapalha ferramentas e contas. No papo, um pouco ajuda.
@@ -290,7 +292,7 @@ public sealed class OllamaEngine : IChatEngine
     private static bool IsThinkingModel(string model)
     {
         var m = model.ToLowerInvariant();
-        return m.StartsWith("gemma4") || m.StartsWith("qwen3") || m.StartsWith("deepseek-r1") || m.StartsWith("magistral");
+        return m.StartsWith("gemma4") || m.StartsWith("lfm3") || m.StartsWith("qwen3") || m.StartsWith("deepseek-r1") || m.StartsWith("magistral");
     }
 
     private static string ExtractError(string body)

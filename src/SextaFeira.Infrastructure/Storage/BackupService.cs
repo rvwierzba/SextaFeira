@@ -14,7 +14,7 @@ public static class BackupService
     public const long MaxBytes = 200_000_000;
     private const int Rounds = 600_000, Salt = 16, Nonce = 12, Tag = 16;
     private static readonly byte[] Magic = "SEXTA-FEIRA-1\n"u8.ToArray();
-    private static readonly string[] Files = ["settings.json", "memory.json", "reminders.json", "lists.json", "learning.json", "rules.json", "tasks.json", "mcp.json", "connections.json"];
+    private static readonly string[] Files = ["settings.json", "memory.json", "reminders.json", "lists.json", "learning.json", "experiences.json", "place.json", "rules.json", "tasks.json", "mcp.json", "connections.json"];
     private static readonly string[] Folders = ["conversations", "mcp-tokens"];
     private const string Waiting = "restaurar.zip";
 

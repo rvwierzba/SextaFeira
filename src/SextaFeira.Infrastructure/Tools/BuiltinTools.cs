@@ -12,12 +12,15 @@ namespace SextaFeira.Infrastructure.Tools;
 /// <summary>Ferramentas gerais que funcionam sem nenhuma chave de API.</summary>
 public static class BuiltinTools
 {
-    public static IEnumerable<ITool> Create(IHttpClientFactory http, IMemoryStore memory, ISettingsStore settings)
+    public static IEnumerable<ITool> Create(IHttpClientFactory http, IMemoryStore memory, ISettingsStore settings, PlaceFinder? known = null)
     {
+        var places = known ?? new PlaceFinder(http);
+        foreach (var tool in places.GetTools()) yield return tool;
+
         yield return new FunctionTool("builtin", "get_weather",
-            "Clima atual e previsão dos próximos dias. Sem cidade, usa a localização aproximada do computador.",
+            "Clima atual e previsão dos próximos dias. Sem cidade, usa a localização da pessoa.",
             """{"type":"object","properties":{"city":{"type":"string","description":"Cidade, ex.: São Paulo"}}}""",
-            (a, _, ct) => WeatherAsync(http, a.Str("city"), ct)) { Harmless = true };
+            (a, c, ct) => WeatherAsync(http, places, a.Str("city"), c.DeviceId, ct)) { Harmless = true };
 
         yield return new FunctionTool("builtin", "calculate",
             "Faz uma conta. Use para qualquer cálculo; não calcule de cabeça.",
@@ -68,31 +71,18 @@ public static class BuiltinTools
 
     // ── Clima (Open-Meteo, sem chave) ─────────────────────────────────────────
 
-    private static async Task<string> WeatherAsync(IHttpClientFactory http, string? city, CancellationToken ct)
+    private static async Task<string> WeatherAsync(IHttpClientFactory http, PlaceFinder places, string? city, string? deviceId, CancellationToken ct)
     {
         var client = http.CreateClient("web");
-        double lat, lon;
-        string place;
-
-        if (!string.IsNullOrWhiteSpace(city))
+        var at = string.IsNullOrWhiteSpace(city) ? await places.FindAsync(deviceId, ask: false, ct) : await places.CityAsync(city, ct);
+        if (at == null) return string.IsNullOrWhiteSpace(city) ? "Não consegui descobrir a localização. Diga a cidade." : $"Não encontrei a cidade '{city}'.";
+        var (lat, lon) = (at.Latitude, at.Longitude);
+        var place = !string.IsNullOrWhiteSpace(city) ? at.Name : at.Source switch
         {
-            var geo = await client.GetFromJsonAsync<JsonElement>(
-                $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(city)}&count=1&language=pt&format=json", ct);
-            if (!geo.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
-                return $"Não encontrei a cidade '{city}'.";
-            var r = results[0];
-            lat = r.GetProperty("latitude").GetDouble();
-            lon = r.GetProperty("longitude").GetDouble();
-            place = $"{r.GetProperty("name").GetString()}, {(r.TryGetProperty("admin1", out var adm) ? adm.GetString() : "")}";
-        }
-        else
-        {
-            var ip = await client.GetFromJsonAsync<JsonElement>("https://ipwho.is/?fields=city,region,latitude,longitude,success", ct);
-            if (!ip.TryGetProperty("success", out var ok) || !ok.GetBoolean()) return "Não consegui descobrir a localização. Diga a cidade.";
-            lat = ip.GetProperty("latitude").GetDouble();
-            lon = ip.GetProperty("longitude").GetDouble();
-            place = $"{ip.GetProperty("city").GetString()}, {ip.GetProperty("region").GetString()} (pela localização aproximada da internet)";
-        }
+            PlaceSource.Device => $"{(at.Name.Length > 0 ? at.Name : "onde a pessoa está")} (localização do aparelho)",
+            PlaceSource.Told => $"{at.Name} (cidade que a pessoa informou)",
+            _ => $"{at.Name} (palpite pelo provedor de internet, que erra bastante: diga a cidade na resposta)",
+        };
 
         var inv = CultureInfo.InvariantCulture;
         var url = "https://api.open-meteo.com/v1/forecast?latitude=" + lat.ToString(inv) + "&longitude=" + lon.ToString(inv) +
@@ -188,8 +178,8 @@ public static class BuiltinTools
             var rss = await client.GetStringAsync(
                 $"https://news.google.com/rss/search?q={Uri.EscapeDataString(query)}&hl=pt-BR&gl=BR&ceid=BR:pt-419", ct);
             var doc = System.Xml.Linq.XDocument.Parse(rss);
-            var items = doc.Descendants("item").Take(5).Select(i =>
-                $"- {i.Element("title")?.Value} ({FormatDate(i.Element("pubDate")?.Value)})\n  {i.Element("link")?.Value}").ToList();
+            // Sem o link: é um código de 300 letras que não abre a notícia, e o modelo gastava segundos lendo cinco deles.
+            var items = doc.Descendants("item").Take(5).Select(i => $"- {i.Element("title")?.Value} ({FormatDate(i.Element("pubDate")?.Value)})").ToList();
             return items.Count == 0 ? "" : "NOTÍCIAS:\n" + string.Join("\n", items);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { return ""; }

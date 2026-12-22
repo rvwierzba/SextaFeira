@@ -70,12 +70,15 @@ builder.Services.AddSingleton<IHouseRules>(_ => new HouseRulesStore());
 builder.Services.AddSingleton<ILearningStore>(_ => new FileLearningStore());
 builder.Services.AddSingleton<ITextEmbedder, LocalEmbedder>();
 builder.Services.AddSingleton<Learner>();
+builder.Services.AddSingleton<IExperienceStore>(_ => new FileExperienceStore());
+builder.Services.AddSingleton(sp => new ExperienceMemory(sp.GetRequiredService<ITextEmbedder>(), sp.GetRequiredService<IExperienceStore>(), sp.GetRequiredService<ILogger<ExperienceMemory>>()));
 builder.Services.AddSingleton(sp => new FileConversationStore(sp.GetRequiredService<ILogger<FileConversationStore>>()));
 
 builder.Services.AddSingleton(sp => new CodeTools(
     sp.GetRequiredService<ISettingsStore>(), sp.GetRequiredService<IHostApplicationLifetime>(), builder.Environment.ContentRootPath));
 builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
-    BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>())
+    BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>(),
+            new PlaceFinder(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILocator>()))
         .Concat(PersonalTools.Create(sp.GetRequiredService<ReminderStore>(), sp.GetRequiredService<ListStore>()))
         .Concat(HouseRulesTools.Create(sp.GetRequiredService<IHouseRules>(), sp.GetRequiredService<BackgroundTaskStore>()))
         .Append(sp.GetRequiredService<BrainSelector>().CreateTool())
@@ -116,6 +119,8 @@ builder.Services.AddSingleton<ITextToSpeech>(sp => sp.GetRequiredService<Erinome
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ErinomeVoice>());
 
 // ── Tempo real ────────────────────────────────────────────────────────────
+builder.Services.AddSingleton<BrowserLocator>();
+builder.Services.AddSingleton<ILocator>(sp => sp.GetRequiredService<BrowserLocator>());
 builder.Services.AddSingleton<AssistantSessionService>();
 builder.Services.AddHostedService<ReminderWorker>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();

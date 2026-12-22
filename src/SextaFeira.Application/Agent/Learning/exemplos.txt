@@ -426,3 +426,11 @@ jeito:lembrete | quando for me lembrar de algo, fala só o nome da tarefa
 proibe:email | proíbo você de usar o gmail
 proibe:email | eu te proíbo de ver as minhas mensagens
 proibe:agenda | te proíbo de entrar no meu calendário
+papo | você consegue pesquisar no google?
+papo | você sabe fazer pesquisa na internet?
+papo | quero saber se você consegue procurar coisas no google
+pesquisa | pesquisa o preço do arroz
+pesquisa | pesquisa as ações da Vale
+pesquisa | pesquisa os shows da semana
+? papo | eu perguntei se você consegue fazer uma pesquisa no google
+? pesquisa | pesquisa o horário do cinema

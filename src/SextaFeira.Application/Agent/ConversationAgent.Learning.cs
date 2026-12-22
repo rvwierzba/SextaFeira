@@ -38,6 +38,12 @@ public sealed partial class ConversationAgent
         _ => null,
     };
 
+    /// <summary>A pessoa disse a cidade e o modelo esqueceu de passá-la: sairia o tempo do lugar errado.</summary>
+    internal static ToolCall WithCity(ToolCall call, string said) =>
+        call.Name == "get_weather" && City().Match(said) is { Success: true } c && ParseArgs(call) is { ValueKind: JsonValueKind.Object } args
+            && !(args.TryGetProperty("city", out var given) && given.ToString().Trim().Length > 0)
+            ? call with { ArgumentsJson = JsonSerializer.Serialize(new { city = c.Groups["city"].Value }) } : call;
+
     /// <summary>"Não sei", "não tenho essa informação": antes de desistir, pesquisa.</summary>
     [GeneratedRegex(@"^\W*(?:(?:desculp\w*|infelizmente|poxa|ih|olha)\W+)?(?:eu )?(?:ainda )?n[ãa]o (?:sei|tenho|encontrei|achei|consigo|fa[çc]o ideia)\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex GivesUp();
@@ -74,8 +80,9 @@ public sealed partial class ConversationAgent
             case Topics.Undo when _rules != null:
                 var (undo, remove) = await UndoAsync(route, ct);
                 return (undo, null, remove);
-            case Topics.Later when Query(said) is { Length: >= 3 } query:
-                return (new(null, "background_search", JsonSerializer.Serialize(new { query })), null, null);
+            // Só fica para depois quando a pessoa diz isso. "Pesquisa X" virava segundo plano, e ela ficava sem ver nada.
+            case Topics.Later when Query(said) is { Length: >= 3 } query && SearchVerb().IsMatch(Intents.Fold(said.Normalize(NormalizationForm.FormC))):
+                return (Around().IsMatch(Intents.Fold(said.Normalize(NormalizationForm.FormC))) ? new(null, "background_search", JsonSerializer.Serialize(new { query })) : Now(query), null, null);
             // Sem ajudante nem código por perto, estas ferramentas não existem, e o pedido segue o caminho normal.
             case "codigo" when Has("code_task"):
                 return (new(null, "code_task", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
@@ -108,13 +115,35 @@ public sealed partial class ConversationAgent
     // Só separa o assunto do resto da frase; quem percebe que é para depois é o classificador.
     [GeneratedRegex(@"[,.;]?\s*\b(?:(?:e|mas) )?(?:(?:depois|ai) )?(?:me|te) (?:avis|cham|cont|fal|diz|diga|mostr)\w*\b.*$|\b(?:ai )?(?:em segundo plano|por tras|com calma)\b,?|\benquanto (?:isso|a gente conversa|eu [^,]*)\b,?|\bnao precisa ser agora\b,?(?: mas\b)?", RegexOptions.CultureInvariant)]
     private static partial Regex Around();
-    [GeneratedRegex(@"^[\s,.]*(?:(?:vai|pode|entao|e) )*(?:pesquis|procur|busc|descobr|investig|da uma pesquisad|ve\b|olh)\w*(?: (?:ai|isso|pra mim|para mim|na internet))*(?: sobre)?[\s,]*", RegexOptions.CultureInvariant)]
+    // "Tá, deixa eu", "não,", "eu quero que você": o que vem antes do verbo.
+    private const string Before = @"^[\s,.]*(?:(?:ei|oi|ta|ta bom|ok|beleza|entao|agora|cara|mano|bom|nao|sim|e|por favor|sexta(?:[- ]feira)?)\b[\s,.!]*)*(?:deixa eu |(?:eu )?quero que (?:voce|vc) |(?:voce |vc )?(?:pode|consegue|poderia) |vai |me )*";
+    [GeneratedRegex(Before + @"(?:pesquis|procur|busc|busqu|descobr|investig|da uma pesquisad|ve\b|olh)\w*(?: (?:ai|aqui|isso|pra mim|para mim|na internet|no google))*(?: (?:sobre|por))?\b[\s,:]*", RegexOptions.CultureInvariant)]
     private static partial Regex SearchVerb();
+
+    /// <summary>"Pesquisa o preço do bitcoin": pedido claro e único. Para depois, ou com mais uma etapa, não é daqui.</summary>
+    internal static QuickCommands.Quick? Search(string said, Func<string, bool> has)
+    {
+        var text = Intents.Fold(said.Normalize(NormalizationForm.FormC));
+        return has("web_search") && PlainSearch().IsMatch(text) && !Around().IsMatch(text) && Query(said) is { Length: >= 3 } query
+            ? Now(query) : null;
+    }
+    private static QuickCommands.Quick Now(string query) => new(null, "web_search", JsonSerializer.Serialize(new { query }, Readable)) { Tell = true, Show = true };
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    [GeneratedRegex(Before + @"(?:pesquis(?:a|e|ar)|(?:procur(?:a|e|ar)|busc(?:a|ar)|busque|da uma (?:pesquisad|olhad)a)(?=.*\b(?:google|internet|web)\b))\b(?!.*\b(?:e-?mails?|agenda|drive|pasta|arquivos?|documento|planilha|codigo|cri[ae]|escrev\w+|salv[ae]|mand[ae]|envi[ae]|abr[ae]|faz|faca)\b)", RegexOptions.CultureInvariant)]
+    private static partial Regex PlainSearch();
+
+    [GeneratedRegex(@"(?<=\b(?:site|o|do|da) )baix[ao] ?aqui\b", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex HeardName();
+    // "... aqui no Google pra mim": onde procurar, não o que procurar.
+    [GeneratedRegex(@"(?:[\s,]+(?:aqui|ai|(?:pra|para) mim|(?:no|pelo) google|na (?:internet|web)|por favor)\b)*[\s.!?]*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Place();
 
     internal static string Query(string said)
     {
         var text = said.Normalize(NormalizationForm.FormC);
         foreach (var cut in Around().Matches(Intents.Fold(text)).Reverse()) text = text.Remove(cut.Index, cut.Length).Insert(cut.Index, " ");
+        text = HeardName().Replace(text, "Baixaki"); // a transcrição não conhece esse nome
+        text = text[..Place().Match(Intents.Fold(text)).Index];
         return Regex.Replace(text[SearchVerb().Match(Intents.Fold(text)).Length..], @"\s+", " ").Trim(' ', ',', '.', '!', '?');
     }
 

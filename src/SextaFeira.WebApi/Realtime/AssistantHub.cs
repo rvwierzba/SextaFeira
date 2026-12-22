@@ -10,7 +10,12 @@ public sealed class AssistantHub : Hub
 
     private readonly ProgrammerBridge _programmers;
 
-    public AssistantHub(AssistantSessionService session, ProgrammerBridge programmers) => (_session, _programmers) = (session, programmers);
+    private readonly BrowserLocator _locator;
+
+    public AssistantHub(AssistantSessionService session, ProgrammerBridge programmers, BrowserLocator locator) => (_session, _programmers, _locator) = (session, programmers, locator);
+
+    /// <summary>Onde este aparelho está, com a permissão dada no navegador. Vazio: não pode ou não quer dizer.</summary>
+    public void Position(double? latitude, double? longitude, double? accuracy) => _locator.Answer(_session.Device(Context.ConnectionId)?.DeviceId, latitude, longitude, accuracy);
 
     /// <summary>Este aparelho recebeu do ajudante a chave que o libera para pedir mudanças no código.</summary>
     public async Task PairCompanion(string key)
