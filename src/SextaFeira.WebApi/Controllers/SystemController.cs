@@ -154,12 +154,14 @@ public sealed class SystemController : ControllerBase
     public async Task<IActionResult> DeleteMemory(string id, CancellationToken ct) =>
         await _memory.DeleteAsync(id, ct) ? NoContent() : NotFound();
 
-    /// <summary>Teste rápido da voz: /api/tts?text=Olá</summary>
+    /// <summary>Teste rápido da voz: /api/tts?text=Olá. Devolve os pedaços WAV em base64, como a conversa.</summary>
     [HttpGet("tts")]
     public async Task<IActionResult> Tts([FromQuery] string text, CancellationToken ct)
     {
-        var audio = await _tts.SynthesizeAsync(text, ct);
-        return audio.Length > 0 ? File(audio, "audio/wav") : StatusCode(503, new { error = _tts.Status });
+        if (text.Length > 500) return BadRequest(new { error = "Texto longo demais para o teste." });
+        var parts = new List<string>();
+        await foreach (var wav in _tts.Speak(text, ct).ReadAllAsync(ct)) parts.Add(Convert.ToBase64String(wav));
+        return parts.Count > 0 ? Ok(parts) : StatusCode(503, new { error = _tts.Status });
     }
 
     /// <summary>Certificado da rede local, para instalar como confiável no celular (opcional).</summary>

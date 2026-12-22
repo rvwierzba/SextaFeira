@@ -5,7 +5,9 @@ using SharpCompress.Readers;
 
 namespace SextaFeira.Infrastructure.Voice;
 
-/// <summary>Modelos de voz publicados pelo projeto sherpa-onnx. São baixados uma vez e ficam em data/models.</summary>
+internal sealed record ModelFile(string Name, long Size, string Sha256);
+
+/// <summary>Modelos de voz e de reconhecimento. São baixados uma vez e ficam em data/models.</summary>
 internal static class ModelPackage
 {
     private const string Releases = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
@@ -38,25 +40,7 @@ internal static class ModelPackage
         logger.LogInformation("Baixando {Label} ({Name})", label, name);
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) };
-            using var response = await http.GetAsync($"{Releases}{package}.tar.bz2", HttpCompletionOption.ResponseHeadersRead, ct);
-            response.EnsureSuccessStatusCode();
-            var total = response.Content.Headers.ContentLength ?? 0;
-            await using (var source = await response.Content.ReadAsStreamAsync(ct))
-            await using (var file = File.Create(archive))
-            {
-                var buffer = new byte[1 << 17];
-                long done = 0;
-                int read, last = -1;
-                while ((read = await source.ReadAsync(buffer, ct)) > 0)
-                {
-                    await file.WriteAsync(buffer.AsMemory(0, read), ct);
-                    done += read;
-                    var percent = total > 0 ? (int)(done * 100 / total) : 0;
-                    if (percent != last) status($"baixando {label}: {last = percent}% de {total / 1_000_000} MB (só na primeira vez)");
-                }
-                if (total > 0 && done != total) throw new IOException($"Download de {label} incompleto.");
-            }
+            await DownloadAsync($"{Releases}{package}.tar.bz2", archive, label, status, ct);
 
             status($"extraindo {label}...");
             Directory.CreateDirectory(temp);
@@ -78,5 +62,50 @@ internal static class ModelPackage
             if (File.Exists(archive)) File.Delete(archive);
             if (Directory.Exists(temp)) Directory.Delete(temp, recursive: true);
         }
+    }
+
+    /// <summary>Modelo em arquivos soltos, cada um conferido pelo SHA-256.</summary>
+    public static async Task<string> EnsureFilesAsync(string source, string name, IReadOnlyList<ModelFile> files, string label, Action<string> status, ILogger logger, CancellationToken ct)
+    {
+        var target = Path.Combine(DataPaths.Models, name);
+        Directory.CreateDirectory(target);
+        foreach (var f in files)
+        {
+            var path = Path.Combine(target, f.Name);
+            if (File.Exists(path) && new FileInfo(path).Length == f.Size) continue;
+            logger.LogInformation("Baixando {Label} ({Name})", label, f.Name);
+            var part = path + ".part";
+            try
+            {
+                await DownloadAsync(source + f.Name, part, label, status, ct);
+                await using (var stream = File.OpenRead(part))
+                    if (!Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct)).Equals(f.Sha256, StringComparison.OrdinalIgnoreCase))
+                        throw new IOException($"{f.Name} veio diferente do esperado.");
+                File.Move(part, path, overwrite: true);
+            }
+            finally { if (File.Exists(part)) File.Delete(part); }
+        }
+        return target;
+    }
+
+    private static async Task DownloadAsync(string url, string path, string label, Action<string> status, CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(60) };
+        using var response = await http.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, ct);
+        response.EnsureSuccessStatusCode();
+        var total = response.Content.Headers.ContentLength ?? 0;
+        await using var source = await response.Content.ReadAsStreamAsync(ct);
+        await using var file = File.Create(path);
+        var buffer = new byte[1 << 17];
+        long done = 0;
+        int read, last = -1;
+        while ((read = await source.ReadAsync(buffer, ct)) > 0)
+        {
+            await file.WriteAsync(buffer.AsMemory(0, read), ct);
+            done += read;
+            var percent = total > 0 ? (int)(done * 100 / total) : 0;
+            if (percent != last) status($"baixando {label}: {last = percent}% de {total / 1_000_000} MB (só na primeira vez)");
+        }
+        if (total > 0 && done != total) throw new IOException($"Download de {label} incompleto.");
     }
 }

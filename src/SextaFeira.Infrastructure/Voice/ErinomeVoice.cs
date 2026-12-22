@@ -1,0 +1,111 @@
+using System.Text.RegularExpressions;
+using System.Threading.Channels;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using SextaFeira.Domain.Agent;
+
+namespace SextaFeira.Infrastructure.Voice;
+
+/// <summary>
+/// A voz da Sexta-feira: Erinome, feminina, brasileira, gerada neste computador e igual em todos os aparelhos.
+/// É a única, por decisão do usuário. Não crie voz reserva: a reserva era de onde vinha o sotaque de Portugal.
+/// Se esta falhar, aparece só a legenda.
+/// </summary>
+public sealed class ErinomeVoice(ILogger<ErinomeVoice> logger) : ITextToSpeech, IHostedService, IDisposable
+{
+    // Versão fixa e conferida por SHA-256: o arquivo não muda sem alguém decidir.
+    private const string Source = "https://huggingface.co/marcosremar2/pocket-tts-erinome-pt/resolve/d7b86bad86a10b2d806adf4946ebd93debdb7543/onnx/";
+    private static readonly ModelFile[] Files =
+    [
+        new("flow_lm.onnx", 357_822_337, "3419f70cf742a92253a80b5eda4a49016c23493a0383af1458b0e6f19486e71e"),
+        new("mimi_decoder.onnx", 41_284_679, "ab0ce7ffc3076c45f8dae7b2723a7588a9f0744ad7331a8c5b787db07160bf5d"),
+        new("voice.bin", 3_686_400, "482d3c97ee187ccb60a23f3555b9a2d5562083926a0afed608b81b475e087213"),
+        new("tokenizer.json", 247_014, "b33e269f7f042a763080d71ba087d74d2f6759674b238a723c028e436b1a25ab"),
+    ];
+
+    // Primeiro pedaço curto, para começar logo. Com o PC ocupado (o modelo ainda escrevendo a resposta), a voz sai quase
+    // no ritmo da fala: aí junta mais som antes de começar, senão ela engasga no meio da frase.
+    private const int FirstFrames = 4, BusyFirstFrames = 11, NextFrames = 6;
+    private const double Comfortable = 1.4; // vezes o tempo real
+
+    private readonly SemaphoreSlim _lock = new(1, 1);
+    private readonly CancellationTokenSource _stopping = new();
+    private PocketTts? _tts;
+
+    public string Status { get; private set; } = "carregando";
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _ = Task.Run(PrepareAsync, CancellationToken.None);
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) { _stopping.Cancel(); return Task.CompletedTask; }
+
+    private async Task PrepareAsync()
+    {
+        for (var wait = TimeSpan.FromSeconds(10); ; wait *= 2)
+        {
+            try
+            {
+                var dir = await ModelPackage.EnsureFilesAsync(Source, "pocket-tts-erinome-pt", Files, "voz", s => Status = s, logger, _stopping.Token);
+                Status = "carregando voz...";
+                var tts = new PocketTts(dir, Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+                foreach (var _ in tts.Generate("Oi, tudo bem?", _stopping.Token)) { } // a primeira geração é lenta
+                _tts = tts;
+                Status = "pronta";
+                logger.LogInformation("Voz pronta: Erinome.");
+                return;
+            }
+            catch (OperationCanceledException) when (_stopping.IsCancellationRequested) { return; }
+            catch (Exception ex)
+            {
+                Status = $"erro: {ex.Message}";
+                logger.LogError(ex, "A voz não carregou. Nova tentativa em {Wait}.", wait);
+                if (wait > TimeSpan.FromMinutes(10)) wait = TimeSpan.FromMinutes(5);
+                try { await Task.Delay(wait, _stopping.Token); } catch (OperationCanceledException) { return; }
+            }
+        }
+    }
+
+    public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default)
+    {
+        var output = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true, SingleWriter = true });
+        // Ainda baixando ou carregando: não segura a resposta, vai só a legenda.
+        if (_tts is not { } tts || !Regex.IsMatch(text, @"[\p{L}\p{N}]")) { output.Writer.Complete(); return output.Reader; }
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _lock.WaitAsync(ct); // atende por ordem de chegada
+                try
+                {
+                    var pcm = new List<byte>();
+                    var (frames, target) = (0, FirstFrames);
+                    var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                    foreach (var frame in tts.Generate(text, ct))
+                    {
+                        pcm.AddRange(Pcm.FromFloat(frame));
+                        if (++frames < target) continue;
+                        if (target == FirstFrames && FirstFrames * PocketTts.FrameSeconds / System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds < Comfortable)
+                        {
+                            target = BusyFirstFrames;
+                            continue;
+                        }
+                        output.Writer.TryWrite(Pcm.ToWav([.. pcm], PocketTts.SampleRate));
+                        pcm.Clear();
+                        (frames, target) = (0, NextFrames);
+                    }
+                    if (pcm.Count > 0) output.Writer.TryWrite(Pcm.ToWav([.. pcm], PocketTts.SampleRate));
+                }
+                finally { _lock.Release(); }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { logger.LogError(ex, "Falha ao gerar a voz."); }
+            finally { output.Writer.TryComplete(); }
+        }, CancellationToken.None);
+        return output.Reader;
+    }
+
+    public void Dispose() { _stopping.Cancel(); _tts?.Dispose(); }
+}

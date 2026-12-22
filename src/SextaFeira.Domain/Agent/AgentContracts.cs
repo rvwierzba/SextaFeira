@@ -177,6 +177,6 @@ public interface ISpeechToText
 public interface ITextToSpeech
 {
     string Status { get; }
-    /// <summary>Retorna áudio WAV ou vazio se indisponível (o cliente usa a voz do navegador, se houver uma em português).</summary>
-    Task<byte[]> SynthesizeAsync(string text, CancellationToken ct = default);
+    /// <summary>Começa a gerar a fala na hora e entrega em pedaços WAV, na ordem. Sem voz disponível, termina vazio: fica a legenda.</summary>
+    System.Threading.Channels.ChannelReader<byte[]> Speak(string text, CancellationToken ct = default);
 }

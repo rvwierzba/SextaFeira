@@ -50,7 +50,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [myName, setMyName] = useState(deviceName);
-  const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
+
 
   const [models, setModels] = useState<Record<string, string[]>>({}); // opções de cada serviço com chave
 
@@ -73,7 +73,6 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
   useEffect(() => {
     if (!open) return;
     refresh();
-    setVoices(Speaker.availableVoices());
     const t = setInterval(() => fetch('/api/status').then(r => r.json()).then(setStatus).catch(() => {}), 4000);
     return () => clearInterval(t);
   }, [open, refresh]);
@@ -95,9 +94,6 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
       const res = await fetch('/api/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(settings) });
       if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
       setSettings(await res.json());
-      speaker.preferredVoices = settings.voice.preferredVoices;
-      speaker.useBrowserVoice = settings.voice.speaker === 'navegador';
-      speaker.rate = settings.voice.speechRate;
       if (myName.trim() && myName !== deviceName) { renameDevice(myName.trim()); setMessage('Salvo. Recarregue a página para aplicar o novo nome do dispositivo.'); }
       else setMessage('Configurações salvas.');
       refresh();
@@ -123,16 +119,13 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
   };
 
   const testVoice = async () => {
-    speaker.preferredVoices = settings?.voice?.preferredVoices ?? speaker.preferredVoices;
-    speaker.useBrowserVoice = settings?.voice?.speaker === 'navegador';
-    speaker.rate = settings?.voice?.speechRate ?? 1.1;
     speaker.unlock();
     speaker.stop();
     const text = 'Oi! Eu sou a Sexta-Feira. É assim que eu falo.';
-    const audio = await fetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => (r.ok ? r.arrayBuffer() : null)).catch(() => null);
-    const base64 = audio && btoa(new Uint8Array(audio).reduce((s, b) => s + String.fromCharCode(b), ''));
-    speaker.enqueue('teste-voz', 0, text, base64);
-    speaker.finishTurn('teste-voz', 1);
+    const parts: string[] | null = await fetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
+    if (!parts) { setMessage('A voz ainda não está pronta.'); return; }
+    parts.forEach((p, i) => speaker.enqueue('teste-voz', i, p));
+    speaker.finishTurn('teste-voz', parts.length);
   };
 
   if (!open) return null;
@@ -230,22 +223,8 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                 <input type="checkbox" checked={settings.voice.cloudTranscription} onChange={e => update('voice.cloudTranscription', e.target.checked)} />
                 <span>Transcrição de alta precisão na Groq (grátis, precisa da chave). Envia para a nuvem só o áudio das falas dirigidas a ela.</span>
               </label>
-              <span style={label}>Voz dela ({status.tts.status})</span>
-              <select style={input} value={settings.voice.speaker} onChange={e => update('voice.speaker', e.target.value)}>
-                <option value="f1">F1, feminina (recomendada)</option>
-                <option value="dii">Dii, feminina, a mais rápida (licença só para uso pessoal)</option>
-                <option value="dora">Dora, feminina, mais lenta</option>
-                <option value="alex">Alex, masculina, mais lenta</option>
-                <option value="faber">Faber, masculina</option>
-                <option value="navegador">Voz do navegador</option>
-              </select>
-              {settings.voice.speaker === 'navegador' && <select style={input} value={speaker.pickVoice()?.name ?? ''} onChange={e => update('voice.preferredVoices', [e.target.value, ...settings.voice.preferredVoices.filter((v: string) => v !== e.target.value)])}>
-                {voices.length === 0 && <option>Nenhuma voz em português encontrada</option>}
-                {voices.map(v => <option key={v.name} value={v.name}>{v.name}</option>)}
-              </select>}
-              <span style={label}>Velocidade da fala: {Number(settings.voice.speechRate).toFixed(2)}×</span>
-              <input type="range" min={0.8} max={1.5} step={0.05} value={settings.voice.speechRate} onChange={e => update('voice.speechRate', Number(e.target.value))} />
-              <button style={button} onClick={testVoice}>TESTAR VOZ (SALVE ANTES)</button>
+              <span style={label}>Voz dela: Erinome ({status.tts.status})</span>
+              <button style={button} onClick={testVoice}>TESTAR VOZ</button>
             </section>
 
             {/* Dispositivos */}

@@ -1,10 +1,10 @@
 /**
  * Fala da assistente neste dispositivo.
- * Toca as frases na ordem em que chegam (streaming) com o áudio do servidor. A voz do navegador só fala se a
- * pessoa a escolheu, e só se for brasileira: sem áudio, fica a legenda, nunca outra voz no meio da conversa.
+ * Emenda os pedaços de áudio que chegam do servidor, sem intervalo entre eles, para ela começar a falar antes de a
+ * frase ficar pronta. Só existe a voz do servidor: sem áudio fica a legenda, nunca uma voz do navegador.
  */
 
-interface QueueItem { seq: number; text: string; audioBase64: string | null; }
+interface QueueItem { seq: number; audioBase64: string; }
 
 export interface SpeakerOptions {
   onSpeakingChange: (speaking: boolean) => void;
@@ -13,6 +13,8 @@ export interface SpeakerOptions {
   onTurnPlaybackFinished?: () => void;
 }
 
+const LEAD = 0.08; // folga para o primeiro pedaço, em segundos
+
 export class Speaker {
   private queue: QueueItem[] = [];
   private nextSeq = 0;
@@ -20,47 +22,27 @@ export class Speaker {
   private turnId: string | null = null;
   private turnDone = false;
   private expected = 0;
-  // Um elemento só, reaproveitado: o celular libera o som por elemento, no primeiro toque.
-  private readonly audio = new Audio();
+  private context: AudioContext | null = null;
+  private readonly sources = new Set<AudioBufferSourceNode>();
+  private playUntil = 0;
+  private guard: number | null = null;
   private endedAt = 0;
   private levelTimer: number | null = null;
-  private generation = 0;
-  preferredVoices: string[] = ['Francisca', 'Thalita', 'Google português do Brasil', 'Luciana', 'Maria'];
-  rate = 1.1;
   muted = false;
-  /** A pessoa escolheu a voz do navegador nas configurações. */
-  useBrowserVoice = false;
 
-  constructor(private readonly opts: SpeakerOptions) {
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.getVoices();
-      window.speechSynthesis.onvoiceschanged = () => window.speechSynthesis.getVoices();
-    }
-  }
+  constructor(private readonly opts: SpeakerOptions) {}
 
   get isSpeaking() { return this.playing; }
   /** Falando agora ou há instantes: o eco ainda pode estar chegando ao microfone. */
   get recentlySpoke() { return this.playing || performance.now() - this.endedAt < 500; }
 
-  static availableVoices(): SpeechSynthesisVoice[] {
-    if (!('speechSynthesis' in window)) return [];
-    return window.speechSynthesis.getVoices().filter(v => /^pt[-_]br/i.test(v.lang));
-  }
-
-  /** Destrava o áudio no celular (precisa ser chamado dentro de um toque/clique). */
+  /** Destrava o áudio (o navegador só libera o som dentro de um toque ou clique). */
   unlock() {
-    if (!this.playing) {
-      this.audio.src = 'data:audio/wav;base64,UklGRiYAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQIAAAAAAA==';
-      this.audio.play().catch(() => {});
-    }
-    try {
-      const u = new SpeechSynthesisUtterance(' ');
-      u.volume = 0;
-      window.speechSynthesis?.speak(u);
-    } catch { /* ignore */ }
+    this.context ??= new AudioContext();
+    if (this.context.state !== 'running') this.context.resume().catch(() => {});
   }
 
-  enqueue(turnId: string, seq: number, text: string, audioBase64: string | null) {
+  enqueue(turnId: string, seq: number, audioBase64: string) {
     if (this.muted) return;
     if (this.turnId !== turnId) {
       this.stop();
@@ -68,12 +50,12 @@ export class Speaker {
       this.turnDone = false;
       this.expected = 0;
     }
-    this.queue.push({ seq, text, audioBase64 });
+    this.queue.push({ seq, audioBase64 });
     this.queue.sort((a, b) => a.seq - b.seq);
     this.pump();
   }
 
-  /** O servidor avisou que o turno acabou e quantas frases foram enviadas. */
+  /** O servidor avisou que o turno acabou e quantos pedaços foram enviados. */
   finishTurn(turnId: string, count: number) {
     if (this.turnId !== turnId) {
       if (count === 0) this.opts.onTurnPlaybackFinished?.();
@@ -85,32 +67,53 @@ export class Speaker {
   }
 
   stop() {
-    this.generation++;
     this.queue = [];
     this.nextSeq = 0;
     this.turnId = null;
-    this.audio.onended = this.audio.onerror = null;
-    this.audio.pause();
-    if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-    this.setPlaying(false);
+    this.silence();
   }
 
   private pump() {
-    if (this.playing) return;
-    const item = this.queue.find(q => q.seq === this.nextSeq);
-    if (!item) return;
-    this.queue = this.queue.filter(q => q !== item);
-    this.nextSeq++;
-    this.setPlaying(true);
-    const gen = this.generation;
-    const done = () => {
-      if (gen !== this.generation) return;
-      this.setPlaying(false);
-      if (this.queue.some(q => q.seq === this.nextSeq)) this.pump();
-      else this.checkFinished();
-    };
-    if (item.audioBase64) this.playAudio(item.audioBase64, done, () => this.speakNative(item.text, done));
-    else this.speakNative(item.text, done);
+    this.unlock();
+    const context = this.context!;
+    while (this.queue[0]?.seq === this.nextSeq) {
+      const item = this.queue.shift()!;
+      this.nextSeq++;
+      const source = context.createBufferSource();
+      source.buffer = decode(context, item.audioBase64);
+      source.connect(context.destination);
+      // Logo depois do pedaço anterior; se ele já acabou (computador ocupado), quase agora.
+      const at = this.playUntil > context.currentTime ? this.playUntil : context.currentTime + LEAD;
+      this.playUntil = at + source.buffer.duration;
+      source.onended = () => { this.sources.delete(source); if (this.sources.size === 0) this.finished(); };
+      this.sources.add(source);
+      source.start(at);
+      this.setPlaying(true);
+      this.watch();
+    }
+  }
+
+  /** Com o som bloqueado pelo navegador, o relógio do áudio não anda e o fim nunca chegaria. */
+  private watch() {
+    if (this.guard) clearTimeout(this.guard);
+    this.guard = window.setTimeout(() => {
+      if (this.sources.size === 0) return;
+      if (this.context?.state === 'running' && this.playUntil > this.context.currentTime) this.watch();
+      else { this.silence(); this.checkFinished(); }
+    }, Math.max(0, this.playUntil - this.context!.currentTime) * 1000 + 1500);
+  }
+
+  private silence() {
+    if (this.guard) { clearTimeout(this.guard); this.guard = null; }
+    for (const s of this.sources) { s.onended = null; s.stop(); s.disconnect(); }
+    this.sources.clear();
+    this.playUntil = 0;
+    this.setPlaying(false);
+  }
+
+  private finished() {
+    this.setPlaying(false);
+    this.checkFinished();
   }
 
   private checkFinished() {
@@ -120,43 +123,6 @@ export class Speaker {
     }
   }
 
-  private playAudio(b64: string, onEnd: () => void, onError: () => void) {
-    const gen = this.generation;
-    let settled = false;
-    const once = (next: () => void) => () => { if (!settled && gen === this.generation) { settled = true; next(); } };
-    this.audio.onended = once(onEnd);
-    this.audio.onerror = once(onError);
-    this.audio.src = `data:audio/wav;base64,${b64}`;
-    this.audio.play().catch(once(onError));
-  }
-
-  private speakNative(text: string, onEnd: () => void) {
-    if (!this.useBrowserVoice || !('speechSynthesis' in window)) { onEnd(); return; }
-    const voice = this.pickVoice();
-    if (!voice) { onEnd(); return; }
-    const u = new SpeechSynthesisUtterance(text);
-    u.voice = voice;
-    u.lang = 'pt-BR';
-    u.rate = this.rate;
-    let ended = false;
-    const finish = () => { if (!ended) { ended = true; onEnd(); } };
-    u.onend = finish;
-    u.onerror = finish;
-    // Proteção contra o bug do Chrome em que onend nunca dispara.
-    const guard = window.setTimeout(finish, 2000 + text.length * 120);
-    u.onend = () => { clearTimeout(guard); finish(); };
-    window.speechSynthesis.speak(u);
-  }
-
-  pickVoice(): SpeechSynthesisVoice | undefined {
-    const pool = Speaker.availableVoices();
-    for (const pref of this.preferredVoices) {
-      const v = pool.find(x => x.name.toLowerCase().includes(pref.toLowerCase()));
-      if (v) return v;
-    }
-    return pool.find(v => /natural|online|neural/i.test(v.name)) ?? pool[0];
-  }
-
   private setPlaying(p: boolean) {
     if (this.playing === p) return;
     this.playing = p;
@@ -164,7 +130,7 @@ export class Speaker {
     this.opts.onSpeakingChange(p);
     if (this.levelTimer) { clearInterval(this.levelTimer); this.levelTimer = null; }
     if (p && this.opts.onLevel) {
-      // A Web Speech API não expõe o sinal; simula uma envoltória de fala para a esfera reagir.
+      // Envoltória simulada, para a esfera reagir à fala.
       let t = 0;
       this.levelTimer = window.setInterval(() => {
         t += 0.25;
@@ -172,4 +138,15 @@ export class Speaker {
       }, 60);
     } else this.opts.onLevel?.(0);
   }
+}
+
+/** WAV PCM 16-bit mono do servidor. Decodificar aqui, na hora, mantém a ordem e evita estalos entre os pedaços. */
+function decode(context: AudioContext, base64: string): AudioBuffer {
+  const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+  const view = new DataView(bytes.buffer);
+  const samples = (bytes.length - 44) >> 1;
+  const buffer = context.createBuffer(1, samples, view.getUint32(24, true));
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples; i++) channel[i] = view.getInt16(44 + 2 * i, true) / 32768;
+  return buffer;
 }

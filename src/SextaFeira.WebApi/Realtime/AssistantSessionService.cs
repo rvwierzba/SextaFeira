@@ -408,24 +408,20 @@ public sealed class AssistantSessionService
         var (device, conversation) = (turn.Device, turn.Conversation);
         var ct = turn.Cts.Token;
         var turnId = Guid.NewGuid().ToString("N")[..8];
-        var audioQueue = Channel.CreateUnbounded<(int Seq, string Text, Task<byte[]> Audio)>();
-        var seq = 0;
+        var audioQueue = Channel.CreateUnbounded<(int Seq, string Text, ChannelReader<byte[]> Audio)>();
+        var (seq, sent) = (0, 0); // frases e pedaços de áudio enviados
 
         // Envia o áudio na ordem certa, enquanto o próximo trecho já está sendo sintetizado.
         var audioSender = Task.Run(async () =>
         {
             await foreach (var item in audioQueue.Reader.ReadAllAsync(ct))
             {
-                byte[] audio;
-                try { audio = await item.Audio; } catch (OperationCanceledException) { return; } catch { audio = []; }
+                var hasAudio = await item.Audio.WaitToReadAsync(ct);
                 await WaitWhileTalkingAsync(device, ct); // a pessoa voltou a falar: não começa por cima
                 lock (_turnLock) { ct.ThrowIfCancellationRequested(); turn.Acted = true; }
+                if (!hasAudio) continue; // sem voz fica a legenda, nunca outra voz
                 MarkSpeaking(device, item.Text);
-                await _hub.Clients.All.SendAsync("assistantAudio", new
-                {
-                    turnId, seq = item.Seq, text = item.Text, targetDeviceId = device.DeviceId,
-                    audio = audio.Length > 0 ? Convert.ToBase64String(audio) : null,
-                }, ct);
+                await foreach (var wav in item.Audio.ReadAllAsync(ct)) await SendAudioAsync(device, turnId, sent++, wav, ct);
             }
         }, ct);
 
@@ -448,7 +444,7 @@ public sealed class AssistantSessionService
             {
                 await Task.Delay(TimeSpan.FromSeconds(10), ct);
                 const string wait = "Só mais um instante.";
-                if (Interlocked.CompareExchange(ref seq, 1, 0) == 0) audioQueue.Writer.TryWrite((0, wait, _tts.SynthesizeAsync(wait, ct)));
+                if (Interlocked.CompareExchange(ref seq, 1, 0) == 0) audioQueue.Writer.TryWrite((0, wait, _tts.Speak(wait, ct)));
             }, ct);
             await foreach (var evt in agent.RunTurnAsync(conversation, turn.Text, context, device.Name, turn.Addressed, ct))
             {
@@ -466,7 +462,7 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text = d.Text }, ct);
                         break;
                     case AgentSentence sentence:
-                        audioQueue.Writer.TryWrite((Interlocked.Increment(ref seq) - 1, sentence.Text, _tts.SynthesizeAsync(sentence.Text, ct)));
+                        audioQueue.Writer.TryWrite((Interlocked.Increment(ref seq) - 1, sentence.Text, _tts.Speak(sentence.Text, ct)));
                         break;
                     case AgentToolStarted t:
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
@@ -490,7 +486,7 @@ public sealed class AssistantSessionService
                         {
                             turnId, text = done.Text, engine = done.Engine, model = done.Model,
                             ttftMs = done.TimeToFirstTokenMs, totalMs = done.TotalMs,
-                            targetDeviceId = device.DeviceId, audioCount = Math.Max(0, seq),
+                            targetDeviceId = device.DeviceId, audioCount = sent,
                         }, CancellationToken.None);
                         break;
                 }
@@ -545,19 +541,18 @@ public sealed class AssistantSessionService
         return true;
     }
 
+    private Task SendAudioAsync(DeviceInfo device, string turnId, int seq, byte[] wav, CancellationToken ct) =>
+        _hub.Clients.All.SendAsync("assistantAudio", new { turnId, seq, targetDeviceId = device.DeviceId, audio = Convert.ToBase64String(wav) }, ct);
+
     private async Task SpeakAsync(DeviceInfo device, string text)
     {
         MarkSpeaking(device, text);
         OpenFollowUp(device);
         var turnId = Guid.NewGuid().ToString("N")[..8];
-        var audio = await _tts.SynthesizeAsync(text);
+        var sent = 0;
         await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text });
-        await _hub.Clients.All.SendAsync("assistantAudio", new
-        {
-            turnId, seq = 0, text, targetDeviceId = device.DeviceId,
-            audio = audio.Length > 0 ? Convert.ToBase64String(audio) : null,
-        });
-        await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text, targetDeviceId = device.DeviceId, audioCount = 1, engine = "local", model = "" });
+        await foreach (var wav in _tts.Speak(text).ReadAllAsync()) await SendAudioAsync(device, turnId, sent++, wav, CancellationToken.None);
+        await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text, targetDeviceId = device.DeviceId, audioCount = sent, engine = "local", model = "" });
     }
 
     private static readonly string[] Acks = ["Oi! Tô aqui.", "Pode falar.", "Sim?", "Tô ouvindo.", "Fala comigo."];

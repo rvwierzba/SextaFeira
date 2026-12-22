@@ -25,7 +25,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
   - `Mcp/McpManager`: lê `data/mcp.json`, conecta stdio/HTTP (SDK `ModelContextProtocol`), OAuth com callback em `/oauth/callback` do próprio servidor (por isso funciona no Docker) e tokens em `data/mcp-tokens`. Ao ligar, nunca abre login sozinho.
   - `Mcp/ServiceCatalog` (receitas de Gmail, Agenda, Notion, GitHub), `ConnectionStore` (`data/connections.json`), `ConnectionService` (`connect_service` + `/api/connections`), `GoogleLoginHandler` (contorna dois desvios do login do Google). Todo serviço do Google PRECISA de `Scopes`: sem isso a biblioteca pede todas as permissões. `ServiceUrls:{id}` troca o endereço em testes.
-  - `Voice/ParakeetSpeechToText` (padrão, sherpa-onnx na CPU; cai para o Whisper se não carregar), `Voice/LocalTextToSpeech` (sherpa-onnx: Supertonic/Piper/Kokoro, WAV), `Voice/ModelPackage` (baixa e extrai modelos em `data/models`), `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas).
+  - `Voice/ParakeetSpeechToText` (padrão, sherpa-onnx na CPU; cai para o Whisper se não carregar), `Voice/ErinomeVoice` (a única voz: Pocket TTS em português, entregue em pedaços WAV enquanto gera) e `Voice/PocketTts` (o modelo, em ONNX), `Voice/ModelPackage` (baixa e extrai modelos em `data/models`), `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas).
   - `Storage/JsonSettingsStore`, `Storage/FileMemoryStore` (JSON + cosseno sobre embeddings do Ollama).
   - `Storage/FileConversationStore`, `Storage/ReminderStore` (lembretes e listas).
   - `Tools/PublicOnlyHandler`: cliente HTTP que recusa IPs da rede local (SSRF). Use-o em toda ferramenta que receba URL do modelo.
@@ -45,7 +45,7 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 ## HUD (`src/SextaFeira.Web`)
 
 - `lib/voiceCapture.ts`: Silero VAD (`@ricky0123/vad-web`, arquivos servidos em `/vad/`, copiados pelo `vite.config.ts`); fim da frase após 500 ms de silêncio; envia `SpeechStarted` e trechos parciais (`SendPartial`) para a legenda ao vivo; mais exigente enquanto a assistente fala. Plano B: `lib/micCapture.ts` (detecção por volume).
-- `lib/speaker.ts`: fila ordenada de frases; WAV do servidor; `speechSynthesis` só se a pessoa escolheu a voz do navegador, e só em pt-BR.
+- `lib/speaker.ts`: emenda os pedaços WAV do servidor com a Web Audio, sem intervalo. Sem áudio fica a legenda; voz do navegador é proibida (há teste).
 - `hooks/useAssistant.ts`: conexão e estados. Falar por cima não corta o áudio no cliente: quem decide é o núcleo (`stopAudio`). `components/hud/BrainSetupCard.tsx`: aparece quando nenhum cérebro está disponível. `components/hud/SettingsPanel.tsx`: tudo configurável.
 
 ## Modelo local no processador
@@ -69,7 +69,7 @@ Medido num Ryzen 5 5625U sem placa de vídeo, com o Qwen 3.5 2B: lê cerca de 60
 
 - **Nova ferramenta:** adicione um `FunctionTool` em `BuiltinTools.Create` (nome, descrição curta, JSON Schema, handler). Descrições curtas ajudam modelos locais pequenos.
 - **Nova engine:** implemente `IChatEngine` e registre em `Program.cs`; adicione a configuração em `AssistantSettings`.
-- **TTS no servidor:** implemente `ITextToSpeech` retornando WAV e troque o registro de `LocalTextToSpeech`.
+- **Voz:** só existe a Erinome, por decisão do usuário. Não adicione voz reserva nem opção de escolha: foi daí que veio, mais de uma vez, o sotaque de Portugal. Trocar de voz é trocar a `ErinomeVoice`, com o "ok" do usuário depois de ouvir amostras.
 
 ## Fluidez da conversa
 

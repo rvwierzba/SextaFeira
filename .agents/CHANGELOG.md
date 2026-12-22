@@ -9,7 +9,8 @@
 
 **Correção**
 - O modelo saía da memória depois de 2 h parado, e a fala seguinte esperava mais de um minuto. Agora fica sempre carregado.
-- Sem áudio do servidor, a tela falava com a voz do navegador, às vezes a de Portugal. Agora isso só acontece se a pessoa escolher essa voz, e só com voz brasileira.
+- **Voz nova e única: Erinome**, brasileira e treinada com fala de conversa, escolhida pelo usuário de ouvido. Começa a tocar enquanto a frase ainda é gerada.
+- Removidas todas as outras vozes (F1, Dora, Dii, Alex, Faber e a do navegador) e a opção de escolher. Era por elas que o sotaque de Portugal voltava; um teste impede que retornem.
 - Conversa longa travava cerca de 50 s de tempos em tempos, quando o começo era cortado. Agora custa cerca de 4 s.
 - Busca de e-mail vazia é dita pelo código: o modelo pequeno afirmava ter e-mail que não existe.
 

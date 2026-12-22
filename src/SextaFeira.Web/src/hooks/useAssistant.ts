@@ -88,16 +88,8 @@ export function useAssistant() {
     } catch { /* sem conexão: o indicador de conexão já mostra */ }
   }, []);
 
-  // Voz e velocidade salvas valem desde o início, não só depois de abrir as configurações.
   useEffect(() => {
-    if (connection !== 'online') return;
-    refreshBrain();
-    fetch('/api/settings').then(r => r.json()).then(s => {
-      if (!speakerRef.current) return;
-      speakerRef.current.preferredVoices = s.voice.preferredVoices;
-      speakerRef.current.useBrowserVoice = s.voice.speaker === 'navegador';
-      speakerRef.current.rate = s.voice.speechRate;
-    }).catch(() => {});
+    if (connection === 'online') refreshBrain();
   }, [connection, refreshBrain]);
 
   // ── Conexão ─────────────────────────────────────────────────────────────
@@ -141,9 +133,9 @@ export function useAssistant() {
       setAssistantText(prev => prev + d.text);
     });
 
-    hub.on('assistantAudio', (a: { turnId: string; seq: number; text: string; audio: string | null; targetDeviceId: string }) => {
+    hub.on('assistantAudio', (a: { turnId: string; seq: number; audio: string; targetDeviceId: string }) => {
       // Só o dispositivo que fez a pergunta fala; os outros mostram a legenda.
-      if (a.targetDeviceId === device.id) speakerRef.current?.enqueue(a.turnId, a.seq, a.text, a.audio);
+      if (a.targetDeviceId === device.id) speakerRef.current?.enqueue(a.turnId, a.seq, a.audio);
     });
 
     hub.on('tool', (t: { name: string; phase: string; ok?: boolean; preview?: string; ms?: number; args?: string }) => {
