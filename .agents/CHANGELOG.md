@@ -4,6 +4,7 @@
 
 **Novo**
 - "Se conecta com o Gmail": Gmail, Google Agenda, Notion e GitHub por voz ou pela tela, com a chave digitada só na tela.
+- Login em um clique: a aba do serviço abre direto. O registro no Google aparece só na primeira vez.
 - Ações sensíveis esperam o "sim", com a pergunta e a decisão feitas pelo código. Na tela aparece tudo o que será feito.
 - `./start.ps1 -FromDocker` traz os dados do Docker para rodar direto no Windows.
 

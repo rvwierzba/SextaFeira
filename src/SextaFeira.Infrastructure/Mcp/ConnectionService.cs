@@ -48,6 +48,6 @@ public sealed class ConnectionService(ConnectionStore store, McpManager mcp)
             if (ServiceCatalog.Find(spoken) is not { } service)
                 return Task.FromResult($"Erro: ainda não sei conectar \"{spoken}\". Sei conectar: {all}.");
             SetupRequested?.Invoke(service.Id);
-            return Task.FromResult($"Formulário do {service.Name} aberto na tela, ainda NÃO conectado. Diga em uma frase o que fazer: {string.Join(" ", service.Steps)}");
+            return Task.FromResult($"Formulário do {service.Name} aberto na tela, ainda NÃO conectado. Diga em uma frase o que fazer: {(service.Fields.Length == 0 || store.Secrets(service).Count > 0 ? "clicar no botão de entrar e autorizar." : string.Join(" ", service.Steps))}");
         });
 }

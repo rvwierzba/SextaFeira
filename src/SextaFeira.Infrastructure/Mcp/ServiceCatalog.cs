@@ -47,7 +47,7 @@ public static class ServiceCatalog
             ["agenda", "calendario", "calendar"], GoogleSteps, GoogleSetup, GoogleFields, "google",
             [GoogleScope + "calendar.calendarlist.readonly", GoogleScope + "calendar.events"], "list_calendars"),
         new("notion", "Notion", "Buscar, ler e criar páginas.", "https://mcp.notion.com/mcp",
-            ["notion"], ["Clique em conectar e entre na sua conta do Notion. Não precisa de chave."], null, []),
+            ["notion"], ["Clique em entrar e autorize na sua conta do Notion."], null, []),
         new("github", "GitHub", "Ver repositórios, issues e pull requests.", "https://api.githubcopilot.com/mcp/",
             ["github", "git hub"], ["Crie um token só com os repositórios e permissões que ela pode usar.", "Copie o token e cole aqui."],
             "https://github.com/settings/personal-access-tokens/new", [new("token", "Token")]),

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Plug, X } from 'lucide-react';
 
 export interface ServiceInfo {
@@ -13,6 +13,8 @@ export const ConnectServiceCard: React.FC<{ serviceId: string; onClose: () => vo
   const [callbackUrl, setCallbackUrl] = useState('');
   const [values, setValues] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState(false); // trocar um cadastro já salvo
+  const loginTab = useRef<Window | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -37,13 +39,33 @@ export const ConnectServiceCard: React.FC<{ serviceId: string; onClose: () => vo
     return () => window.removeEventListener('keydown', close);
   }, [onClose]);
 
+  // Um clique só: a aba abre na hora (depois o navegador bloquearia) e vai para o login quando o endereço chega.
+  const connect = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (service && !service.fields.some(f => f.id === 'token')) {
+      loginTab.current = window.open('', '_blank');
+      if (loginTab.current) {
+        loginTab.current.opener = null;
+        loginTab.current.document.body.textContent = 'Abrindo o login...';
+      }
+    }
+    send('POST');
+  };
+
+  useEffect(() => {
+    const tab = loginTab.current;
+    if (!tab || !service) return;
+    if (service.loginUrl && /^https?:/.test(service.loginUrl)) { tab.location.href = service.loginUrl; loginTab.current = null; }
+    else if (error || service.state === 'erro' || service.state === 'conectado') { tab.close(); loginTab.current = null; }
+  }, [service, error]);
+
   const send = async (method: 'POST' | 'DELETE') => {
     setBusy(true); setError(null);
     try {
       const res = await fetch(`/api/connections/${serviceId}`, method === 'POST'
         ? { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(values) } : { method });
       if (!res.ok) throw new Error((await res.json()).error ?? 'Não consegui conectar.');
-      setValues({});
+      setValues({}); setEditing(false);
       await refresh();
     } catch (e: any) { setError(e.message ?? String(e)); }
     finally { setBusy(false); }
@@ -52,6 +74,8 @@ export const ConnectServiceCard: React.FC<{ serviceId: string; onClose: () => vo
   const connected = service?.state === 'conectado';
   const waiting = service?.state === 'conectando' || service?.state === 'aguardando login';
   const failed = service?.state === 'erro' || service?.state === 'precisa de login';
+  const google = service?.fields.some(f => f.id === 'clientId');
+  const setup = !!service && service.fields.length > 0 && (!service.hasSecrets || editing);
   const complete = !!service && (service.hasSecrets || service.fields.every(f => (values[f.id] ?? '').trim().length > 0));
 
   return (
@@ -62,10 +86,11 @@ export const ConnectServiceCard: React.FC<{ serviceId: string; onClose: () => vo
       {service && <>
         <p>{service.does}</p>
         {connected ? <p role="status">Conectado: {service.detail}.</p> : (
-          <form onSubmit={e => { e.preventDefault(); send('POST'); }}>
-            <ol className="hud-connect-steps">{service.steps.map(s => <li key={s}>{s}</li>)}</ol>
+          <form onSubmit={connect}>
+            {setup && google && !service.hasSecrets && <p>Primeira vez: o Google pede um registro. Depois disso, Gmail e Agenda conectam com um clique.</p>}
+            {setup && <><ol className="hud-connect-steps">{service.steps.map(s => <li key={s}>{s}</li>)}</ol>
             {service.keyUrl && <a href={service.keyUrl} target="_blank" rel="noopener noreferrer">Abrir a página de cadastro</a>}
-            {service.fields.some(f => f.id === 'clientId') && <>
+            {google && <>
               <label htmlFor="callback-url">Endereço de retorno (copie)</label>
               <input id="callback-url" type="text" readOnly value={callbackUrl} onFocus={e => e.target.select()} />
             </>}
@@ -73,10 +98,11 @@ export const ConnectServiceCard: React.FC<{ serviceId: string; onClose: () => vo
               <label htmlFor={`field-${f.id}`}>{f.label}{service.hasSecrets && ' (já salvo; preencha só para trocar)'}</label>
               <input id={`field-${f.id}`} type="password" autoComplete="off" value={values[f.id] ?? ''} disabled={busy}
                 onChange={e => setValues(v => ({ ...v, [f.id]: e.target.value }))} />
-            </React.Fragment>)}
+            </React.Fragment>)}</>}
             {service.loginUrl
-              ? <a className="hud-connect-login" href={service.loginUrl} target="_blank" rel="noopener noreferrer">Entrar no {service.name}</a>
-              : <button type="submit" disabled={busy || waiting || !complete}>{busy || waiting ? 'Conectando...' : 'Conectar'}</button>}
+              ? <a className="hud-connect-login" href={service.loginUrl} target="_blank" rel="noopener noreferrer">Abrir o login</a>
+              : <button type="submit" disabled={busy || waiting || !complete}>{busy || waiting ? 'Conectando...' : google ? 'Entrar com o Google' : service.fields.length === 0 ? `Entrar com o ${service.name}` : 'Conectar'}</button>}
+            {service.hasSecrets && !editing && !waiting && <button type="button" className="hud-approval-no" onClick={() => setEditing(true)}>Trocar o cadastro</button>}
           </form>
         )}
         {failed && <p role="alert" className="hud-setup-error">{service.detail}</p>}

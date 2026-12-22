@@ -97,8 +97,8 @@ Diga "Sexta-feira, se conecta com o Gmail" ou use **Configurações → Serviço
 
 | Serviço | Precisa de | Permissão pedida |
 |---|---|---|
-| Gmail | ID e segredo de cliente do Google | só leitura |
-| Google Agenda | o mesmo cadastro do Gmail | ver a lista de agendas; ver e editar eventos |
+| Gmail | registro no Google, uma vez só; depois, um clique | só leitura |
+| Google Agenda | o mesmo registro do Gmail | ver a lista de agendas; ver e editar eventos |
 | Notion | só o login | definida pelo Notion |
 | GitHub | token criado por você | a que você der ao token |
 
