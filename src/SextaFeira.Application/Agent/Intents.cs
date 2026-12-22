@@ -48,6 +48,7 @@ public static partial class Intents
     [GeneratedRegex(@"^(?:e )?(?:(?:sera que )?(?:vai|ta) (?:chover|chovendo|fazer (?:sol|frio|calor)|esfriar|esquentar)|(?:como|que tal) (?:e que )?(?:ta|esta|vai estar|vai ficar|fica|anda|e) o (?:tempo|clima)|qual (?:e )?a (?:previsao(?: do tempo)?|temperatura)|(?:a )?previsao do tempo|(?:me (?:diz|fala) )?(?:o |a )?(?:clima|temperatura)|quantos graus (?:ta|esta|tem|faz|vai fazer)|(?:ta|esta) (?:muito )?(?:frio|calor|quente))(?<rest>(?: .*)?)$", Opt)] private static partial Regex Weather();
     [GeneratedRegex(@"^(?: (?:agora|ai|la fora|" + Day + @"|de (?:manha|tarde|noite)|(?:em|no|na|pra|para|de) (?<city>(?!casa\b|semana\b)[a-z][a-z' -]{2,40}?)))*$", Opt)] private static partial Regex WeatherRest();
 
+    [GeneratedRegex(@"^(?:entao )?(?:me )?(?:conta|fala|diz|da|manda|quero|sabe) (?:pra mim |me |ai )*(?:uma|alguma|outra) curiosidade(?: (?:sobre|de|do|da) (?<topic>\w.*?))?$", Opt)] private static partial Regex Trivia();
     [GeneratedRegex(@"^(?:quem (?:foi|e|era|escreveu|inventou|descobriu|criou|pintou|compos|dirigiu|ganhou|venceu|fundou)|quando (?:foi|nasceu|morreu|comecou|terminou|acabou)|em que (?:ano|cidade|pais)|onde (?:fica|nasceu|morreu)) \w.*$", Opt)] private static partial Regex Fact();
     [GeneratedRegex(@"\b(?:voce|vc|eu|me|mim|meu|minha|meus|minhas|nosso|nossa|isso|isto|esse|essa|este|esta|ele|ela|eles|elas|aqui|ai)\b", Opt)] private static partial Regex Pronoun();
 
@@ -101,9 +102,14 @@ public static partial class Intents
         }
 
         if (has("calculate") && Sum(Digits(text)) is { } expression) return Tool("calculate", new { expression });
+        // De cabeça, o modelo pequeno inventa a curiosidade.
+        if (has("web_search") && Trivia().Match(text) is { Success: true } trivia)
+            return Tool("web_search", new { query = "curiosidade " + (trivia.Groups["topic"].Success ? "sobre " + Slice(original, trivia.Groups["topic"]) : Topics[(now.DayOfYear + now.Hour + now.Minute) % Topics.Length]) }, tell: true);
         if (has("web_search") && Fact().IsMatch(text) && !Pronoun().IsMatch(text)) return Tool("web_search", new { query = original }, tell: true);
         return null;
     }
+
+    private static readonly string[] Topics = ["sobre o mar", "sobre o espaço", "sobre animais", "sobre o corpo humano", "sobre o Brasil", "sobre comida", "sobre história"];
 
     private static QuickCommands.Quick Tool(string name, object args, bool tell = false) =>
         new(null, name, JsonSerializer.Serialize(args, Json)) { Tell = tell };

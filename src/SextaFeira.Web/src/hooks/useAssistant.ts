@@ -125,6 +125,10 @@ export function useAssistant() {
         pushLog({ kind: 'user', text: t.text, deviceName: t.deviceName });
       } else if (t.text) {
         pushLog({ kind: 'ignored', text: t.text, detail: t.reason, deviceName: t.deviceName });
+        if (t.deviceId === device.id && !busyRef.current && !speakerRef.current?.isSpeaking) {
+          setAssistantText(''); // a resposta antiga na tela parecia ser a resposta a esta fala
+          setStatusText('Ouvi, mas não achei que era comigo. Comece com "Sexta-feira".');
+        }
       }
     });
 

@@ -52,7 +52,9 @@ public sealed record ChatRequest(
     IReadOnlyList<AgentMessage> Messages,
     IReadOnlyList<ToolSpec> Tools,
     double Temperature = 0.6,
-    int MaxTokens = 1024);
+    int MaxTokens = 1024,
+    /// <summary>Papo solto: o modelo local varia mais e evita repetir palavras.</summary>
+    bool Casual = false);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Eventos de streaming emitidos por uma engine

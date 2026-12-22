@@ -276,16 +276,46 @@ public class ConversationAgentTests
         var agent = CreateAgent(engine, new EchoTool());
         var conversation = new Conversation("t");
 
-        await foreach (var _ in agent.RunTurnAsync(conversation, "primeira", new ToolContext("t", null))) { }
-        await foreach (var _ in agent.RunTurnAsync(conversation, "segunda", new ToolContext("t", null))) { }
+        await foreach (var _ in agent.RunTurnAsync(conversation, "procura a primeira", new ToolContext("t", null))) { }
+        await foreach (var _ in agent.RunTurnAsync(conversation, "procura a segunda", new ToolContext("t", null))) { }
 
         var last = engine.Requests.Last();
         Assert.Equal(3, last.Messages.Count); // primeira, Certo., segunda
         Assert.Equal(engine.Requests[0].Messages[0].Content, last.Messages[0].Content); // o que já foi lido não muda (cache do modelo)
         Assert.EndsWith("</nota>", last.Messages[2].Content);
-        Assert.StartsWith("segunda\n", last.Messages[2].Content);
+        Assert.StartsWith("procura a segunda\n", last.Messages[2].Content);
         // O prompt de sistema é idêntico entre turnos (cache do modelo).
         Assert.Equal(engine.Requests[0].SystemPrompt, last.SystemPrompt);
+    }
+
+    [Fact]
+    public async Task Mesma_ferramenta_repetida_para_na_segunda()
+    {
+        var engine = new ScriptedEngine(_ => [new ToolCallsRequested([new ToolCall("c", "echo", """{"text":"oi"}""")])]);
+        var tool = new EchoTool();
+        var events = new List<AgentEvent>();
+        await foreach (var e in CreateAgent(engine, tool).RunTurnAsync(new Conversation("t"), "procura isso", new ToolContext("t", null)))
+            events.Add(e);
+
+        Assert.Equal(1, tool.Calls);
+        Assert.StartsWith("Procurei, mas não consegui", events.OfType<AgentTurnCompleted>().Single().Text);
+    }
+
+    [Theory]
+    [InlineData("Pode testar à vontade.", "Pode testar à vontade.")]
+    [InlineData("Testando você!", "Não entendi bem. Me fala de outro jeito?")] // insistiu no eco
+    public async Task Papagaio_nunca_vira_voz_nem_historico(string second, string expected)
+    {
+        var n = 0;
+        var engine = new ScriptedEngine(_ => [new TextDelta(n++ == 0 ? "Testando você!" : second)], _ => [new TextDelta(second)]);
+        var conversation = new Conversation("t");
+        var events = new List<AgentEvent>();
+        await foreach (var e in CreateAgent(engine, new EchoTool()).RunTurnAsync(conversation, "Eu estou testando você!", new ToolContext("t", null)))
+            events.Add(e);
+
+        Assert.Equal(expected, events.OfType<AgentTurnCompleted>().Single().Text);
+        Assert.Equal(expected, string.Join(" ", events.OfType<AgentSentence>().Select(s => s.Text)));
+        Assert.DoesNotContain(conversation.Snapshot(50), m => m.Content == "Testando você!");
     }
 
     [Fact]

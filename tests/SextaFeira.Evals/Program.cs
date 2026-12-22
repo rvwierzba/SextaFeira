@@ -37,10 +37,11 @@ foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsW
     var conversation = new Conversation(c.Name);
     var log = new List<string>();
     var turn = new Turn("", [], false);
+    var text0 = 0; // só a primeira fala chama pelo nome, como numa conversa por voz
     foreach (var said in c.Says)
     {
         var (sw, calls, asked, text, first) = (Stopwatch.StartNew(), new List<Call>(), false, "", -1.0);
-        await foreach (var e in agent.RunTurnAsync(conversation, said, new ToolContext(c.Name, null)))
+        await foreach (var e in agent.RunTurnAsync(conversation, said, new ToolContext(c.Name, null), addressed: text0++ == 0))
         {
             if (first < 0 && e is AgentTextDelta or AgentApprovalRequested) first = first < 0 ? sw.Elapsed.TotalSeconds : first;
             if (e is AgentToolStarted t) calls.Add(new Call(t.Name, t.Arguments));

@@ -155,7 +155,9 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | Situação | O que acontece |
 |---|---|
 | Chamou pelo nome, no começo ("Sexta-Feira, ...") ou no fim ("..., Sexta-Feira?") | responde |
-| Falou até 15 s depois de uma resposta, sem o nome | responde; o modelo ainda pode concluir que era conversa com outra pessoa e ficar quieto |
+| Falou até 15 s depois de uma resposta, sem o nome | responde; num pedido, o modelo ainda pode concluir que era conversa com outra pessoa e ficar quieto |
+| Pergunta, pedido ou fala com "você" até 2 min depois, sem o nome | responde |
+| Repetiu algo que ela tinha ignorado | responde |
 | Fez uma pausa no meio da frase | junta as duas partes em um pedido só |
 | "Para", "chega", "deixa pra lá" enquanto ela fala | para na hora |
 | Outra conversa enquanto ela responde | ignora e continua falando |

@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.6.1] - 2026-12-22
+
+**Correção**
+- Ela ficava presa repetindo a fala da pessoa ("Testando você!"). Resposta que ecoa a fala ou repete uma anterior agora é descartada antes de virar voz e pedida de novo.
+- Papo solto ganhou modo próprio no modelo local: instruções curtas, exemplos de conversa e mais variação, sem ferramentas. Exige `OLLAMA_NUM_PARALLEL=2`.
+- Perguntas feitas logo depois da janela de 15 s eram ignoradas em silêncio, e a resposta antiga continuava na tela. Agora ela responde por até 2 min, e a tela avisa quando ignora.
+- "Você está conectada à minha conta Google?" é respondida pelo código, com o estado real.
+- Pedidos simples passam pelo código também sem o nome dela, dentro da conversa.
+- A mesma ferramenta não roda duas vezes com os mesmos dados na mesma fala (chegou a pesquisar por 60 s).
+- Curiosidades vêm de pesquisa, e respostas do modelo local têm limite de frases: ele inventava textos longos.
+- Pesquisar algo que só apareceu num texto de fora (site, código) pede o "sim".
+
 ## [v3.6.0] - 2026-12-22
 
 **Novo**

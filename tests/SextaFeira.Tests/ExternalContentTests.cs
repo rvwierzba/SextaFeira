@@ -71,7 +71,7 @@ public class ExternalContentTests
     [Fact]
     public async Task Ler_outro_email_ou_ver_o_clima_continua_livre()
     {
-        Assert.False(await AskedYes(Agent(Call("gmail__get_thread"), Call("gmail__get_thread"), Call("get_weather")), "lê os e-mails"));
+        Assert.False(await AskedYes(Agent(Call("gmail__get_thread", """{"threadId":"a"}"""), Call("gmail__get_thread", """{"threadId":"b"}"""), Call("get_weather")), "lê os e-mails"));
         Assert.Equal(3, _ran.Count);
     }
 

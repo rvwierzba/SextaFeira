@@ -20,6 +20,7 @@ public class IntentsTests
     [InlineData("bota na lista de mercado: sabão", "manage_list add | mercado | sabão")]
     [InlineData("Tira o café da lista de compras", "manage_list remove | compras | café")]
     [InlineData("Você pode remover arroz e feijão da lista do mercado?", "manage_list remove | mercado | arroz;feijão")]
+    [InlineData("me conta uma curiosidade sobre o mar", "web_search curiosidade sobre o mar")]
     [InlineData("cancela esse timer", "cancel_reminder")]
     [InlineData("Me lembra amanhã às oito da manhã de tomar o remédio.", "set_reminder tomar o remédio | 2026-12-23T08:00")]
     [InlineData("me lembra de pagar a conta de luz sexta-feira às três da tarde", "set_reminder pagar a conta de luz | 2026-12-25T15:00")]
@@ -55,7 +56,6 @@ public class IntentsTests
 
     [Theory]
     [InlineData("oi, tudo bem?")]
-    [InlineData("me conta uma curiosidade sobre o mar")]
     [InlineData("lembra que eu tenho dentista amanhã às oito")] // pode ser lembrete
     [InlineData("lembra que dia é o aniversário dela?")]
     [InlineData("me lembra todo dia às oito de tomar água")] // repetição ela não tem

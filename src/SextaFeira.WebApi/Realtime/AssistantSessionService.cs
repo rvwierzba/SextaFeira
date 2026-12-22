@@ -18,6 +18,8 @@ public sealed class DeviceInfo
     public bool MicActive { get; set; }
     public DateTime ConnectedAtUtc { get; init; } = DateTime.UtcNow;
     public DateTime FollowUpUntilUtc { get; set; } = DateTime.MinValue;
+    public string LastIgnored { get; set; } = "";
+    public DateTime IgnoredAtUtc { get; set; } = DateTime.MinValue;
     /// <summary>O que este dispositivo está falando agora e até quando, no máximo, deve durar.</summary>
     public string SpokenText { get; set; } = "";
     /// <summary>Última coisa que falou, mesmo que já tenha terminado (o eco chega ao servidor depois).</summary>
@@ -238,6 +240,9 @@ public sealed class AssistantSessionService
         }
     }
 
+    /// <summary>Depois que a janela fecha, por quanto tempo uma pergunta ou pedido ainda vale sem o nome.</summary>
+    private static readonly TimeSpan RecentConversation = TimeSpan.FromMinutes(2);
+
     private async Task ProcessUtteranceAsync(string connectionId, byte[] pcm16, DateTime startedUtc, bool overSpeaker)
     {
         if (!_devices.TryGetValue(connectionId, out var device)) return;
@@ -283,7 +288,10 @@ public sealed class AssistantSessionService
             CanContinueTurn: active is { Acted: false } && active.Device == device && !speaking,
             SpokenNow: speaking ? device.SpokenText : overSpeaker ? device.LastSpoken : "",
             HeardOverSpeaker: overSpeaker,
-            InConversation: speaking || overSpeaker || active?.Device == device));
+            InConversation: speaking || overSpeaker || active?.Device == device,
+            RecentConversation: DateTime.UtcNow - device.FollowUpUntilUtc < RecentConversation,
+            LastIgnored: DateTime.UtcNow - device.IgnoredAtUtc < TimeSpan.FromSeconds(40) ? device.LastIgnored : ""));
+        (device.LastIgnored, device.IgnoredAtUtc) = decision.Reason == ConversationGate.NoWakeWord ? (text, DateTime.UtcNow) : ("", DateTime.MinValue);
         _logger.LogInformation("[{Device}] decisão: {Action} {Reason}", device.Name, decision.Action, decision.Reason);
 
         switch (decision.Action)

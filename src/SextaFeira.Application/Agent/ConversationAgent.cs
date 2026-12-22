@@ -103,7 +103,7 @@ public sealed class ConversationAgent
         else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
         var waitSaid = false;
-        if (pending == null && addressed && Understand(conversation, mark, userText) is { } quick)
+        if (pending == null && Understand(conversation, mark, userText) is { } quick)
         {
             var reply = quick.Reply;
             var (toolName, argsJson, empty) = (quick.Tool, quick.ArgumentsJson, quick.Empty);
@@ -124,7 +124,7 @@ public sealed class ConversationAgent
                 var isEmpty = ok && empty != null && FirstId(output, "") == null && output.Length < 200;
                 var seen = _router.ResolveActive().IsLocal ? LimitForLocal(output) : output;
                 conversation.Add(AgentMessage.Assistant("", [call]));
-                conversation.Add(AgentMessage.ToolResult(call, quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) : seen));
+                conversation.Add(AgentMessage.ToolResult(call, quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) + (ok && !isEmpty && empty != null && quick.Open == null ? Found : "") : seen));
                 empty = null; // só a busca pode voltar vazia; o texto aberto depois não tem id
                 // Com erro, o modelo explica; com resultado para contar, também.
                 reply = isEmpty ? quick.Empty : ok && !quick.Tell ? output : null;
@@ -156,13 +156,24 @@ public sealed class ConversationAgent
 
         var retriedWithoutTools = false;
         var nudged = false;
+        var recent = Parrot.Recent(conversation.All().Take(mark).ToList());
+        var casual = pending == null && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && SmallTalk.Is(userText, tools, conversation.All().Take(mark).ToList());
+        var ran = new HashSet<string>(); // o que já rodou nesta fala
+        var casualPrompt = SmallTalk.Prompt(settings);
+        var maxSentences = SmallTalk.MaxSentences(userText);
+        var limit = maxSentences + 2; // fora do papo
+        var parroted = false; // já pediu outra resposta por causa de repetição
         (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
 
         for (var round = 0; round <= MaxToolRounds; round++)
         {
-            var request = new ChatRequest(systemPrompt, WithNotes(conversation.Snapshot(HistoryLimit), nudged && round > 0 ? Nudge : null),
-                round < MaxToolRounds ? toolSpecs : [], Temperature: engine.IsLocal ? 0.3 : 0.6); // modelo pequeno inventa menos com pouca variação
+            var chatting = casual && engine.IsLocal;
+            var nudge = parroted ? NoParrot : nudged && round > 0 ? Nudge : null;
+            var history = conversation.Snapshot(HistoryLimit);
+            // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
+            var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history) : WithNotes(history, nudge),
+                round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.8 : 0.6 : engine.IsLocal && !parroted ? 0.3 : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
             var splitter = new SentenceSplitter();
             var roundText = new StringBuilder();
             List<ToolCall>? toolCalls = null;
@@ -170,10 +181,13 @@ public sealed class ConversationAgent
             Exception? failure = null;
             // Só na primeira rodada, e só se a pessoa não chamou pelo nome.
             var marker = new IgnoreMarker(enabled: !addressed && round == 0);
+            var holding = engine.IsLocal && round == 0; // até saber que não é repetição
+            var heldBack = "";
 
             await using (var enumerator = engine.StreamChatAsync(request, ct).GetAsyncEnumerator(ct))
             {
-                while (true)
+                var enough = false;
+                while (!enough)
                 {
                     ChatEvent evt;
                     try
@@ -190,6 +204,23 @@ public sealed class ConversationAgent
                             if (ttft < 0) ttft = total.Elapsed.TotalMilliseconds;
                             var visible = marker.Push(d.Text);
                             if (visible.Length == 0) break;
+                            if (holding)
+                            {
+                                heldBack += visible;
+                                if (Parrot.MustHold(heldBack, recent)) break;
+                                if (chatting && !parroted && Parrot.StartsAlike(heldBack, userText, recent)) { enough = true; break; }
+                                (visible, heldBack, holding) = (heldBack, "", false);
+                            }
+                            if (chatting)
+                            {
+                                visible = SmallTalk.WithoutEmoji(visible);
+                            }
+                            if (engine.IsLocal)
+                            {
+                                // O modelo pequeno se estende e, quanto mais fala, mais inventa.
+                                var cut = SmallTalk.CutAt(roundText + visible, chatting ? maxSentences : limit);
+                                if (cut >= 0) (visible, enough) = (visible[..Math.Clamp(cut - roundText.Length, 0, visible.Length)], true);
+                            }
                             roundText.Append(visible);
                             yield return new AgentTextDelta(visible);
                             foreach (var sentence in splitter.Push(visible))
@@ -217,7 +248,21 @@ public sealed class ConversationAgent
                 yield return new AgentIgnored();
                 yield break;
             }
-            if (marker.Flush() is { Length: > 0 } held)
+            var held = heldBack + marker.Flush();
+            if (chatting) held = SmallTalk.WithoutEmoji(held);
+            if (holding && failure == null && toolCalls is not { Count: > 0 })
+            {
+                var echo = Parrot.Echoes(held, userText);
+                if (!parroted && (echo || Parrot.Repeats(held, userText, recent) || chatting && Parrot.StartsAlike(held, userText, recent)))
+                {
+                    _logger.LogInformation("Resposta repetida; pedindo outra.");
+                    parroted = true;
+                    round--;
+                    continue;
+                }
+                if (echo) held = "Não entendi bem. Me fala de outro jeito?"; // nem assim: melhor perguntar do que ecoar
+            }
+            if (held.Length > 0)
             {
                 roundText.Append(held);
                 yield return new AgentTextDelta(held);
@@ -276,13 +321,15 @@ public sealed class ConversationAgent
                 EngineId = engineState?.EngineId
             });
             // Modelo pequeno às vezes anuncia ("vou checar") e para por aí. Uma cobrança resolve.
-            if (finished && failure == null && !nudged && round == 0 && toolSpecs.Count > 0 && EndsInPromise(roundText.ToString()))
+            if (finished && failure == null && !chatting && !nudged && round == 0 && toolSpecs.Count > 0 && EndsInPromise(roundText.ToString()))
             {
                 nudged = true;
                 spokenText.Append(' ');
+                yield return new AgentTextDelta(" ");
                 continue;
             }
             if (finished) break;
+            casual = false; // usou ferramenta: o papo não vê resultados
             if (spokenText.Length > 0 && !char.IsWhiteSpace(spokenText[^1])) spokenText.Append(' ');
 
             ApprovalRequest? asked = null;
@@ -294,6 +341,13 @@ public sealed class ConversationAgent
                 {
                     asked = request2;
                     _pending = new PendingAction(conversation.Id, -1, tool, callArgs, DateTime.UtcNow.AddMinutes(3));
+                }
+                // Modelo pequeno pode pedir a mesma busca sem parar: 60 s mudo. O resultado não vai mudar.
+                if (asked == null && !ran.Add($"{call.Name} {ParseArgs(call)}"))
+                {
+                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: já foi feita agora há pouco."));
+                    direct = Stuck;
+                    continue;
                 }
                 if (asked != null)
                 {
@@ -362,7 +416,27 @@ public sealed class ConversationAgent
         var before = conversation.All().Take(mark).ToList();
         if (before is [.., { Role: Roles.User } asked, { Role: Roles.Assistant, Content: Intents.AskHour }] && Intents.Match(CompleteHour(asked.Content, userText), now, Has) is { Tool: "set_reminder" } complete)
             return complete;
+        if (Connections(userText) is { } connected) return new QuickCommands.Quick(connected);
         return QuickCommands.Match(userText, now) ?? Intents.Match(userText, now, Has);
+    }
+
+    private static readonly (string Source, string Name, string[] Words)[] Services =
+        [("mcp:gmail", "Gmail", ["gmail", "email", "mail"]), ("mcp:agenda", "Google Agenda", ["agenda", "calendario"]), ("mcp:notion", "Notion", ["notion"]), ("mcp:github", "GitHub", ["github"])];
+
+    /// <summary>"Você está conectada à minha conta Google?" O código sabe; o modelo pequeno chuta.</summary>
+    private string? Connections(string said)
+    {
+        var t = WakeWord.Normalize(said);
+        if (!System.Text.RegularExpressions.Regex.IsMatch(t, @"\b(esta|ta|estao|voce|ja|quais|que|tem) (\w+ ){0,3}(conectad[oa]s?|ligad[oa] (a|ao|na|no|com))\b")) return null;
+        var words = t.Split(' ');
+        var google = words.Contains("google");
+        var on = _tools.GetAll().Select(x => x.Source).ToHashSet();
+        var asked = Services.Where(s => google ? s.Name is "Gmail" or "Google Agenda" : s.Words.Any(words.Contains)).ToList();
+        if (asked.Count == 0) { if (!words.Any(w => w.StartsWith("servic") || w.StartsWith("conta") || w == "quais")) return null; asked = [.. Services]; }
+        var (yes, no) = (asked.Where(s => on.Contains(s.Source)).Select(s => s.Name).ToList(), asked.Where(s => !on.Contains(s.Source)).Select(s => s.Name).ToList());
+        static string Join(List<string> l) => l.Count < 2 ? string.Concat(l) : $"{string.Join(", ", l[..^1])} e {l[^1]}";
+        if (yes.Count == 0) return $"Ainda não. Para conectar, diga: conecta {asked[0].Name}.";
+        return $"Sim, estou conectada ao {Join(yes)}.{(no.Count > 0 && (google || asked.Count < Services.Length) ? $" Ao {Join(no)}, ainda não." : "")}";
     }
 
     private static string CompleteHour(string request, string hour)
@@ -371,7 +445,7 @@ public sealed class ConversationAgent
         return $"{request.TrimEnd('.', '!', '?', ' ')} {(WakeWord.Normalize(h).Split(' ')[0] is "as" or "a" or "ao" or "pelas" or "pela" or "la" or "meio" or "meia" or "daqui" or "em" ? "" : "às ")}{h.ToLowerInvariant()}";
     }
 
-    private string? _anchored;
+    private readonly Dictionary<bool, string> _anchored = []; // por modo: papo e tarefas
     private int HistoryLimit => _router.ResolveActive().IsLocal ? MaxLocalHistoryMessages : MaxHistoryMessages;
 
     private static string WaitPhrase(string tool) => tool.StartsWith("gmail__") ? "Vou olhar seus e-mails." : tool == "web_search" ? "Vou pesquisar." : "Só um instante.";
@@ -405,14 +479,20 @@ public sealed class ConversationAgent
         var specs = tools.Select(t => t.Spec).ToList();
         // O modelo só guarda pontos de retomada no fim do que leu. Ler antes só as instruções deixa um ali: sem ele,
         // abrir outra conversa ou cortar o começo desta relê tudo (50 s em vez de 4).
-        var key = $"{engine.CurrentModel}\n{system}\n{string.Join('\n', specs.Select(t => t.Name))}";
-        if (fresh || _anchored != key)
+        if (fresh) _anchored.Clear();
+        // O papo primeiro: é curto e o mais provável. Cada modo tem o próprio espaço no Ollama (OLLAMA_NUM_PARALLEL=2).
+        foreach (var chat in new[] { true, false })
         {
-            _anchored = null;
-            await foreach (var _ in engine.StreamChatAsync(new ChatRequest(system, [AgentMessage.User("ok")], specs, MaxTokens: 1), ct)) { }
-            _anchored = key;
+            var request = new ChatRequest(chat ? SmallTalk.Prompt(_settings.Current) : system, chat ? SmallTalk.Messages([AgentMessage.User("ok")]) : [AgentMessage.User("ok")], chat ? [] : specs, MaxTokens: 1, Casual: chat);
+            var key = $"{engine.CurrentModel}\n{request.SystemPrompt}\n{string.Join('\n', request.Tools.Select(t => t.Name))}";
+            if (_anchored.GetValueOrDefault(chat) != key)
+            {
+                _anchored.Remove(chat);
+                await foreach (var _ in engine.StreamChatAsync(request, ct)) { }
+                _anchored[chat] = key;
+            }
+            await foreach (var _ in engine.StreamChatAsync(request with { Messages = chat ? SmallTalk.Messages(next.Snapshot(HistoryLimit)) : WithNotes(next.Snapshot(HistoryLimit)) }, ct)) { }
         }
-        await foreach (var _ in engine.StreamChatAsync(new ChatRequest(system, WithNotes(next.Snapshot(HistoryLimit)), specs, MaxTokens: 1), ct)) { }
     }
 
     private async Task<(bool Ok, string Output)> ExecuteToolAsync(ToolCall call, IReadOnlyList<ITool> offered, ToolContext context, CancellationToken ct)
@@ -447,6 +527,12 @@ public sealed class ConversationAgent
             && !values.All(v => all.Any(m => (Read(m) || m.Role == Roles.User) && m.Content.Contains(v, StringComparison.Ordinal))))
             return Ask("abrir um endereço que pode levar seus dados para fora. Cuidado, parece golpe");
 
+        // Uma pesquisa também leva dados para fora: código, valor ou site que só o texto lido trazia, e a pessoa não falou.
+        if (tool.Spec.Name == "web_search" && values.SelectMany(v => v.Split([' ', '"', ',', ':', '/', '='], StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim('.', '?', '!'))
+            .Any(w => (w.Count(char.IsDigit) >= 4 || w.Contains('.') || w.Contains('@')) && all.Any(m => Read(m) && Elsewhere(m) && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))
+                && !all.Any(m => m.Role == Roles.User && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))))
+            return Ask("pesquisar na internet algo que veio de um texto de fora. Cuidado, parece golpe");
+
         var exposed = all.Skip(turnStart).Any(m => ExternalContent.IsIn(m.Note) || Read(m) && Elsewhere(m))
             || tool.Caution != Caution.None && all.Any(m => ExternalContent.IsIn(m.Note) || Read(m) && (tool.Caution == Caution.AfterExternalContent || SourceOf(m.ToolName) != "" && SourceOf(m.ToolName) != SourceOf(tool.Spec.Name)));
         return exposed ? Ask() : null;
@@ -457,6 +543,8 @@ public sealed class ConversationAgent
     /// <summary>"gmail" em gmail__search_threads; vazio nas embutidas.</summary>
     private static string SourceOf(string? tool) => tool?.IndexOf("__", StringComparison.Ordinal) is > 0 and var i ? tool[..i] : "";
 
+    private const string Stuck = "Procurei, mas não consegui resolver isso. Me diz de outro jeito o que você precisa?";
+    private const string Found = "\nA busca ACHOU: diga de quem é e o assunto.";
     private const string OnlySnippets = "\nAqui há só o começo de cada um. A pessoa pediu para LER: chame agora a ferramenta que abre o texto, com o id.";
 
     /// <summary>"Lê o e-mail da Marina": o trecho da busca não basta, e o modelo pequeno se contentava com ele.</summary>
@@ -526,6 +614,7 @@ public sealed class ConversationAgent
         return !t.EndsWith('?') && Promise.IsMatch(t[(t.TrimEnd('.', '!', '…').LastIndexOfAny(['.', '!', '?']) + 1)..]);
     }
 
+    private const string NoParrot = "<nota>não repita a fala da pessoa nem algo que você já disse: reaja com suas palavras, como numa conversa</nota>";
     private const string Nudge = "<nota>você anunciou, mas não fez: chame a ferramenta agora, sem repetir o anúncio</nota>";
     private static readonly System.Text.RegularExpressions.Regex Promise = new(
         @"\b(vou|deixa eu|deixe-me|estou|t[oô])\s+(já\s+)?(dar uma olhada|te (dizer|mostrar|contar)|(che[cg]|verifica|confer|mostra|pega|ver\b|vendo\b|ler\b|lendo\b|olha|busca|procura|pesquisa|consulta|abri|coloca|adiciona|tira|remove|marca|cria|anota|guarda)\w*)",

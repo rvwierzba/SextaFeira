@@ -30,7 +30,11 @@ public sealed record GateContext(
     /// <summary>A gravação começou enquanto o alto-falante deste dispositivo tocava a voz dela.</summary>
     bool HeardOverSpeaker = false,
     /// <summary>A conversa em andamento é com este dispositivo (é a vez dela, ou ela acabou de falar por ele).</summary>
-    bool InConversation = false);
+    bool InConversation = false,
+    /// <summary>A janela já fechou, mas a última resposta dela por este dispositivo foi há pouco.</summary>
+    bool RecentConversation = false,
+    /// <summary>A última fala ignorada, se foi agora há pouco.</summary>
+    string LastIgnored = "");
 
 /// <summary>Decide, sem LLM e de forma testável, o que fazer com cada fala transcrita.</summary>
 public static class ConversationGate
@@ -71,7 +75,26 @@ public static class ConversationGate
         }
 
         if (!c.RequireWakeWord || c.InFollowUpWindow) return new(GateAction.Respond, text);
-        return new(GateAction.Ignore, text, Reason: "sem palavra de ativação");
+        // Quem estava conversando não percebe que uma janela fechou: ignorar um "você está conectada?" parece defeito.
+        if (c.RecentConversation && SpeaksToHer(text)) return new(GateAction.Respond, text);
+        // Repetiu o que foi ignorado: era com ela.
+        if (c.LastIgnored.Length > 0 && WakeWord.Normalize(text).Split(' ').Length >= 3 && Parrot.Similar(text, c.LastIgnored)) return new(GateAction.Respond, text);
+        return new(GateAction.Ignore, text, Reason: NoWakeWord);
+    }
+
+    public const string NoWakeWord = "sem palavra de ativação";
+
+    private static readonly HashSet<string> Openers =
+    [
+        "me", "qual", "quais", "quanto", "quanta", "quantos", "quantas", "quem", "onde", "quando", "como", "por", "porque", "que", "o que",
+        "pesquisa", "procura", "abre", "le", "coloca", "bota", "tira", "anota", "adiciona", "cria", "lembra", "cancela", "conecta", "repete", "explica", "conta", "fala", "manda",
+    ];
+
+    /// <summary>Fala dirigida a alguém: tem "você", ou começa como pergunta ou pedido.</summary>
+    private static bool SpeaksToHer(string text)
+    {
+        var w = WakeWord.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        return w.Length >= 3 && (w.Any(x => x is "voce" or "vc" or "ce" or "contigo") || Openers.Contains(w[0]) || Openers.Contains($"{w[0]} {w[1]}"));
     }
 
     /// <summary>Parcela das palavras ouvidas que ela mesma está dizendo, tolerando erros de transcrição.</summary>

@@ -80,9 +80,11 @@ public sealed class OllamaEngine : IChatEngine
                 // Com o padrão (1024), relia tudo a cada fala: 30 s em vez de 2 s.
                 ["num_batch"] = 64,
                 // O Qwen vem com 1.5, que castiga repetir nomes e números: atrapalha ferramentas e contas.
-                ["presence_penalty"] = 0,
+                // No papo é o contrário: sem ele, empaca na mesma frase.
+                ["presence_penalty"] = request.Casual ? 0.6 : 0,
             },
         };
+        if (request.Casual) (body["options"]!["top_p"], body["options"]!["top_k"]) = (0.8, 20); // recomendação do Qwen para conversa
         if (request.Tools.Count > 0) body["tools"] = BuildTools(request.Tools);
         // Modelos com raciocínio (qwen3, deepseek-r1...) ficam lentos demais para voz; desliga o "pensar".
         if (IsThinkingModel(s.Model)) body["think"] = false;
