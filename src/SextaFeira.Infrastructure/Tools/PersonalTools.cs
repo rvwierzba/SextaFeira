@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Storage;
@@ -21,22 +22,23 @@ public static class PersonalTools
             {
                 if (a.Int("seconds") is not { } seconds || seconds is < 1 or > 86400) return Text("Erro: duração inválida. Use de 1 segundo a 24 horas.");
                 var r = reminders.Add(a.Str("label") ?? "", clock.GetUtcNow().AddSeconds(seconds), true, ctx.DeviceId);
-                return Text($"Timer de {seconds} segundos iniciado; termina às {Local(r.DueAt):HH:mm:ss}.");
-            });
+                return Text($"Timer de {Duration(seconds)} iniciado{(r.Text.Length > 0 ? $": {r.Text}" : "")}.");
+            }) { AnswersDirectly = true };
 
         yield return new FunctionTool("builtin", "set_reminder",
             "Cria um lembrete para uma data e hora. Você avisa em voz alta na hora.",
             """{"type":"object","properties":{"text":{"type":"string","description":"o que lembrar"},"when":{"type":"string","description":"data e hora local no formato AAAA-MM-DDTHH:MM, calculada a partir da hora atual do contexto"}},"required":["text","when"]}""",
             (a, ctx, _) =>
             {
-                if (!DateTime.TryParse(a.Required("when"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when))
+                if (!DateTime.TryParse(Regex.Replace(a.Required("when"), @"(\d{1,2})h(\d{2})$", "$1:$2"), CultureInfo.InvariantCulture, DateTimeStyles.None, out var when))
                     return Text("Erro: data inválida. Use AAAA-MM-DDTHH:MM.");
+                if (!MentionsHour(ctx.UserText)) return Text("Erro: a pessoa não disse a hora e você não pode inventar. Pergunte a que horas.");
                 when = DateTime.SpecifyKind(when, DateTimeKind.Unspecified);
                 var due = new DateTimeOffset(when, SystemPromptBuilder.BrasiliaTimeZone.GetUtcOffset(when));
                 if (due <= clock.GetUtcNow()) return Text($"Erro: {when:dd/MM HH:mm} já passou. Agora são {Local(clock.GetUtcNow()):dd/MM/yyyy HH:mm}.");
                 reminders.Add(a.Required("text"), due, false, ctx.DeviceId);
-                return Text($"Lembrete criado para {when.ToString("dddd, d 'de' MMMM, HH:mm", PtBr)}.");
-            });
+                return Text($"Combinado, eu te lembro {Day(when)} às {when.ToString(when.Minute == 0 ? "H'h'" : "H'h'mm", PtBr)}: {a.Required("text")}.");
+            }) { AnswersDirectly = true };
 
         yield return new FunctionTool("builtin", "list_reminders", "Mostra os timers e lembretes pendentes.", FunctionTool.NoParams,
             (_, _, _) =>
@@ -44,11 +46,11 @@ public static class PersonalTools
                 var items = reminders.List();
                 return Text(items.Count == 0 ? "Nenhum timer ou lembrete pendente."
                     : string.Join("\n", items.Select(r => $"- id {r.Id}: {(r.IsTimer ? "timer " : "")}{r.Text} — {Local(r.DueAt).ToString("ddd dd/MM HH:mm:ss", PtBr)}")));
-            });
+            }) { Harmless = true };
 
         yield return new FunctionTool("builtin", "cancel_reminder", "Cancela um timer ou lembrete pelo id (veja list_reminders).",
             """{"type":"object","properties":{"id":{"type":"string"}},"required":["id"]}""",
-            (a, _, _) => Text(reminders.Remove(a.Required("id")) ? "Cancelado." : "Erro: não existe lembrete com esse id. Use list_reminders."));
+            (a, _, _) => Text(reminders.Remove(a.Required("id")) ? "Cancelado." : "Erro: não existe lembrete com esse id. Use list_reminders.")) { AnswersDirectly = true };
 
         yield return new FunctionTool("builtin", "manage_list",
             "Listas do usuário (compras, tarefas...): mostrar, adicionar, remover itens ou esvaziar.",
@@ -71,15 +73,32 @@ public static class PersonalTools
                         var removed = items.SelectMany(i => lists.Remove(list, i)).ToList();
                         if (removed.Count == 0) return Text($"Erro: não achei isso na lista {list}. Ela tem: {string.Join(", ", lists.Get(list))}.");
                         break;
-                    case "clear": lists.Clear(list); return Text($"Lista {list} esvaziada.");
+                    case "clear": lists.Clear(list); return Text($"Esvaziei a lista de {list}.");
                     case "show": break;
                     default: return Text("Erro: informe os itens.");
                 }
                 var now = lists.Get(list);
-                return Text(now.Count == 0 ? $"A lista {list} está vazia." : $"Lista {list}: {string.Join(", ", now)}.");
+                if (now.Count == 0) return Text($"A lista de {list} está vazia.");
+                var done = action switch { "add" => $"Coloquei {Join(items)}. ", "remove" => "Tirei. ", _ => "" };
+                return Text($"{done}Na lista de {list}: {Join(now)}.");
             },
-            approval: a => a.Str("action") == "clear" ? $"esvaziar a lista {a.Str("list")}" : null);
+            approval: a => a.Str("action") == "clear" ? $"esvaziar a lista de {a.Str("list")}" : null) { AnswersDirectly = true };
     }
+
+    private static readonly Regex HourCue = new(
+        @"\d|\b(uma|duas|tres|quatro|cinco|seis|sete|oito|nove|dez|onze|doze|treze|quatorze|catorze|quinze|dezesseis|dezessete|dezoito|dezenove|vinte|meio dia|meia noite|horas?|minutos?|manha|tarde|noite|cedo|madrugada|almoco)\b",
+        RegexOptions.Compiled);
+
+    /// <summary>Texto vazio = chamada sem fala por trás (testes, outras telas): não há o que conferir.</summary>
+    internal static bool MentionsHour(string userText) => userText.Length == 0 || HourCue.IsMatch(WakeWord.Normalize(userText));
+
+    private static string Duration(int seconds) => Join(new[] { (seconds / 3600, "hora"), (seconds / 60 % 60, "minuto"), (seconds % 60, "segundo") }
+        .Where(p => p.Item1 > 0).Select(p => $"{p.Item1} {p.Item2}{(p.Item1 > 1 ? "s" : "")}").ToList());
+
+    private static string Day(DateTime when) => when.ToString("dddd, d 'de' MMMM,", PtBr);
+
+    private static string Join(IReadOnlyList<string> items) =>
+        items.Count < 2 ? string.Concat(items) : $"{string.Join(", ", items.Take(items.Count - 1))} e {items[^1]}";
 
     private static DateTimeOffset Local(DateTimeOffset t) => TimeZoneInfo.ConvertTime(t, SystemPromptBuilder.BrasiliaTimeZone);
     private static Task<string> Text(string s) => Task.FromResult(s);

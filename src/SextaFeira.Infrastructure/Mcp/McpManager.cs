@@ -217,11 +217,14 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
                 throw new InvalidOperationException(string.Join(" ", refused.Content.OfType<TextContentBlock>().Select(t => t.Text)));
             ct.ThrowIfCancellationRequested();
             conn.Client = client;
-            conn.Tools = tools.Select(t => (ITool)new McpTool(name, t)).ToList();
+            var recipe = ServiceCatalog.All.FirstOrDefault(r => r.Id == name);
+            var chosen = tools.Where(t => recipe?.Tools?.ContainsKey(t.Name) == true).ToList();
+            // Se o serviço renomear tudo, é melhor oferecer todas do que nenhuma.
+            conn.Tools = (chosen.Count > 0 ? chosen : tools).Select(t => (ITool)new McpTool(name, t, recipe)).ToList();
             conn.State = "conectado";
-            conn.Detail = $"{tools.Count} ferramentas";
+            conn.Detail = $"{conn.Tools.Count} ferramentas";
             conn.PendingLoginUrl = null;
-            _logger.LogInformation("MCP {Server}: {Count} ferramentas.", name, tools.Count);
+            _logger.LogInformation("MCP {Server}: {Count} ferramentas.", name, conn.Tools.Count);
         }
         catch (Exception ex)
         {
@@ -309,22 +312,29 @@ internal sealed class McpTool : ITool
 {
     private readonly McpClientTool _tool;
     private readonly string _server;
+    private readonly ServiceRecipe? _recipe;
 
-    public McpTool(string server, McpClientTool tool)
+    public McpTool(string server, McpClientTool tool, ServiceRecipe? recipe = null)
     {
         _tool = tool;
         _server = server;
+        _recipe = recipe;
         Source = "mcp:" + server;
         var name = $"{McpManager.Sanitize(server)}__{McpManager.Sanitize(tool.Name)}";
         if (name.Length > 64) name = name[..64];
         var schema = tool.JsonSchema.ValueKind == JsonValueKind.Object
             ? tool.JsonSchema
             : JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement;
-        Spec = new ToolSpec(name, string.IsNullOrWhiteSpace(tool.Description) ? tool.Name : tool.Description, schema);
+        var description = recipe?.Tools?.GetValueOrDefault(tool.Name) ?? tool.Description;
+        Spec = new ToolSpec(name, string.IsNullOrWhiteSpace(description) ? tool.Name : description, KeepParameters(schema, recipe?.Parameters));
+        Topics = recipe?.Topics ?? [];
     }
 
     public ToolSpec Spec { get; }
     public string Source { get; }
+    public IReadOnlyList<string> Topics { get; }
+    /// <summary>Fora do catálogo não se sabe o que faz: pode buscar um endereço, por exemplo.</summary>
+    public Caution Caution => _recipe == null ? Caution.AfterPrivateContent : Caution.None;
 
     /// <summary>
     /// Só o que o serviço declara como leitura roda direto. Os outros rótulos não bastam: o Google marca como
@@ -337,7 +347,8 @@ internal sealed class McpTool : ITool
     {
         var args = new Dictionary<string, object?>();
         if (arguments.ValueKind == JsonValueKind.Object)
-            foreach (var p in arguments.EnumerateObject()) args[p.Name] = p.Value.Clone();
+            foreach (var p in arguments.EnumerateObject().Where(p => _recipe?.Parameters?.Contains(p.Name) != false)) args[p.Name] = p.Value.Clone();
+        foreach (var (key, value) in _recipe?.FixedArguments.GetValueOrDefault(_tool.ProtocolTool.Name) ?? []) args[key] = value;
 
         var result = await _tool.CallAsync(args, cancellationToken: ct);
         var sb = new StringBuilder();
@@ -345,12 +356,42 @@ internal sealed class McpTool : ITool
         {
             switch (block)
             {
-                case TextContentBlock t: sb.AppendLine(t.Text); break;
+                case TextContentBlock t: sb.AppendLine(DropNoise(t.Text, _recipe?.Noise ?? [])); break;
                 case ImageContentBlock: sb.AppendLine("[imagem]"); break;
                 default: sb.AppendLine($"[{block.Type}]"); break;
             }
         }
         var text = sb.ToString().Trim();
         return result.IsError == true ? $"Erro: {text}" : (text.Length == 0 ? "OK." : text);
+    }
+
+    internal static JsonElement KeepParameters(JsonElement schema, string[]? allowed)
+    {
+        if (allowed == null || JsonNode.Parse(schema.GetRawText()) is not JsonObject root || root["properties"] is not JsonObject properties) return schema;
+        foreach (var name in properties.Select(p => p.Key).Where(k => !allowed.Contains(k)).ToList()) properties.Remove(name);
+        return JsonSerializer.SerializeToElement(root);
+    }
+
+    private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    /// <summary>Tira os campos inúteis de um resultado em JSON. Texto comum passa como veio.</summary>
+    internal static string DropNoise(string text, string[] noise)
+    {
+        if (noise.Length == 0 || !text.TrimStart().StartsWith('{')) return text;
+        try
+        {
+            var node = JsonNode.Parse(text);
+            Drop(node);
+            return node!.ToJsonString(Readable);
+        }
+        catch (JsonException) { return text; }
+
+        void Drop(JsonNode? n)
+        {
+            if (n is JsonArray list) foreach (var item in list) Drop(item);
+            if (n is not JsonObject o) return;
+            foreach (var key in noise) o.Remove(key);
+            foreach (var (_, child) in o) Drop(child);
+        }
     }
 }

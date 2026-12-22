@@ -32,6 +32,13 @@ public sealed record AgentMessage(
     public object? EngineState { get; init; }
     public string? EngineId { get; init; }
 
+    /// <summary>
+    /// Contexto do momento da fala (hora, memórias). Fica junto dela até o fim da conversa: mudar o que já foi
+    /// enviado faria o modelo local reler o histórico.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? Note { get; init; }
+
     public static AgentMessage User(string text) => new(Roles.User, text);
     public static AgentMessage Assistant(string text, IReadOnlyList<ToolCall>? calls = null) => new(Roles.Assistant, text, calls);
     public static AgentMessage ToolResult(ToolCall call, string output) => new(Roles.Tool, output, null, call.Id, call.Name);
@@ -83,6 +90,9 @@ public interface IChatEngine
     /// <summary>Faz um pedido mínimo a esse modelo. Devolve o motivo se falhar, ou nulo se respondeu.</summary>
     Task<string?> TryModelAsync(string model, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
+    /// <summary>O modelo está na memória, pronto para responder. Serviços na nuvem estão sempre.</summary>
+    Task<bool> IsLoadedAsync(CancellationToken ct = default) => Task.FromResult(true);
+
     IAsyncEnumerable<ChatEvent> StreamChatAsync(ChatRequest request, CancellationToken ct = default);
 }
 
@@ -92,15 +102,35 @@ public sealed record EngineHealth(bool Available, string Detail, IReadOnlyList<s
 // Ferramentas
 // ─────────────────────────────────────────────────────────────────────────────
 
-public sealed record ToolContext(string ConversationId, string? DeviceId);
+/// <param name="UserText">O que a pessoa acabou de dizer: deixa a ferramenta conferir se o modelo inventou um dado.</param>
+public sealed record ToolContext(string ConversationId, string? DeviceId, string UserText = "");
+
+/// <summary>Quando uma ferramenta inofensiva passa a exigir o "sim".</summary>
+public enum Caution
+{
+    None,
+    /// <summary>Depois de ler um serviço conectado: um endereço pode levar para fora o que estava num e-mail.</summary>
+    AfterPrivateContent,
+    /// <summary>Depois de ler qualquer texto de fora: ele pode querer se gravar na memória.</summary>
+    AfterExternalContent,
+}
 
 public interface ITool
 {
     ToolSpec Spec { get; }
     /// <summary>Origem da ferramenta (ex.: "builtin", "code", "mcp:spotify").</summary>
     string Source { get; }
+    /// <summary>Inícios de palavra que trazem a ferramenta para a conversa. Vazio = sempre oferecida.</summary>
+    IReadOnlyList<string> Topics => [];
     /// <summary>Não nulo quando a ação é sensível (enviar, publicar, apagar): só roda depois do "sim" da pessoa.</summary>
     ApprovalRequest? RequiresApproval(JsonElement arguments) => null;
+    Caution Caution => Caution.None;
+    /// <summary>Só consulta ou calcula: não guarda nada nem manda nada para fora.</summary>
+    bool Harmless => false;
+    /// <summary>O resultado já é uma frase pronta para falar.</summary>
+    bool AnswersDirectly => false;
+    /// <summary>Devolve texto escrito por terceiros, que pode conter ordens maliciosas.</summary>
+    bool ReturnsExternalContent => Source.StartsWith("mcp:", StringComparison.Ordinal);
     Task<string> InvokeAsync(JsonElement arguments, ToolContext context, CancellationToken ct);
 }
 

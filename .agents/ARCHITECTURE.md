@@ -13,9 +13,12 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `ConversationAgent`: um turno = até 6 rodadas LLM → ferramentas → LLM. Emite `AgentSentence` assim que cada frase fica pronta (para a fala começar cedo). Se a engine falhar antes de falar, a próxima da fila assume a mesma rodada. Rodada vazia → tenta de novo sem ferramentas.
   - `ConversationGate`: decide por regras (testáveis, sem LLM) se cada fala é ignorada, só um chamado, "para", continuação de frase ou pedido. `IgnoreMarker`: em falas sem o nome, o modelo pode responder `[IGNORAR]`, que nunca é exibido e desfaz o turno.
   - `Conversation`: histórico; `CloseOpenTurn` garante que toda chamada de ferramenta tenha resposta mesmo se interrompida (as APIs recusam o histórico sem isso).
-  - `ToolSelector`: quais ferramentas entram no turno. `code_*` só quando o USUÁRIO fala do código (nunca por texto vindo da web), e só o que foi oferecido pode ser executado.
-  - `SystemPromptBuilder`: prompt **estático** (persona + regras, cacheável) + **nota de contexto** (hora, dispositivo, memórias) anexada só à última fala do usuário.
-  - `SentenceSplitter`, `SpeechText` (remove markdown), `WakeWord` (fonética + tolerância a 1 letra só no nome completo).
+  - `ToolSelector`: quais ferramentas entram no turno (as de serviços com `Topics`, só quando o assunto aparece). `code_*` só quando o USUÁRIO fala do código (nunca por texto vindo da web), e só o que foi oferecido pode ser executado.
+  - `SystemPromptBuilder`: prompt **estático** (persona + regras, cacheável) + **nota** (`<nota>`: hora, datas citadas já calculadas, memórias, dica do assunto) no fim de cada fala, guardada em `AgentMessage.Note` e nunca alterada depois.
+  - `SkillLibrary` + `Agent/Skills/*.md`: um guia curto por assunto. O texto vai no prompt estático; a `dica` entra na nota quando a fala tem uma palavra de `quando`; `exige` esconde o guia se a ferramenta não existe.
+  - `QuickCommands`: hora, data, timer e leitura de lista sem passar pelo modelo.
+  - `ExternalContent` + `ConversationAgent.Guard`: texto de terceiros e o "sim" obrigatório depois dele (ver SECURITY.md).
+  - `SentenceSplitter`, `SpeechText` (remove markdown e, com `SpokenNumbers`, escreve números, horas e valores por extenso só para a voz), `WakeWord` (fonética + tolerância a 1 letra só no nome completo).
   - `Approval`: ação sensível (`ITool.RequiresApproval`) não roda na hora. O código, não o modelo, escreve a pergunta, reconhece o "sim" e executa exatamente os argumentos mostrados. Só vale a fala seguinte (`PendingAction.Mark` = tamanho do histórico). Ferramenta MCP sem `readOnlyHint` é sempre sensível: os outros rótulos não são confiáveis.
   - `ToolRegistry` (embutidas + MCP; `code_*` somem se `SelfCode.Enabled=false`), `EngineRouter` (fila de cérebros: `auto` = Groq → Gemini → Ollama, sem serviços pagos; quem falha vai para o fim da fila por 30 a 120 s).
 - **Infrastructure**
@@ -45,7 +48,22 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 - `lib/speaker.ts`: fila ordenada de frases; WAV do servidor se houver, senão `speechSynthesis` com a voz preferida.
 - `hooks/useAssistant.ts`: conexão e estados. Falar por cima não corta o áudio no cliente: quem decide é o núcleo (`stopAudio`). `components/hud/BrainSetupCard.tsx`: aparece quando nenhum cérebro está disponível. `components/hud/SettingsPanel.tsx`: tudo configurável.
 
+## Modelo local no processador
+
+Medido num Ryzen 5 5625U sem placa de vídeo, com o Qwen 3.5 4B: lê cerca de 40 tokens por segundo e escreve cerca de 9. As instruções (2.500 tokens) levam mais de um minuto para ler, então tudo gira em torno de **não ler duas vezes**:
+
+- O começo do pedido precisa ser **idêntico byte a byte** entre as falas: prompt estático, ferramentas na mesma ordem, histórico que só cresce (`Conversation.Snapshot` corta em blocos de 12 mensagens, não a cada fala).
+- O Qwen 3.5 só retoma a leitura de pontos salvos. `num_batch: 64` os deixa perto do fim; `LLAMA_ARG_CTX_CHECKPOINTS` diz quantos ficam (50 MB cada).
+- `AssistantSessionService.PrefetchAsync` lê o próximo pedido logo depois de cada resposta e ao trocar de conversa. Para assim que alguém fala.
+- `ITool.AnswersDirectly`: o resultado já é a resposta falada, sem segunda rodada. Só no modelo local.
+- `presence_penalty: 0`: o padrão do Qwen (1,5) atrapalha contas e argumentos de ferramentas.
+- Modelo pequeno anuncia e não faz ("vou checar"): `EndsInPromise` cobra uma vez.
+
+**Avaliação:** `tests/SextaFeira.Evals` usa o agente, o prompt e as definições reais com respostas inventadas; nada da pessoa é tocado. Rode depois de mexer em prompt, guia, ferramenta ou modelo.
+
 ## Como estender
+
+- **Novo guia:** um arquivo curto em `Agent/Skills`. Cada 100 palavras custam uns 4 s na leitura inicial.
 
 - **Nova ferramenta:** adicione um `FunctionTool` em `BuiltinTools.Create` (nome, descrição curta, JSON Schema, handler). Descrições curtas ajudam modelos locais pequenos.
 - **Nova engine:** implemente `IChatEngine` e registre em `Program.cs`; adicione a configuração em `AssistantSettings`.

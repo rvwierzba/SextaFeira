@@ -1,3 +1,4 @@
+using SextaFeira.Infrastructure.Mcp;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -235,6 +236,46 @@ public class ToolTests
         Assert.Equal(2, ToolSelector.Select(all, [AgentMessage.User("muda a cor da esfera no seu código")]).Count);
     }
 
+    private sealed class MailTool : ITool
+    {
+        public ToolSpec Spec { get; } = new("gmail__search_threads", "", JsonDocument.Parse("{}").RootElement);
+        public string Source => "mcp:gmail";
+        public IReadOnlyList<string> Topics => ["mail", "email"];
+        public Task<string> InvokeAsync(JsonElement a, ToolContext c, CancellationToken ct) => Task.FromResult("");
+    }
+
+    [Fact]
+    public void Ferramentas_de_servico_so_entram_quando_o_assunto_aparece()
+    {
+        ITool[] all = [new MailTool()];
+        Assert.Empty(ToolSelector.Select(all, [AgentMessage.User("tudo bem com você?")]));
+        Assert.Single(ToolSelector.Select(all, [AgentMessage.User("tenho e-mail novo?")]));
+        // "E o segundo?" não fala de e-mail, mas continua o assunto.
+        Assert.Single(ToolSelector.Select(all, [AgentMessage.Assistant("", [new ToolCall("1", "gmail__search_threads", "{}")]),
+            AgentMessage.User("quem mandou?"), AgentMessage.User("e o segundo?"), AgentMessage.User("lê pra mim")]));
+    }
+
+    [Fact]
+    public void Esquema_para_o_modelo_local_fica_curto_sem_perder_parametros()
+    {
+        var node = System.Text.Json.Nodes.JsonNode.Parse("""{"title":"X","properties":{"title":{"type":"string","description":"LONGO"},"n":{"type":"integer","format":"int32"}}}""".Replace("LONGO", new string('a', 900)));
+        var json = OllamaEngine.Compact(node)!.ToJsonString();
+        Assert.True(json.Length < 260);
+        Assert.Contains("\"title\":{\"type\":\"string\"", json);
+        Assert.DoesNotContain("int32", json);
+    }
+
+    [Fact]
+    public void Gmail_perde_parametros_e_campos_que_so_ocupam_espaco()
+    {
+        var schema = McpTool.KeepParameters(Json("""{"type":"object","properties":{"query":{"type":"string"},"pageToken":{"type":"string"}}}"""), ["query"]);
+        Assert.Equal("""{"type":"object","properties":{"query":{"type":"string"}}}""", schema.GetRawText());
+
+        var slim = McpTool.DropNoise("""{"threads":[{"id":"t1","viewUrl":"x","messages":[{"subject":"Reuni\u00e3o","labelIds":["A"]}]}]}""", ["viewUrl", "labelIds"]);
+        Assert.Equal("""{"threads":[{"id":"t1","messages":[{"subject":"Reunião"}]}]}""", slim);
+        Assert.Equal("texto {comum", McpTool.DropNoise("texto {comum", ["id"]));
+    }
+
     [Fact]
     public async Task Timer_lembrete_e_listas_persistem()
     {
@@ -245,12 +286,12 @@ public class ToolTests
             var tools = PersonalTools.Create(new ReminderStore(rp), new ListStore(lp)).ToDictionary(t => t.Spec.Name);
             Task<string> Call(string name, string args) => tools[name].InvokeAsync(Json(args), Ctx, default);
 
-            Assert.StartsWith("Timer de 60", await Call("set_timer", """{"seconds":60,"label":"ovo"}"""));
+            Assert.Equal("Timer de 1 minuto iniciado: ovo.", await Call("set_timer", """{"seconds":60,"label":"ovo"}"""));
             Assert.StartsWith("Erro", await Call("set_timer", """{"seconds":-5}"""));
             Assert.StartsWith("Erro", await Call("set_reminder", """{"text":"x","when":"2020-01-01T10:00"}"""));
-            Assert.StartsWith("Lembrete criado", await Call("set_reminder", """{"text":"dentista","when":"2099-01-01T10:00"}"""));
+            Assert.StartsWith("Combinado, eu te lembro", await Call("set_reminder", """{"text":"dentista","when":"2099-01-01T10:00"}"""));
             await Call("manage_list", """{"action":"add","list":"Compras","items":"leite; pão"}""");
-            Assert.Equal("Lista compras: pão.", await Call("manage_list", """{"action":"remove","list":"compras","items":"leite"}"""));
+            Assert.Equal("Tirei. Na lista de compras: pão.", await Call("manage_list", """{"action":"remove","list":"compras","items":"leite"}"""));
 
             var reloaded = new ReminderStore(rp);
             Assert.Equal(["ovo", "dentista"], reloaded.List().Select(r => r.Text));

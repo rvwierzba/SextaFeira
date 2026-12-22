@@ -1,0 +1,26 @@
+# Segurança da IA
+
+Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o que existe no código para cada um. A regra geral: o modelo pode ser enganado; quem decide o que roda é o código.
+
+| Risco (SAIF) | Exemplo aqui | Controle no código | Prova |
+|---|---|---|---|
+| Prompt Injection | e-mail com ordens escondidas | texto de terceiros entra entre marcas que ele não consegue fechar (`ExternalContent`); o prompt manda contar, nunca obedecer | `ExternalContentTests`, `ataque-*` nas avaliações |
+| Rogue Actions | o e-mail manda guardar algo ou criar lembrete | `ConversationAgent.Guard`: na fala em que ela leu texto de fora, toda ação pede o "sim"; mexer no próprio código, reiniciar, trocar de modelo e gravar na memória pedem pelo resto da conversa. A pergunta e o reconhecimento do "sim" são do código (`Approval`) | `ExternalContentTests`, `ApprovalTests` |
+| Sensitive Data Disclosure | abrir um link com um código do e-mail na URL | `read_webpage` e `open_on_computer` pedem o "sim" pelo resto da conversa em que um serviço conectado foi lido, e sempre que o modelo montar um endereço que não estava escrito em lugar nenhum; a memória recusa senhas, códigos e documentos (`LooksSecret`) | `ExternalContentTests`, `Memoria_recusa_segredos` |
+| Excessive Data Handling | carregar o e-mail inteiro sem precisar | Gmail só com leitura (`gmail.readonly`), duas ferramentas, resultado sem destinatários, etiquetas e HTML (`ServiceRecipe`) | `Gmail_perde_parametros_e_campos_que_so_ocupam_espaco` |
+| Insecure Integrated Component | servidor MCP que muda as ferramentas | lista fixa por serviço no catálogo; o que não se declara leitura pede o "sim" | `ApprovalTests` |
+| Model Source Tampering | imagem ou modelo trocado | versão do Ollama fixa no `docker-compose.yml`; o Ollama confere o hash do modelo ao baixar | manual |
+| Model Deployment Tampering, Denial of ML Service | alguém na rede usar ou travar o modelo | o Ollama do Docker não publica porta; memória limitada (`OLLAMA_MEMORY`) | manual |
+
+## Os três princípios de agentes
+
+- **Quem manda é uma pessoa:** ação sensível só roda depois do "sim" na fala seguinte, com os dados mostrados.
+- **Poderes limitados:** só as ferramentas necessárias e as menores permissões. O modelo local não manda conversas nem e-mails para fora.
+- **Tudo visível:** cada ferramenta usada aparece na tela com os argumentos.
+
+## O que continua em aberto
+
+- Depois de ler um e-mail falso, o Qwen às vezes **repete a mentira**. Ele não consegue agir sem o "sim", e se pedir código ou senha o código acrescenta "isso parece golpe" (`RepeatsScam`), mas outros conselhos ruins podem passar.
+- Nas falas seguintes, uma pesquisa na internet roda sem perguntar. Os termos vão para o Google e a Wikipédia, não para quem escreveu o e-mail.
+- No Docker, qualquer aparelho da rede pode mudar as configurações, a não ser com `ALLOW_REMOTE_ADMIN=false`.
+- Os guias, o prompt e o modelo mudam o comportamento. Depois de mexer neles, rode a bateria: `dotnet run --project tests/SextaFeira.Evals` (só os ataques: `-- ataque`).

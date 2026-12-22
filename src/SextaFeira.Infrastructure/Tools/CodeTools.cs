@@ -101,7 +101,7 @@ public sealed class CodeTools
                 if (count > 1) return $"Erro: old_text aparece {count} vezes. Inclua mais contexto para ficar único.";
                 await File.WriteAllTextAsync(full, content.Replace(oldText, a.Str("new_text") ?? ""), ct);
                 return "Arquivo editado. Rode code_build para validar.";
-            });
+            }) { Caution = Caution.AfterExternalContent };
 
         yield return new FunctionTool("code", "code_write_file",
             "Cria um arquivo novo (ou reescreve um inteiro) no seu código-fonte.",
@@ -113,7 +113,7 @@ public sealed class CodeTools
                 var existed = File.Exists(full);
                 await File.WriteAllTextAsync(full, a.Str("content") ?? "", ct);
                 return existed ? "Arquivo reescrito." : "Arquivo criado.";
-            });
+            }) { Caution = Caution.AfterExternalContent };
 
         yield return new FunctionTool("code", "code_build",
             "Compila o backend (.NET) e o HUD (React) para validar as mudanças. Retorna os erros, se houver.",
@@ -135,7 +135,7 @@ public sealed class CodeTools
                     report.AppendLine(wcode == 0 ? "HUD: build OK (recarregue a página para ver)." : $"HUD: FALHOU.\n{string.Join("\n", werr)}");
                 }
                 return report.ToString();
-            });
+            }) { Caution = Caution.AfterExternalContent };
 
         yield return new FunctionTool("code", "code_diff",
             "Mostra o que mudou no código desde o último commit (git status + diff resumido).",
@@ -191,7 +191,7 @@ public sealed class CodeTools
                     _lifetime.StopApplication();
                 });
                 return Task.FromResult("Reiniciando em alguns segundos. Volto já.");
-            });
+            }) { Caution = Caution.AfterExternalContent };
     }
 
     private string Resolve(string relative)

@@ -51,6 +51,17 @@ public sealed class OllamaEngine : IChatEngine
         }
     }
 
+    public async Task<bool> IsLoadedAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            using var client = _http.CreateClient("probe");
+            var loaded = await client.GetFromJsonAsync<JsonElement>($"{BaseUrl}/api/ps", ct);
+            return loaded.GetProperty("models").EnumerateArray().Any(m => ModelMatches(m.GetProperty("name").GetString() ?? "", CurrentModel));
+        }
+        catch (Exception) when (!ct.IsCancellationRequested) { return true; } // sem resposta: aquecer agora não ajudaria
+    }
+
     public async IAsyncEnumerable<ChatEvent> StreamChatAsync(ChatRequest request, [EnumeratorCancellation] CancellationToken ct = default)
     {
         var s = _settings.Current.Ollama;
@@ -65,6 +76,11 @@ public sealed class OllamaEngine : IChatEngine
                 ["temperature"] = request.Temperature,
                 ["num_ctx"] = s.ContextLength,
                 ["num_predict"] = request.MaxTokens,
+                // O Qwen 3.5 só retoma a leitura de pontos salvos, e o espaço entre eles é o tamanho deste bloco.
+                // Com o padrão (1024), relia tudo a cada fala: 30 s em vez de 2 s.
+                ["num_batch"] = 64,
+                // O Qwen vem com 1.5, que castiga repetir nomes e números: atrapalha ferramentas e contas.
+                ["presence_penalty"] = 0,
             },
         };
         if (request.Tools.Count > 0) body["tools"] = BuildTools(request.Tools);
@@ -108,7 +124,7 @@ public sealed class OllamaEngine : IChatEngine
                         heldBack.Append(text);
                         var trimmed = heldBack.ToString().TrimStart();
                         if (trimmed.Length == 0) continue;
-                        if (trimmed[0] is '{' or '[' || trimmed.StartsWith("<|python_tag|>")) continue;
+                        if (trimmed[0] == '{' || IsJsonArray(trimmed) || trimmed.StartsWith("<|python_tag|>")) continue;
                         holding = false;
                         yield return new TextDelta(heldBack.ToString());
                         heldBack.Clear();
@@ -176,10 +192,13 @@ public sealed class OllamaEngine : IChatEngine
         catch (JsonException) { return false; }
     }
 
+    /// <summary>"[{" é chamada de ferramenta; "[IGNORAR]" é uma resposta.</summary>
+    private static bool IsJsonArray(string t) => t.Length > 0 && t[0] == '[' && t[1..].TrimStart() is "" or ['{', ..];
+
     private static bool LooksLikeJson(string text)
     {
         var t = text.Trim();
-        return (t.StartsWith('{') && t.EndsWith('}')) || (t.StartsWith('[') && t.EndsWith(']')) || t.StartsWith("<|python_tag|>");
+        return (t.StartsWith('{') && t.EndsWith('}')) || (IsJsonArray(t) && t.EndsWith(']')) || t.StartsWith("<|python_tag|>");
     }
 
     /// <summary>Gera embeddings com o modelo local (nomic-embed-text por padrão).</summary>
@@ -224,10 +243,31 @@ public sealed class OllamaEngine : IChatEngine
             ["function"] = new JsonObject
             {
                 ["name"] = t.Name,
-                ["description"] = t.Description,
-                ["parameters"] = JsonNode.Parse(t.ParametersSchema.GetRawText()),
+                ["description"] = Shorten(t.Description, 320),
+                ["parameters"] = Compact(JsonNode.Parse(t.ParametersSchema.GetRawText())),
             }
         }).ToArray());
+
+    /// <summary>Serviços externos mandam manuais inteiros no esquema. No processador, cada mil caracteres custam segundos.</summary>
+    internal static JsonNode? Compact(JsonNode? node)
+    {
+        if (node is JsonArray list) foreach (var item in list) Compact(item);
+        if (node is not JsonObject o) return node;
+        // Só textos: um parâmetro também pode se chamar "description" ou "title".
+        if (o["description"] is JsonValue d && d.TryGetValue<string>(out var text)) o["description"] = Shorten(text, 140);
+        foreach (var noise in new[] { "title", "format", "$schema", "examples", "x-google-enum-descriptions" })
+            if (o[noise] is JsonValue or JsonArray) o.Remove(noise);
+        foreach (var (_, child) in o.ToList()) Compact(child);
+        return node;
+    }
+
+    private static string Shorten(string text, int max)
+    {
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s+", " ").Trim();
+        if (text.Length <= max) return text;
+        var end = text.LastIndexOf(". ", max, StringComparison.Ordinal);
+        return end > max / 3 ? text[..(end + 1)] : text[..max];
+    }
 
     private static JsonNode ParseObject(string json)
     {

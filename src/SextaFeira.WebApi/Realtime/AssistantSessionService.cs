@@ -132,7 +132,52 @@ public sealed class AssistantSessionService
     public void SpeechStarted(string connectionId)
     {
         if (_devices.TryGetValue(connectionId, out var device)) device.TalkingUntilUtc = DateTime.UtcNow.AddSeconds(30);
+        CancelPrefetch(); // o processador agora é de quem está falando
     }
+
+    // ── Leitura adiantada do modelo local ────────────────────────────────────
+
+    private readonly object _prefetchLock = new();
+    private CancellationTokenSource? _prefetch;
+
+    /// <summary>A última leitura foi interrompida ou falhou; o aquecimento tenta de novo quando ninguém estiver falando.</summary>
+    public bool PrefetchPending { get; private set; }
+
+    private void CancelPrefetch() { lock (_prefetchLock) _prefetch?.Cancel(); }
+
+    /// <summary>Deixa o modelo local com a conversa atual já lida. Falso se foi interrompido ou falhou.</summary>
+    public async Task<bool> PrefetchAsync(CancellationToken stop = default)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        cts.CancelAfter(TimeSpan.FromMinutes(5));
+        lock (_prefetchLock) { _prefetch?.Cancel(); _prefetch = cts; PrefetchPending = true; }
+        try
+        {
+            // Depois de publicar: um turno que comece a partir daqui cancela esta leitura.
+            if (IsTurnActive || _devices.Values.Any(d => d.IsTalking)) return false;
+            using var scope = _scopes.CreateScope();
+            await scope.ServiceProvider.GetRequiredService<ConversationAgent>().PrefetchAsync(Conversation, cts.Token);
+            lock (_prefetchLock) if (_prefetch == cts) PrefetchPending = false;
+            return true;
+        }
+        catch (Exception ex) when (!stop.IsCancellationRequested)
+        {
+            if (ex is not OperationCanceledException) _logger.LogWarning(ex, "Falha ao adiantar a leitura do modelo local.");
+            return false;
+        }
+        finally { lock (_prefetchLock) if (_prefetch == cts) _prefetch = null; }
+    }
+
+    /// <summary>Parada há horas: a conversa nova começa agora, com tudo lido, e não na próxima fala.</summary>
+    public async Task RenewIfIdleAsync()
+    {
+        if (!IsTurnActive && IsStale) await SwitchToAsync(FileConversationStore.CreateNew());
+    }
+
+    private bool IsStale => _settings.Current.NewConversationAfterHours is > 0 and var hours
+        && Conversation.Count > 0 && DateTime.UtcNow - Conversation.LastActivityUtc > TimeSpan.FromHours(hours) && DateTime.UtcNow - _openedUtc > TimeSpan.FromHours(hours);
+
+    private DateTime _openedUtc = DateTime.MinValue; // reabrir uma conversa antiga também conta como uso
 
     private static readonly TimeSpan MaxHold = TimeSpan.FromSeconds(15); // TV ligada não pode calá-la para sempre
 
@@ -303,7 +348,9 @@ public sealed class AssistantSessionService
     {
         await InterruptAsync();
         Conversation = c;
+        _openedUtc = DateTime.UtcNow;
         await _hub.Clients.All.SendAsync("conversation", ConversationPayload(c));
+        _ = PrefetchAsync();
     }
 
     private static object ConversationPayload(Conversation c) => new
@@ -329,9 +376,8 @@ public sealed class AssistantSessionService
     /// <param name="continues">Turno que esta fala completa (a pessoa fez uma pausa no meio da frase): os dois viram um pedido só.</param>
     private async Task StartTurnAsync(DeviceInfo device, string text, bool addressed, Turn? continues = null, bool spoken = false)
     {
-        var idleHours = _settings.Current.NewConversationAfterHours;
-        if (idleHours > 0 && Conversation.Count > 0 && !IsTurnActive && DateTime.UtcNow - Conversation.LastActivityUtc > TimeSpan.FromHours(idleHours))
-            Conversation = FileConversationStore.CreateNew();
+        CancelPrefetch();
+        if (!IsTurnActive && IsStale) Conversation = FileConversationStore.CreateNew();
 
         foreach (var d in _devices.Values) d.StopSpeaking();
         await _hub.Clients.All.SendAsync("stopAudio");
@@ -344,6 +390,7 @@ public sealed class AssistantSessionService
             _activeTurn?.Cts.Cancel();
             var turn = new Turn(device, text, addressed, Conversation) { Spoken = spoken };
             _activeTurn = turn;
+            CancelPrefetch(); // pode ter começado enquanto o áudio parava
             // Espera o turno anterior terminar de se desfazer, senão os dois escreveriam no histórico ao mesmo tempo.
             var previous = _lastTurnTask;
             _lastTurnTask = Task.Run(async () =>
@@ -456,6 +503,7 @@ public sealed class AssistantSessionService
             audioQueue.Writer.TryComplete();
             lock (_turnLock) { if (_activeTurn == turn) _activeTurn = null; }
             _conversations.Save(conversation);
+            _ = PrefetchAsync();
         }
     }
 

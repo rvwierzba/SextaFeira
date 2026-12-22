@@ -1,6 +1,6 @@
 # Sexta-Feira
 
-Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: Groq, Gemini ou um modelo local no Ollama, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
+Assistente pessoal por voz, inspirada na F.R.I.D.A.Y. dos filmes do Homem de Ferro. O ouvido é **local** (Parakeet, na CPU) e o cérebro é **gratuito**: um modelo local (Qwen 3.5 4B, no Ollama), que funciona sem chave e sem internet, ou Groq e Gemini, com troca automática quando um atinge o limite. Também aceita Claude e ChatGPT, conecta em serviços por **MCP**, edita o próprio código e escuta pelo microfone de **qualquer dispositivo da sua rede**.
 
 ## Como funciona
 
@@ -31,7 +31,7 @@ O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
 - **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites. Se você ligar o faturamento no projeto da chave, a cota grátis deixa de valer: tudo é cobrado, e com saldo zero nenhum modelo responde (erro 402). Defina um limite em [aistudio.google.com/spend](https://aistudio.google.com/spend).
-- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull qwen3:4b`. Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
+- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull qwen3.5:4b` (3,3 GB). No Docker, veja [abaixo](#docker). Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
@@ -61,9 +61,10 @@ A Sexta-Feira tem duas partes:
 
 ```bash
 docker compose up -d                                              # usa o Ollama do host (porta 11434)
-OLLAMA_URL=http://ollama:11434 docker compose --profile ollama up -d   # ou sobe um Ollama junto
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
+
+Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe o modelo uma vez: `docker exec sextafeira-ollama ollama pull qwen3.5:4b`. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
 
 Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
 
@@ -79,7 +80,7 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 |---|---|---|---|
 | Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
 | Gemini | grátis | `gemini-3.1-flash-lite`; se demorar 1,3 s ou falhar, outro modelo do Gemini corre junto | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
-| Ollama | grátis, local | `qwen3:4b` | nada sai do computador; precisa de modelo com *tool calling* |
+| Ollama | grátis, local | `qwen3.5:4b` | nada sai do computador; precisa de modelo com *tool calling* |
 | Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
 | ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
 
@@ -89,7 +90,7 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
-**Escolha do modelo local:** o Llama 3.1 8B não cabe inteiro em GPUs de 6 GB (parte roda na CPU), então a primeira palavra leva cerca de 3 s. Por isso o padrão é o `qwen3:4b`. Sem placa de vídeo dedicada, prefira Groq ou Gemini. Troque em **Configurações**.
+**Modelo local:** o padrão é o Qwen 3.5 4B, o melhor em usar ferramentas entre os que cabem num computador sem placa de vídeo. Medido num Ryzen 5 5625U: conversa começa a responder em 2 a 4 s, uma ação simples leva de 7 a 10 s, ler um e-mail de 12 a 25 s. Hora, data e timer são instantâneos. Ao ligar, ela leva pouco mais de um minuto lendo as instruções. Limites: erra fatos e não serve para programar. Troque em **Configurações**.
 
 ## Serviços
 
@@ -103,6 +104,8 @@ Diga "Sexta-feira, se conecta com o Gmail" ou use **Configurações → Serviço
 | GitHub | token criado por você | a que você der ao token |
 
 O que você lê por ela (e-mails, páginas) vai para o modelo de IA em uso. No plano grátis, o Google pode usar as conversas do Gemini para melhorar os produtos dele.
+
+**Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
 
 **Confirmação:** em serviços conectados, só leitura roda direto. Enviar, criar, mudar ou apagar aparece por inteiro na tela e espera o seu "sim" na fala seguinte. "Sim, mas troca o assunto" não executa.
 

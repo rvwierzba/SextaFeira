@@ -21,7 +21,13 @@ public static class ToolSelector
         var words = WakeWord.Normalize(string.Join(' ', recentUser)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wantsCode = words.Any(w => CodeStems.Any(s => w.StartsWith(s, StringComparison.Ordinal)));
 
-        var external = all.Where(t => t.Source.StartsWith("mcp:")).ToList();
+        // Um "tudo bem?" não precisa carregar as instruções do Gmail: no modelo local, isso custa minutos.
+        var inUse = history.TakeLast(8).SelectMany(m => m.ToolCalls ?? []).Select(c => c.Name).ToHashSet();
+        var activeSources = all.Where(t => inUse.Contains(t.Spec.Name)).Select(t => t.Source).ToHashSet();
+        bool OnTopic(ITool t) => t.Topics.Count == 0 || activeSources.Contains(t.Source)
+            || words.Any(w => t.Topics.Any(s => w.StartsWith(s, StringComparison.Ordinal)));
+
+        var external = all.Where(t => t.Source.StartsWith("mcp:") && OnTopic(t)).ToList();
         if (external.Count > MaxExternalTools)
         {
             var keys = words.Where(w => w.Length > 3).Select(w => w[..Math.Min(w.Length, 5)]).ToHashSet();

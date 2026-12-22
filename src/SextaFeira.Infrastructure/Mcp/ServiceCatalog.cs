@@ -10,6 +10,24 @@ public sealed record ServiceRecipe(
     string Id, string Name, string Does, string Url, string[] Aliases, string[] Steps, string? KeyUrl, ServiceField[] Fields,
     string? Group = null, string[]? Scopes = null, string? LoginProbe = null)
 {
+    /// <summary>
+    /// Inícios de palavra que trazem as ferramentas para a conversa. Só para serviços com muitas: mudar o conjunto
+    /// no meio da conversa obriga o modelo local a reler tudo.
+    /// </summary>
+    public string[] Topics { get; init; } = [];
+
+    /// <summary>Se preenchido, só estas ferramentas do serviço são usadas, com a descrição daqui. Poucas e curtas, para o modelo local acertar.</summary>
+    public IReadOnlyDictionary<string, string>? Tools { get; init; }
+
+    /// <summary>Parâmetros que o modelo pode preencher. Null = todos. Os de fora são ignorados mesmo que ele mande.</summary>
+    public string[]? Parameters { get; init; }
+
+    /// <summary>Valores fixos, por ferramenta.</summary>
+    public IReadOnlyDictionary<string, Dictionary<string, object?>> FixedArguments { get; init; } = new Dictionary<string, Dictionary<string, object?>>();
+
+    /// <summary>Campos do resultado que só ocupam espaço no contexto (ou expõem dado sem necessidade).</summary>
+    public string[] Noise { get; init; } = [];
+
     public string SecretsId => Group ?? Id;
 
     public McpServerConfig ToConfig(IReadOnlyDictionary<string, string> values)
@@ -42,15 +60,39 @@ public static class ServiceCatalog
     public static IReadOnlyList<ServiceRecipe> All { get; } =
     [
         new("gmail", "Gmail", "Ler e resumir seus e-mails. Sem permissão para enviar ou apagar.", "https://gmailmcp.googleapis.com/mcp/v1",
-            ["gmail", "email", "e mail", "correio"], GoogleSteps, GoogleSetup, GoogleFields, "google", [GoogleScope + "gmail.readonly"], "list_labels"),
+            ["gmail", "email", "e mail", "correio"], GoogleSteps, GoogleSetup, GoogleFields, "google", [GoogleScope + "gmail.readonly"], "list_labels")
+        {
+            // A permissão é só de leitura: oferecer enviar ou apagar só daria erro.
+            Tools = new Dictionary<string, string>
+            {
+                ["search_threads"] = "Busca e-mails do usuário. query usa a sintaxe do Gmail, ex.: in:inbox is:unread newer_than:2d, from:nome, subject:palavra. Devolve até 5, com id, remetente, assunto e trecho.",
+                ["get_thread"] = "Lê o texto completo de um e-mail, pelo id que veio de search_threads.",
+            },
+            Parameters = ["query", "threadId"],
+            FixedArguments = new Dictionary<string, Dictionary<string, object?>>
+            {
+                ["search_threads"] = new() { ["pageSize"] = 5 },
+                ["get_thread"] = new() { ["messageFormat"] = "PLAIN_TEXT" }, // sem o HTML
+            },
+            Noise = ["viewUrl", "labelIds", "toRecipients", "ccRecipients", "bccRecipients", "addressDisplayNames", "attachmentIds", "attachments", "htmlBody", "nextPageToken", "sizeEstimate"],
+        },
         new("agenda", "Google Agenda", "Ver e marcar compromissos. Marcar, mudar ou apagar pede o seu sim.", "https://calendarmcp.googleapis.com/mcp/v1",
             ["agenda", "calendario", "calendar"], GoogleSteps, GoogleSetup, GoogleFields, "google",
-            [GoogleScope + "calendar.calendarlist.readonly", GoogleScope + "calendar.events"], "list_calendars"),
+            [GoogleScope + "calendar.calendarlist.readonly", GoogleScope + "calendar.events"], "list_calendars")
+        {
+            Tools = new Dictionary<string, string>
+            {
+                ["list_events"] = "Lista os compromissos da agenda do usuário entre duas datas.",
+                ["create_event"] = "Marca um compromisso na agenda. Precisa de título, início e fim.",
+                ["update_event"] = "Altera um compromisso, pelo id que veio de list_events.",
+                ["delete_event"] = "Apaga um compromisso, pelo id que veio de list_events.",
+            },
+        },
         new("notion", "Notion", "Buscar, ler e criar páginas.", "https://mcp.notion.com/mcp",
-            ["notion"], ["Clique em entrar e autorize na sua conta do Notion."], null, []),
+            ["notion"], ["Clique em entrar e autorize na sua conta do Notion."], null, []) { Topics = ["notion", "pagina", "anota"] },
         new("github", "GitHub", "Ver repositórios, issues e pull requests.", "https://api.githubcopilot.com/mcp/",
             ["github", "git hub"], ["Crie um token só com os repositórios e permissões que ela pode usar.", "Copie o token e cole aqui."],
-            "https://github.com/settings/personal-access-tokens/new", [new("token", "Token")]),
+            "https://github.com/settings/personal-access-tokens/new", [new("token", "Token")]) { Topics = ["github", "repositorio", "issue", "pull", "commit"] },
     ];
 
     public static ServiceRecipe? Find(string spoken)

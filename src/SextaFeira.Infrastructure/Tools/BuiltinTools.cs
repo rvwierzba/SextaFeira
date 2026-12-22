@@ -17,22 +17,33 @@ public static class BuiltinTools
         yield return new FunctionTool("builtin", "get_weather",
             "Clima atual e previsão dos próximos dias. Sem cidade, usa a localização aproximada do computador.",
             """{"type":"object","properties":{"city":{"type":"string","description":"Cidade, ex.: São Paulo"}}}""",
-            (a, _, ct) => WeatherAsync(http, a.Str("city"), ct));
+            (a, _, ct) => WeatherAsync(http, a.Str("city"), ct)) { Harmless = true };
+
+        yield return new FunctionTool("builtin", "calculate",
+            "Faz uma conta. Use para qualquer cálculo; não calcule de cabeça.",
+            """{"type":"object","properties":{"expression":{"type":"string","description":"15% de 200 = 200*15/100; 80 com 10% de desconto = 80*(1-10/100)"}},"required":["expression"]}""",
+            (a, _, _) => Task.FromResult($"Dá {Calculator.Evaluate(a.Required("expression"))}.")) { Harmless = true, AnswersDirectly = true };
 
         yield return new FunctionTool("builtin", "web_search",
             "Pesquisa notícias e fatos atuais (Wikipédia + Google Notícias). Use só para coisas recentes ou que você não sabe; conhecimento geral responda direto.",
             """{"type":"object","properties":{"query":{"type":"string","description":"Termos de busca curtos"}},"required":["query"]}""",
-            (a, _, ct) => WebSearchAsync(http, settings.Current.SearxngUrl, a.Required("query"), ct));
+            (a, _, ct) => WebSearchAsync(http, settings.Current.SearxngUrl, a.Required("query"), ct)) { ReturnsExternalContent = true };
 
         yield return new FunctionTool("builtin", "read_webpage",
             "Abre uma página da web e retorna o texto principal (para ler um resultado de busca ou link).",
             """{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}""",
-            (a, _, ct) => ReadWebpageAsync(http, a.Required("url"), ct));
+            (a, _, ct) => ReadWebpageAsync(http, a.Required("url"), ct)) { ReturnsExternalContent = true, Caution = Caution.AfterPrivateContent };
 
         yield return new FunctionTool("builtin", "remember",
             "Guarda um fato duradouro sobre o usuário ou suas preferências na memória de longo prazo (ex.: 'prefere café sem açúcar').",
             """{"type":"object","properties":{"fact":{"type":"string"}},"required":["fact"]}""",
-            async (a, _, ct) => { await memory.SaveAsync(a.Required("fact"), ct); return "Memorizado."; });
+            async (a, _, ct) =>
+            {
+                var fact = a.Required("fact");
+                if (LooksSecret(fact)) return "Erro: não guardo senhas, códigos nem números de documento ou cartão. Diga isso ao usuário.";
+                await memory.SaveAsync(fact, ct);
+                return "Certo, vou lembrar disso.";
+            }) { Caution = Caution.AfterExternalContent, AnswersDirectly = true };
 
         // Não há ferramenta "recall": as memórias relevantes já entram sozinhas no contexto de cada fala.
         yield return new FunctionTool("builtin", "forget",
@@ -48,6 +59,8 @@ public static class BuiltinTools
                 return $"Esquecido: {string.Join("; ", matches.Select(m => m.Text))}.";
             });
 
+        // Num container não há navegador: oferecer a ferramenta só faria ela prometer e falhar.
+        if (Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER") == "true") yield break;
         yield return new FunctionTool("builtin", "open_on_computer",
             "Abre um site no navegador do computador principal. Para tocar uma música ou vídeo específico, abra https://www.youtube.com/results?search_query=TERMOS",
             """{"type":"object","properties":{"url":{"type":"string","description":"URL completa começando com https://"}},"required":["url"]}""",
@@ -66,8 +79,14 @@ public static class BuiltinTools
                 {
                     return Task.FromResult("Erro: este servidor não tem navegador (roda sem tela ou em container). Diga o link ao usuário.");
                 }
-            });
+            }) { Caution = Caution.AfterPrivateContent };
     }
+
+    /// <summary>A memória entra no prompt e fica em texto puro no disco. Quem recusa é o código, não o modelo.</summary>
+    internal static bool LooksSecret(string fact) =>
+        Regex.IsMatch(fact, @"\b(senhas?|passwords?|pin|cvv|token|chave (de )?(api|pix)|c[oó]digo de (acesso|seguran[cç]a)|cpf|rg)\b.*\d", RegexOptions.IgnoreCase | RegexOptions.Singleline)
+        || Regex.IsMatch(fact, @"(?:\d[ .-]?){11,}")
+        || Regex.IsMatch(fact, @"\b(senha|password)\b.*(\bé\b|=|:)", RegexOptions.IgnoreCase);
 
     // ── Clima (Open-Meteo, sem chave) ─────────────────────────────────────────
 

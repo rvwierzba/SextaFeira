@@ -1,5 +1,7 @@
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
+using SextaFeira.Infrastructure.Mcp;
+using SextaFeira.WebApi.Realtime;
 
 namespace SextaFeira.WebApi.Hosting;
 
@@ -13,10 +15,14 @@ public sealed class EngineWarmupService : BackgroundService
     private readonly ToolRegistry _tools;
     private readonly ISettingsStore _settings;
     private readonly ISpeechToText _stt;
+    private readonly AssistantSessionService _session;
+    private readonly McpManager _mcp;
     private readonly ILogger<EngineWarmupService> _logger;
 
-    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, ILogger<EngineWarmupService> logger)
+    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, AssistantSessionService session, McpManager mcp, ILogger<EngineWarmupService> logger)
     {
+        _session = session;
+        _mcp = mcp;
         _stt = stt;
         _router = router;
         _tools = tools;
@@ -26,28 +32,31 @@ public sealed class EngineWarmupService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); // deixa os servidores MCP conectarem primeiro
+        await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken); // deixa os servidores MCP começarem a conectar
         // Carregar Whisper (Vulkan) e o LLM (CUDA) na GPU ao mesmo tempo pode travar o driver: um de cada vez.
         for (var i = 0; i < 120 && !_stt.IsReady; i++) await Task.Delay(1000, stoppingToken);
-        // Com um cérebro na nuvem na frente, o local é só reserva: não ocupa a memória do computador à toa.
-        if (!_router.ResolveActive().IsLocal) return;
-        var engine = _router.Local;
-        if (!(await engine.CheckHealthAsync(stoppingToken)).Available) return;
-
-        var sw = System.Diagnostics.Stopwatch.StartNew();
-        try
+        // As ferramentas de cada serviço entram no prompt: aquecer antes delas seria ler tudo duas vezes.
+        for (var i = 0; i < 30 && _mcp.GetStatus().Any(s => s.State == "conectando"); i++) await Task.Delay(1000, stoppingToken);
+        // Repete quando o prompt fixo muda (serviço conectado, outro modelo) e quando o modelo saiu da memória com alguém
+        // no microfone. Sem isso, a primeira fala pagaria a leitura inteira.
+        string? warmed = null;
+        while (!stoppingToken.IsCancellationRequested)
         {
-            var tools = ToolSelector.Select(_tools.GetAll(), []);
-            var request = new ChatRequest(SystemPromptBuilder.BuildStatic(_settings.Current, tools),
-                [AgentMessage.User("[contexto: aquecimento] Responda só: ok")], tools.Select(t => t.Spec).ToList(), MaxTokens: 1);
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-            timeout.CancelAfter(TimeSpan.FromMinutes(2));
-            await foreach (var _ in engine.StreamChatAsync(request, timeout.Token)) { }
-            _logger.LogInformation("Modelo local {Model} aquecido em {Ms} ms.", engine.CurrentModel, sw.ElapsedMilliseconds);
-        }
-        catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
-        {
-            _logger.LogWarning(ex, "Falha ao aquecer o modelo local.");
+            await _session.RenewIfIdleAsync();
+            // Com um cérebro na nuvem na frente, o local é só reserva: não ocupa a memória do computador à toa.
+            if (_router.ResolveActive() is { IsLocal: true } engine)
+            {
+                var tools = ToolSelector.Select(_tools.GetAll(), []);
+                var prompt = SystemPromptBuilder.BuildStatic(_settings.Current, tools, engine.CurrentModel);
+                var key = prompt + string.Join('|', tools.Select(t => t.Spec.Name));
+                if (warmed != null && _session.Devices.Any(d => d.MicActive) && !await engine.IsLoadedAsync(stoppingToken)) warmed = null;
+                if ((warmed != key || _session.PrefetchPending) && (await engine.CheckHealthAsync(stoppingToken)).Available && await _session.PrefetchAsync(stoppingToken))
+                {
+                    warmed = key;
+                    _logger.LogDebug("Modelo local {Model} pronto.", engine.CurrentModel);
+                }
+            }
+            await Task.Delay(TimeSpan.FromSeconds(10), stoppingToken);
         }
     }
 }

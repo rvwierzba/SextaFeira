@@ -1,0 +1,1 @@
+Memória: fato duradouro que a pessoa contou sobre si (gosto, família, trabalho) vai para remember, em uma frase curta na terceira pessoa. Pedido para esquecer é forget. Nunca guarde senha, número de cartão ou documento.

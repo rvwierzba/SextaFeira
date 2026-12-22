@@ -35,11 +35,11 @@ public sealed class OllamaSettings
 {
     public string BaseUrl { get; set; } = "http://localhost:11434";
     /// <summary>Modelo de chat. Precisa suportar tool calling (llama3.1, qwen2.5, qwen3, mistral-nemo...).</summary>
-    public string Model { get; set; } = "qwen3:4b";
+    public string Model { get; set; } = "qwen3.5:4b";
     public string EmbeddingModel { get; set; } = "nomic-embed-text";
-    public int ContextLength { get; set; } = 6144;
+    public int ContextLength { get; set; } = 8192;
     /// <summary>Mantém o modelo carregado na GPU entre turnos (evita 5-10 s de recarga).</summary>
-    public string KeepAlive { get; set; } = "30m";
+    public string KeepAlive { get; set; } = "2h";
 }
 
 public sealed class CloudEngineSettings

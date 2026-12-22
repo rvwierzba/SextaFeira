@@ -8,12 +8,13 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 1 | Base segura: rodar no Windows, confirmação obrigatória, conexões por voz | pronta; falta o login com as contas reais |
 | 2 | Memória que aprende e localização | proposta |
 | 3 | Spotify | proposta |
-| 4 | Gmail | proposta |
+| 4 | Gmail | leitura pronta; faltam rascunho e envio |
 | 5 | Autoprogramação | proposta |
 | 6 | LinkedIn (só publicar) | proposta |
 
 ## Limites que moldam o plano
 
+- **Modelo local:** o cérebro é o Qwen 3.5 4B no processador (decisão do usuário em 21/12/2026: nada pago, sem o Gemini). Conversa e ferramentas simples funcionam; programar não (ver etapa 5). Um segundo modelo ao mesmo tempo não cabe na memória com folga.
 - **Cota grátis do Gemini:** o Google recusou a chave com limite de **20 pedidos por dia** no 3.8 Flash e no 3.7 Flash, e limite zero no 3.1 Pro e no 4 Neon e Carbon (medido em 21/12/2026). Um pedido com ferramenta gasta dois ou mais. Conversa: Flash Lite. Programar exige um modelo forte com cota maior.
 - **Docker:** o container não enxerga o repositório, o login do Git nem os programas do Windows. Autoprogramação e controle do computador precisam dela rodando direto no Windows (`start.ps1`). O Docker continua valendo para servidores.
 
@@ -34,7 +35,7 @@ API oficial. Exige conta **Premium** do dono do app e cadastro de um app gratuit
 
 ## Etapa 4: Gmail
 
-A leitura já conecta pela etapa 1. Falta: resumo bom por voz, escolher só as ferramentas do assunto (são 30, e hoje até 24 vão em cada pedido) e impedir que o conteúdo de um e-mail saia por um link aberto em seguida. Primeiro só leitura e resumo; depois rascunhos; envio por último e sempre com confirmação. E-mail é a maior porta para instruções maliciosas: depois de ler um, ferramentas sensíveis exigem confirmação que cite o destino.
+Pronto: leitura e resumo por voz, só com as duas ferramentas necessárias, e a trava depois de ler texto de terceiros (ver SECURITY.md). Falta: rascunhos; envio por último e sempre com confirmação.
 
 ## Etapa 5: autoprogramação
 
@@ -53,7 +54,7 @@ Fluxo proposto:
 
 Fora do alcance dela, conferido no código: `data/`, chaves, as próprias regras de confirmação e de proteção, e apagar testes para fazê-los passar.
 
-**Quem programa** (a decidir): um agente de código pronto (ex.: Claude Code, que usaria o plano do usuário; conferir as regras de cobrança antes) dirigido por ela, ou o laço próprio com um modelo de API. O primeiro é mais confiável; com a cota grátis do Gemini, o segundo não termina uma tarefa média.
+**Quem programa** (a decidir): um agente de código pronto (ex.: Claude Code, que usaria o plano do usuário; conferir as regras de cobrança antes) dirigido por ela, ou o laço próprio com um modelo de API. O primeiro é mais confiável. O modelo local de 4B não serve para isso, e com a cota grátis do Gemini o segundo não termina uma tarefa média.
 
 **Apostila de C#:** não entra. Modelos fortes já sabem C#; o que falta é o contexto deste projeto, que vem de `.agents/`, dos testes e de um mapa do código gerado a cada mudança.
 

@@ -56,6 +56,17 @@ public static class Approval
     private static readonly string[] First =
         ["to", "cc", "bcc", "attendeeEmails", "attendees", "addedAttendeeEmails", "owner", "repo", "subject", "summary", "title", "startTime", "body"];
 
+    private static readonly Dictionary<string, string> Builtin = new()
+    {
+        ["set_timer"] = "iniciar um timer", ["set_reminder"] = "criar um lembrete", ["cancel_reminder"] = "cancelar um lembrete", ["manage_list"] = "mexer nas suas listas",
+        ["remember"] = "guardar na memória", ["forget"] = "apagar da memória", ["web_search"] = "pesquisar na internet", ["read_webpage"] = "abrir um endereço",
+        ["open_on_computer"] = "abrir um endereço", ["connect_service"] = "conectar um serviço", ["switch_brain"] = "trocar o modelo de IA",
+        ["code_replace"] = "mudar meu código", ["code_write_file"] = "mudar meu código", ["code_build"] = "compilar meu código", ["restart_myself"] = "me reiniciar",
+    };
+
+    /// <summary>O que uma ferramenta embutida faz, em português.</summary>
+    public static string Name(string tool) => Builtin.GetValueOrDefault(tool, $"usar {tool.Replace('_', ' ')}");
+
     public static ApprovalRequest Describe(string service, string toolName, JsonElement args)
     {
         var action = string.Join(' ', toolName.Split('_', '-').Where(w => w.Length > 0).Select(Translate));

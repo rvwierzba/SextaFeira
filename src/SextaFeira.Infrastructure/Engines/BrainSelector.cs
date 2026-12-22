@@ -82,7 +82,7 @@ public sealed class BrainSelector(EngineRouter router, ISettingsStore settings)
             if (engine is "openai" or "anthropic") return "Erro: serviço pago só pode ser escolhido na tela de configurações.";
             var (ok, message) = await SwitchAsync(engine, model, ct);
             return ok ? message : $"Erro: {message}";
-        });
+        }) { Caution = Caution.AfterExternalContent };
 
     /// <summary>Acha o modelo pelo jeito que se fala: "3.1 flash lite", "Gemini 3.8", "qwen 3".</summary>
     internal static IReadOnlyList<string> Match(string requested, IReadOnlyList<string> available)

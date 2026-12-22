@@ -8,6 +8,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <EmbeddedResource Include="Agent\Skills\*.md" LogicalName="skill.%(Filename)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\SextaFeira.Domain\SextaFeira.Domain.csproj" />
   </ItemGroup>
 

@@ -1,5 +1,25 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.5.0] - 2026-12-22
+
+**Novo**
+- Cérebro local por padrão: Qwen 3.5 4B no Ollama, sem chave e sem internet. No Docker ele sobe junto, com memória limitada.
+- Guias curtos por assunto (`Agent/Skills`) para o modelo local acertar as ferramentas.
+- Hora, data e timer respondidos na hora, sem o modelo. Contas feitas por uma calculadora.
+- Números, horas e valores escritos por extenso antes da fala.
+- Bateria de avaliação (`tests/SextaFeira.Evals`): conversa, ferramentas, e-mail e ataques.
+
+**Mudança de comportamento**
+- Depois de ler um e-mail, página ou resultado de busca, qualquer ação na mesma fala pede o "sim". Abrir endereços depois de ler um serviço conectado pede pelo resto da conversa.
+- Endereço montado pelo modelo depois de ler texto de fora pede o "sim". Se a resposta repetir um pedido de código ou senha, ela avisa que parece golpe.
+- A memória recusa senhas, códigos e números de documento ou cartão.
+- Gmail: só as ferramentas de buscar e ler, sem os campos que não servem para a voz.
+- No Docker, "abrir site no computador" não é mais oferecido, porque não há navegador ali.
+
+**Correção**
+- O modelo local relia todas as instruções a cada fala (cerca de 30 s); agora lê só o que é novo, e o resto em segundo plano.
+- `[IGNORAR]` escrito pelo modelo local era jogado fora como se fosse JSON e custava uma rodada a mais.
+
 ## [v3.4.0] - 2026-12-21
 
 **Novo**

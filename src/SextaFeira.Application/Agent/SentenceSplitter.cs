@@ -127,6 +127,6 @@ public static class SpeechText
         t = Bullet.Replace(t, "");
         t = Markdown.Replace(t, "");
         t = Emoji.Replace(t, "");
-        return Spaces.Replace(t, " ").Trim();
+        return SpokenNumbers.Expand(Spaces.Replace(t, " ").Trim());
     }
 }

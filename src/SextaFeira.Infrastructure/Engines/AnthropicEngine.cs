@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using Anthropic;
 using Anthropic.Models.Beta.Messages;
+using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Infrastructure.Engines;
@@ -170,7 +171,7 @@ public sealed class AnthropicEngine : IChatEngine
                 {
                     ToolUseID = m.ToolCallId ?? "",
                     Content = m.Content.Length > 0 ? m.Content : "(vazio)",
-                    IsError = m.Content.StartsWith("Erro", StringComparison.Ordinal),
+                    IsError = ExternalContent.IsError(m.Content),
                 });
                 continue;
             }

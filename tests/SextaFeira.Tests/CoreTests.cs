@@ -44,6 +44,87 @@ public class SentenceSplitterTests
         Assert.Equal("Importante: compre leite", SpeechText.Clean("**Importante:** compre leite"));
         Assert.Equal("Veja o link", SpeechText.Clean("Veja https://exemplo.com"));
     }
+
+    [Theory]
+    [InlineData("São 22h08.", "São vinte e duas e oito.")]
+    [InlineData("Às 8h e às 14:30.", "Às oito horas e às quatorze e trinta.")]
+    [InlineData("Fecha em R$ 5,42, alta de 0,3%.", "Fecha em cinco reais e quarenta e dois centavos, alta de zero vírgula três por cento.")]
+    [InlineData("R$ 1.842,10", "mil oitocentos e quarenta e dois reais e dez centavos")]
+    [InlineData("R$ 2 milhões", "dois milhões de reais")]
+    [InlineData("Máxima de 31°C.", "Máxima de trinta e um graus.")]
+    [InlineData("Dia 21/12/2026, 2 reuniões e 2 dias.", "Dia vinte e um de dezembro de dois mil e vinte e seis, duas reuniões e dois dias.")]
+    [InlineData("Tem 200 pessoas no 3º andar.", "Tem duzentas pessoas no terceiro andar.")]
+    [InlineData("O F1, o MP3 e o Qwen 3.5.", "O F1, o MP3 e o Qwen 3.5.")]
+    [InlineData("Use 1/2 xícara.", "Use meia xícara.")]
+    [InlineData("Nota 8/10, em 5/3.", "Nota oito de dez, em cinco de março.")]
+    [InlineData("2 mensagens, 2 vezes, 1 reunião e 2 cartões.", "duas mensagens, duas vezes, uma reunião e dois cartões.")]
+    [InlineData("2 milhões de pessoas", "dois milhões de pessoas")]
+    [InlineData("Código 0412.", "Código zero quatro um dois.")]
+    public void Fala_numeros_por_extenso(string written, string spoken) => Assert.Equal(spoken, SpeechText.Clean(written));
+
+    [Theory]
+    [InlineData("200*15/100", "30")]
+    [InlineData("15% * 200", "30")]
+    [InlineData("(2+3)*-4^2", "-80")]
+    [InlineData("1.234,50 + 1", "1.235,5")]
+    [InlineData("10/3", "3,3333")]
+    [InlineData("1.500*2", "3.000")]
+    [InlineData("0.125*2", "0,25")]
+    public void Faz_contas(string expression, string result) => Assert.Equal(result, SextaFeira.Infrastructure.Tools.Calculator.Evaluate(expression));
+
+    [Theory]
+    [InlineData("1/0")]
+    [InlineData("2+")]
+    [InlineData("System.IO")]
+    public void Recusa_conta_invalida(string expression) => Assert.Throws<ArgumentException>(() => SextaFeira.Infrastructure.Tools.Calculator.Evaluate(expression));
+
+    [Theory]
+    [InlineData("Sexta-feira, que horas são?", "São 22h08.")]
+    [InlineData("que dia é hoje?", "Hoje é segunda-feira, 21 de dezembro.")]
+    [InlineData("que horas são em Tóquio?", null)]
+    [InlineData("que horas é a reunião?", null)]
+    public void Hora_e_data_sem_modelo(string said, string? reply) => Assert.Equal(reply, QuickCommands.Match(said, new DateTime(2026, 12, 21, 22, 8, 0))?.Reply);
+
+    [Theory]
+    [InlineData("coloca um timer de dez minutos pro macarrão", """{"seconds":600,"label":"macarr\u00E3o"}""")]
+    [InlineData("me avisa daqui a uma hora e meia", """{"seconds":5400,"label":""}""")]
+    [InlineData("timer de 2 horas e vinte e cinco minutos", """{"seconds":8700,"label":""}""")]
+    [InlineData("timer de meia hora", """{"seconds":1800,"label":""}""")]
+    [InlineData("o que tem na lista de compras?", """{"action":"show","list":"compras"}""")]
+    [InlineData("o que tem na lista de compras do João?", null)]
+    [InlineData("me avisa daqui a pouco", null)]
+    [InlineData("timer de dez minutos para o arroz e outro de vinte para o feijão", null)]
+    [InlineData("coloca um timer para sete horas", null)]
+    [InlineData("timer de dez minutos e me conta uma piada", null)]
+    [InlineData("cancela o timer de dez minutos", null)]
+    public void Timer_sem_modelo(string said, string? args) => Assert.Equal(args, QuickCommands.Match(said, DateTime.Now)?.ArgumentsJson);
+
+    [Theory]
+    [InlineData("me lembra de ligar pro dentista amanhã", false)]
+    [InlineData("me lembra amanhã às oito", true)]
+    [InlineData("às 14:30", true)]
+    [InlineData("amanhã de manhã", true)]
+    public void Lembrete_confere_se_a_hora_foi_dita(string said, bool has) => Assert.Equal(has, SextaFeira.Infrastructure.Tools.PersonalTools.MentionsHour(said));
+
+    [Fact]
+    public void Nota_calcula_as_datas_citadas_e_traz_a_dica_do_assunto()
+    {
+        var monday = new DateTime(2026, 12, 21, 22, 8, 0);
+        var note = SystemPromptBuilder.BuildContextNote([], userText: "me lembra amanhã e na sexta", localNow: monday);
+        Assert.Contains("amanhã = 2026-12-22", note);
+        Assert.Contains("sexta = 2026-12-25", note);
+        Assert.Contains("segunda = 2026-12-28", SystemPromptBuilder.BuildContextNote([], userText: "na segunda", localNow: monday));
+        Assert.Contains("get_weather", SkillLibrary.Hint("vai chover hoje?", []));
+        Assert.Null(SkillLibrary.Hint("tem e-mail novo?", [])); // Gmail desconectado
+        Assert.Null(SkillLibrary.Hint("oi, tudo bem?", []));
+    }
+
+    [Theory]
+    [InlineData("a senha do banco é 9090", true)]
+    [InlineData("CPF 123.456.789-00", true)]
+    [InlineData("cartão 4111 1111 1111 1111", true)]
+    [InlineData("é alérgica a camarão e tem 30 anos", false)]
+    public void Memoria_recusa_segredos(string fact, bool secret) => Assert.Equal(secret, SextaFeira.Infrastructure.Tools.BuiltinTools.LooksSecret(fact));
 }
 
 public class WakeWordTests
@@ -189,7 +270,7 @@ public class ConversationAgentTests
     }
 
     [Fact]
-    public async Task Mantem_contexto_entre_turnos_e_nota_de_contexto_so_na_ultima_fala()
+    public async Task Mantem_contexto_entre_turnos_e_nota_de_contexto_fica_com_cada_fala()
     {
         var engine = new ScriptedEngine(_ => [new TextDelta("Certo.")]);
         var agent = CreateAgent(engine, new EchoTool());
@@ -200,11 +281,58 @@ public class ConversationAgentTests
 
         var last = engine.Requests.Last();
         Assert.Equal(3, last.Messages.Count); // primeira, Certo., segunda
-        Assert.Equal("primeira", last.Messages[0].Content); // histórico sem nota
-        Assert.StartsWith("[contexto:", last.Messages[2].Content);
-        Assert.EndsWith("segunda", last.Messages[2].Content);
+        Assert.Equal(engine.Requests[0].Messages[0].Content, last.Messages[0].Content); // o que já foi lido não muda (cache do modelo)
+        Assert.EndsWith("</nota>", last.Messages[2].Content);
+        Assert.StartsWith("segunda\n", last.Messages[2].Content);
         // O prompt de sistema é idêntico entre turnos (cache do modelo).
         Assert.Equal(engine.Requests[0].SystemPrompt, last.SystemPrompt);
+    }
+
+    [Fact]
+    public async Task Leitura_adiantada_e_o_comeco_exato_do_proximo_pedido()
+    {
+        var engine = new ScriptedEngine(_ => [new TextDelta("Certo.")]);
+        var agent = CreateAgent(engine, new EchoTool());
+        var conversation = new Conversation("t");
+        for (var i = 0; i < 20; i++)
+        {
+            await foreach (var _ in agent.RunTurnAsync(conversation, $"fala {i}", new ToolContext("t", null))) { }
+            var before = conversation.Count;
+            await agent.PrefetchAsync(conversation, default);
+            Assert.Equal(before, conversation.Count); // não deixa rastro
+            var ahead = engine.Requests[^1];
+            await foreach (var _ in agent.RunTurnAsync(conversation, $"outra {i}", new ToolContext("t", null))) { }
+            var real = engine.Requests[^1];
+            Assert.Equal(ahead.SystemPrompt, real.SystemPrompt);
+            Assert.Equal(ahead.Messages.SkipLast(1).Select(m => m.Content), real.Messages.SkipLast(1).Select(m => m.Content));
+        }
+    }
+
+    [Theory]
+    [InlineData("Vou checar o clima.")]
+    [InlineData("Vou ver o que tem na sua lista de compras agora.")]
+    [InlineData("Deixa eu dar uma olhada.")]
+    public async Task Anuncio_sem_acao_e_cobrado_uma_vez(string announcement)
+    {
+        var engine = new ScriptedEngine(_ => [new TextDelta(announcement)], _ => [new ToolCallsRequested([new ToolCall("1", "echo", """{"text":"x"}""")])], _ => [new TextDelta("Vai chover.")]);
+        var conversation = new Conversation("t");
+        var events = new List<AgentEvent>();
+        await foreach (var e in CreateAgent(engine, new EchoTool()).RunTurnAsync(conversation, "vai chover?", new ToolContext("t", null))) events.Add(e);
+        Assert.Single(events.OfType<AgentToolStarted>());
+        Assert.EndsWith("Vai chover.", events.OfType<AgentTurnCompleted>().Single().Text);
+        Assert.Contains("chame a ferramenta", engine.Requests[1].Messages[^1].Content);
+        Assert.DoesNotContain(conversation.All(), m => m.Content.Contains("<nota>"));
+    }
+
+    [Theory]
+    [InlineData("Vou te contar o clima? Aqui está tudo bem.")]
+    [InlineData("Quer que eu veja? Posso olhar depois.")]
+    [InlineData("Vou pesquisar isso?")]
+    public async Task Resposta_normal_nao_e_cobrada(string answer)
+    {
+        var engine = new ScriptedEngine(_ => [new TextDelta(answer)]);
+        await foreach (var _ in CreateAgent(engine, new EchoTool()).RunTurnAsync(new Conversation("t"), "oi", new ToolContext("t", null))) { }
+        Assert.Single(engine.Requests);
     }
 
     [Fact]
