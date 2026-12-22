@@ -31,7 +31,7 @@ O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
 - **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites. Se você ligar o faturamento no projeto da chave, a cota grátis deixa de valer: tudo é cobrado, e com saldo zero nenhum modelo responde (erro 402). Defina um limite em [aistudio.google.com/spend](https://aistudio.google.com/spend).
-- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull qwen3.5:2b-q4_K_M` (1,9 GB). No Docker, veja [abaixo](#docker). Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
+- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull gemma4:e2b-it-qat` (4,3 GB) e escolha esse modelo em **Configurações**. No Docker, veja [abaixo](#docker). Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
@@ -64,7 +64,11 @@ docker compose up -d                                              # usa o Ollama
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
 
-Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe o modelo uma vez: `docker exec sextafeira-ollama ollama pull qwen3.5:2b-q4_K_M`. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
+Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe o modelo uma vez (4,3 GB) com o comando abaixo, que também tira dele a parte de imagem e áudio, sem uso aqui, e economiza 1 GB de memória. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
+
+```bash
+docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz"
+```
 
 Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
 
@@ -80,7 +84,7 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 |---|---|---|---|
 | Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
 | Gemini | grátis | `gemini-3.1-flash-lite`; se demorar 1,3 s ou falhar, outro modelo do Gemini corre junto | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
-| Ollama | grátis, local | `qwen3.5:2b-q4_K_M` | nada sai do computador; precisa de modelo com *tool calling* |
+| Ollama | grátis, local | `gemma4:e2b-voz` | nada sai do computador; precisa de modelo com *tool calling* |
 | Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
 | ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
 
@@ -90,7 +94,7 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
-**Modelo local:** o padrão é o Qwen 3.5 2B, o que ficou rápido o bastante para conversar por voz num computador sem placa de vídeo. Medido num Ryzen 5 5625U: conversa começa a responder em 1 a 2 s; clima, pesquisa e e-mail, de 3 a 9 s. Hora, timer, listas, lembretes e contas são instantâneos, porque o código os entende sem o modelo. Ao ligar, ela leva cerca de 1 minuto lendo as instruções. Limites: erra fatos e não serve para programar. Troque em **Configurações**.
+**Modelo local:** o padrão é o Gemma 4 E2B, o que conversa melhor em português entre os que ficaram rápidos o bastante para conversar por voz num computador sem placa de vídeo. Medido num Ryzen 5 5625U: conversa começa a responder em 1 a 2 s; clima, pesquisa e e-mail, de 3 a 9 s. Hora, timer, listas, lembretes e contas são instantâneos, porque o código os entende sem o modelo. Ao ligar, ela leva cerca de 1 minuto lendo as instruções. Limites: erra fatos e não serve para programar. Troque em **Configurações**.
 
 ## Serviços
 

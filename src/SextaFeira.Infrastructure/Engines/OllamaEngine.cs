@@ -76,17 +76,23 @@ public sealed class OllamaEngine : IChatEngine
                 ["temperature"] = request.Temperature,
                 ["num_ctx"] = s.ContextLength,
                 ["num_predict"] = request.MaxTokens,
-                // O Qwen 3.5 só retoma a leitura de pontos salvos, e o espaço entre eles é o tamanho deste bloco.
-                // Com o padrão (1024), relia tudo a cada fala: 30 s em vez de 2 s.
+                // Só os núcleos de verdade: com os 12 lógicos, o Gemma escrevia 30% mais devagar e disputava com a voz.
+                // Leitura em blocos pequenos: a leitura adiantada para na hora quando a pessoa fala (com 1024, ela esperava
+                // até 7 s) sem ler mais devagar. No Qwen 3.5, é também a distância entre os pontos de retomada.
                 ["num_batch"] = 64,
-                // O Qwen vem com 1.5, que castiga repetir nomes e números: atrapalha ferramentas e contas.
-                // No papo é o contrário: sem ele, empaca na mesma frase.
-                ["presence_penalty"] = request.Casual ? 0.6 : 0,
+                // O Gemma copiava a nota interna no fim da resposta: 2 a 5 s a mais, e ia para a voz.
+                ["stop"] = new JsonArray("<nota", "</nota"),
+                ["num_thread"] = Math.Max(2, Environment.ProcessorCount / 2),
             },
         };
-        if (request.Casual) (body["options"]!["top_p"], body["options"]!["top_k"]) = (0.8, 20); // recomendação do Qwen para conversa
+        if (request.Casual) (body["options"]!["top_p"], body["options"]!["top_k"]) = (0.95, 64); // recomendação do Google
+        if (s.Model.StartsWith("qwen", StringComparison.OrdinalIgnoreCase))
+        {
+            // Vem com 1.5, que castiga repetir nomes e números: atrapalha ferramentas e contas. No papo, um pouco ajuda.
+            body["options"]!["presence_penalty"] = request.Casual ? 0.6 : 0;
+        }
         if (request.Tools.Count > 0) body["tools"] = BuildTools(request.Tools);
-        // Modelos com raciocínio (qwen3, deepseek-r1...) ficam lentos demais para voz; desliga o "pensar".
+        // Modelos com raciocínio (gemma4, qwen3, deepseek-r1...) ficam lentos demais para voz; desliga o "pensar".
         if (IsThinkingModel(s.Model)) body["think"] = false;
 
         using var client = _http.CreateClient("llm");
@@ -284,7 +290,7 @@ public sealed class OllamaEngine : IChatEngine
     private static bool IsThinkingModel(string model)
     {
         var m = model.ToLowerInvariant();
-        return m.StartsWith("qwen3") || m.StartsWith("deepseek-r1") || m.StartsWith("magistral");
+        return m.StartsWith("gemma4") || m.StartsWith("qwen3") || m.StartsWith("deepseek-r1") || m.StartsWith("magistral");
     }
 
     private static string ExtractError(string body)

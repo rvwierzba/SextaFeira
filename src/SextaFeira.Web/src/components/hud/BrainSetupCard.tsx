@@ -48,7 +48,7 @@ export const BrainSetupCard: React.FC<{ canConfigure: boolean; onReady: () => vo
           <button type="submit" disabled={busy || key.trim().length < 10}>{busy ? 'Testando...' : 'Conectar e testar'}</button>
         </form>
       )}
-      <p className="hud-setup-note">Prefere tudo local? Instale o <a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> e rode <code>ollama pull qwen3.5:2b-q4_K_M</code>. Ela passa a usar sozinha.</p>
+      <p className="hud-setup-note">Prefere tudo local? Instale o <a href="https://ollama.com" target="_blank" rel="noopener noreferrer">Ollama</a> e rode <code>ollama pull gemma4:e2b-it-qat</code>. Depois, escolha esse modelo em Configurações.</p>
     </section>
   );
 };

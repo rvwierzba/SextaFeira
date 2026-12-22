@@ -26,6 +26,8 @@ public static partial class Intents
 
     [GeneratedRegex(@"^(?:adiciona|adicionar|acrescenta|acrescentar|inclui|incluir|coloca|colocar|coloque|bota|botar|poe|por|anota|anotar) (?:ai )?(?<items>.+?) (?:na|a) (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListAdd();
     [GeneratedRegex(@"^(?:adiciona|acrescenta|inclui|coloca|coloque|bota|poe|anota) (?:ai )?na (?:minha )?lista (?:de |do |da )(?<list>\w+)[:,]? (?<items>.+)$", Opt)] private static partial Regex ListAddAfter();
+    [GeneratedRegex(@"^(?:esvazia|esvaziar|esvazie|limpa|limpar|limpe|zera|zerar|apaga|apagar) (?:tod[oa] )?(?:a )?(?:minha )?lista (?:de |do |da )?(?<list>\w+)(?: (?:toda|inteira))?$", Opt)] private static partial Regex ListClear();
+    [GeneratedRegex(@"^(?:conecta|conectar|conecte|liga) (?:ai )?(?:com )?(?:o |a |no |na |ao )?(?:meu |minha )?(?<service>(?:google )?(?:gmail|e-?mail|agenda|calendario|notion|github))$", Opt)] private static partial Regex Connect();
     [GeneratedRegex(@"^(?:tira|tirar|tire|remove|remover|risca|apaga|exclui) (?:o |a |os |as )?(?<items>.+?) da (?:minha )?lista (?:de |do |da )?(?<list>\w+)$", Opt)] private static partial Regex ListRemove();
 
     [GeneratedRegex(@"^(?:me lembr[ae](?:r)?|me avis[ae](?:r)?|(?:cria|coloca|bota|poe|faz|marca) (?:um )?lembrete)\b(?<rest>.*)$", Opt)] private static partial Regex Remind();
@@ -72,6 +74,7 @@ public static partial class Intents
         {
             var add = ListAdd().Match(text) is { Success: true } a ? a : ListAddAfter().Match(text);
             if (add.Success) return List("add", add, original);
+            if (ListClear().Match(text) is { Success: true } c) return Tool("manage_list", new { action = "clear", list = Slice(original, c.Groups["list"]).ToLowerInvariant() });
             if (ListRemove().Match(text) is { Success: true } r) return List("remove", r, original);
         }
         if (has("cancel_reminder") && CancelOne().IsMatch(text)) return Tool("cancel_reminder", new { id = "" });
@@ -103,6 +106,8 @@ public static partial class Intents
 
         if (has("calculate") && Sum(Digits(text)) is { } expression) return Tool("calculate", new { expression });
         // De cabeça, o modelo pequeno inventa a curiosidade.
+        if (has("connect_service") && Connect().Match(text) is { Success: true } link)
+            return Tool("connect_service", new { service = Slice(original, link.Groups["service"]) }, tell: true);
         if (has("web_search") && Trivia().Match(text) is { Success: true } trivia)
             return Tool("web_search", new { query = "curiosidade " + (trivia.Groups["topic"].Success ? "sobre " + Slice(original, trivia.Groups["topic"]) : Topics[(now.DayOfYear + now.Hour + now.Minute) % Topics.Length]) }, tell: true);
         if (has("web_search") && Fact().IsMatch(text) && !Pronoun().IsMatch(text)) return Tool("web_search", new { query = original }, tell: true);

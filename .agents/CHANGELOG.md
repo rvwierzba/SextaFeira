@@ -1,5 +1,15 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.7.0] - 2026-12-22
+
+**Novo**
+- Cérebro local novo: Gemma 4 E2B no lugar do Qwen 3.5 2B, que respondia frases sem sentido no papo.
+- Personalidade no papo: opinião, humor e sugestões com nome.
+
+**Correção**
+- Lê duas vezes mais rápido, usa 1,3 GB a menos do que o modelo completo e para de ler na hora quando a pessoa fala.
+- "Esvazia a lista" e "conecta a agenda" passam pelo código: o modelo dizia que fez sem fazer.
+
 ## [v3.6.1] - 2026-12-22
 
 **Correção**

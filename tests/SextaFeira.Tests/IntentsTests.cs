@@ -21,6 +21,8 @@ public class IntentsTests
     [InlineData("Tira o café da lista de compras", "manage_list remove | compras | café")]
     [InlineData("Você pode remover arroz e feijão da lista do mercado?", "manage_list remove | mercado | arroz;feijão")]
     [InlineData("me conta uma curiosidade sobre o mar", "web_search curiosidade sobre o mar")]
+    [InlineData("esvazia a lista de compras", "manage_list clear | compras")]
+    [InlineData("conecta a minha agenda", "connect_service agenda")]
     [InlineData("cancela esse timer", "cancel_reminder")]
     [InlineData("Me lembra amanhã às oito da manhã de tomar o remédio.", "set_reminder tomar o remédio | 2026-12-23T08:00")]
     [InlineData("me lembra de pagar a conta de luz sexta-feira às três da tarde", "set_reminder pagar a conta de luz | 2026-12-25T15:00")]

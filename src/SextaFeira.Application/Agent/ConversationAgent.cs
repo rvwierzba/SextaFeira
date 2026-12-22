@@ -111,6 +111,20 @@ public sealed class ConversationAgent
             {
                 var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], toolName, argsJson!);
                 toolName = null;
+                if (quickTool.RequiresApproval(ParseArgs(call)!.Value) is { } needsYes)
+                {
+                    conversation.Add(AgentMessage.Assistant("", [call]));
+                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: esperando a confirmação do usuário."));
+                    var question = Approval.Question(needsYes);
+                    conversation.Add(AgentMessage.Assistant(question));
+                    _pending = new PendingAction(conversation.Id, conversation.Count, quickTool, ParseArgs(call)!.Value, DateTime.UtcNow.AddMinutes(3));
+                    yield return new AgentApprovalRequested(needsYes);
+                    yield return new AgentTextDelta(question);
+                    yield return new AgentSentence(question);
+                    var askedMs = Math.Round(total.Elapsed.TotalMilliseconds, 0);
+                    yield return new AgentTurnCompleted(question, "codigo", "resposta direta", askedMs, askedMs);
+                    yield break;
+                }
                 yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 if (!waitSaid && quickTool.ReturnsExternalContent)
@@ -173,7 +187,7 @@ public sealed class ConversationAgent
             var history = conversation.Snapshot(HistoryLimit);
             // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
             var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history) : WithNotes(history, nudge),
-                round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.8 : 0.6 : engine.IsLocal && !parroted ? 0.3 : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
+                round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.9 : 0.7 : engine.IsLocal && !parroted ? 0.3 : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
             var splitter = new SentenceSplitter();
             var roundText = new StringBuilder();
             List<ToolCall>? toolCalls = null;
@@ -611,13 +625,18 @@ public sealed class ConversationAgent
     private static bool EndsInPromise(string text)
     {
         var t = text.TrimEnd();
-        return !t.EndsWith('?') && Promise.IsMatch(t[(t.TrimEnd('.', '!', '…').LastIndexOfAny(['.', '!', '?']) + 1)..]);
+        return !t.EndsWith('?') && (ToolAsText.IsMatch(t) || Doing.IsMatch(t)) || !t.EndsWith('?') && Promise.IsMatch(t[(t.TrimEnd('.', '!', '…').LastIndexOfAny(['.', '!', '?']) + 1)..]);
     }
 
     private const string NoParrot = "<nota>não repita a fala da pessoa nem algo que você já disse: reaja com suas palavras, como numa conversa</nota>";
     private const string Nudge = "<nota>você anunciou, mas não fez: chame a ferramenta agora, sem repetir o anúncio</nota>";
+    // "manage_list clear" escrito na resposta em vez de chamado.
+    private static readonly System.Text.RegularExpressions.Regex ToolAsText = new(@"\b[a-z]+_[a-z_]+\b", System.Text.RegularExpressions.RegexOptions.Compiled);
+    private static readonly System.Text.RegularExpressions.Regex Doing = new(
+        @"^(\w+[.,!] )?(conectando|abrindo|esvaziando|limpando|adicionando|colocando|removendo|cancelando|criando|marcando|pesquisando|procurando|verificando|buscando)\b",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex Promise = new(
-        @"\b(vou|deixa eu|deixe-me|estou|t[oô])\s+(já\s+)?(dar uma olhada|te (dizer|mostrar|contar)|(che[cg]|verifica|confer|mostra|pega|ver\b|vendo\b|ler\b|lendo\b|olha|busca|procura|pesquisa|consulta|abri|coloca|adiciona|tira|remove|marca|cria|anota|guarda)\w*)",
+        @"\b(vou|deixa eu|deixe-me|estou|t[oô])\s+(já\s+)?(dar uma olhada|te (dizer|mostrar|contar)|(che[cg]|verifica|confer|mostra|pega|ver\b|vendo\b|ler\b|lendo\b|olha|busca|procura|pesquisa|consulta|abri|coloca|adiciona|tira|remove|marca|cria|anota|guarda|esvazia|limpa|apaga|conecta|cancela|abre|salva)\w*)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private static string Preview(string s) => s.Length <= 160 ? s : s[..160] + "…";
