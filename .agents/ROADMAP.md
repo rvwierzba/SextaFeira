@@ -63,7 +63,7 @@ A API aberta permite publicar em nome do usuário. Não encontramos acesso abert
 
 Ordem sugerida:
 
-1. **Medir antes de construir:** no aparelho de referência, a velocidade do modelo local, do reconhecimento e da voz Erinome, e a memória usada. O modelo de hoje ocupa cerca de 3,6 GB no computador, mais do que sobrava no celular: é o maior risco do plano.
+1. **Medir antes de construir:** no aparelho de referência, a velocidade do modelo local, do reconhecimento e da voz Erinome, e a memória usada. O modelo de hoje ocupa cerca de 3,6 GB no computador, mais do que sobrava no celular: é o maior risco do plano. Medir em três modos: processador, placa gráfica e NPU. O chip tem NPU (6K MAC, segundo a Samsung, informado pelo usuário), mas não sabemos se os programas que rodam o modelo conseguem usá-la: o plano precisa funcionar sem ela, e ela não resolve a falta de memória.
 2. Separar de `Infrastructure` e `WebApi` o que o celular também usa (memória, lembretes, listas, serviços conectados, a sessão de conversa).
 3. Aplicativo Android com conversa por voz, clima, pesquisa, lembretes, listas e serviços.
 4. Conferir as três versões a cada mudança: testes comuns, build da web e build do aplicativo.
