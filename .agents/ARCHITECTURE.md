@@ -45,7 +45,7 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 ## HUD (`src/SextaFeira.Web`)
 
 - `lib/voiceCapture.ts`: Silero VAD (`@ricky0123/vad-web`, arquivos servidos em `/vad/`, copiados pelo `vite.config.ts`); fim da frase após 500 ms de silêncio; envia `SpeechStarted` e trechos parciais (`SendPartial`) para a legenda ao vivo; mais exigente enquanto a assistente fala. Plano B: `lib/micCapture.ts` (detecção por volume).
-- `lib/speaker.ts`: fila ordenada de frases; WAV do servidor se houver, senão `speechSynthesis` com a voz preferida.
+- `lib/speaker.ts`: fila ordenada de frases; WAV do servidor; `speechSynthesis` só se a pessoa escolheu a voz do navegador, e só em pt-BR.
 - `hooks/useAssistant.ts`: conexão e estados. Falar por cima não corta o áudio no cliente: quem decide é o núcleo (`stopAudio`). `components/hud/BrainSetupCard.tsx`: aparece quando nenhum cérebro está disponível. `components/hud/SettingsPanel.tsx`: tudo configurável.
 
 ## Modelo local no processador

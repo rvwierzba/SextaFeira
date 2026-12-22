@@ -96,6 +96,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
       if (!res.ok) throw new Error((await res.json()).error ?? res.statusText);
       setSettings(await res.json());
       speaker.preferredVoices = settings.voice.preferredVoices;
+      speaker.useBrowserVoice = settings.voice.speaker === 'navegador';
       speaker.rate = settings.voice.speechRate;
       if (myName.trim() && myName !== deviceName) { renameDevice(myName.trim()); setMessage('Salvo. Recarregue a página para aplicar o novo nome do dispositivo.'); }
       else setMessage('Configurações salvas.');
@@ -123,6 +124,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
 
   const testVoice = async () => {
     speaker.preferredVoices = settings?.voice?.preferredVoices ?? speaker.preferredVoices;
+    speaker.useBrowserVoice = settings?.voice?.speaker === 'navegador';
     speaker.rate = settings?.voice?.speechRate ?? 1.1;
     speaker.unlock();
     speaker.stop();

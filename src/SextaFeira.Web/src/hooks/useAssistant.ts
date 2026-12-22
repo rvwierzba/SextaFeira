@@ -95,6 +95,7 @@ export function useAssistant() {
     fetch('/api/settings').then(r => r.json()).then(s => {
       if (!speakerRef.current) return;
       speakerRef.current.preferredVoices = s.voice.preferredVoices;
+      speakerRef.current.useBrowserVoice = s.voice.speaker === 'navegador';
       speakerRef.current.rate = s.voice.speechRate;
     }).catch(() => {});
   }, [connection, refreshBrain]);

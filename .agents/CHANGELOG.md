@@ -9,6 +9,7 @@
 
 **Correção**
 - O modelo saía da memória depois de 2 h parado, e a fala seguinte esperava mais de um minuto. Agora fica sempre carregado.
+- Sem áudio do servidor, a tela falava com a voz do navegador, às vezes a de Portugal. Agora isso só acontece se a pessoa escolher essa voz, e só com voz brasileira.
 - Conversa longa travava cerca de 50 s de tempos em tempos, quando o começo era cortado. Agora custa cerca de 4 s.
 - Busca de e-mail vazia é dita pelo código: o modelo pequeno afirmava ter e-mail que não existe.
 

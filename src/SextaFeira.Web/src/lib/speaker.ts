@@ -1,8 +1,7 @@
 /**
  * Fala da assistente neste dispositivo.
- * Toca as frases na ordem em que chegam (streaming): usa o áudio do servidor quando houver,
- * senão a voz em português do próprio sistema. Sem nenhuma das duas, fica só a legenda: ler português com voz
- * estrangeira sai ininteligível.
+ * Toca as frases na ordem em que chegam (streaming) com o áudio do servidor. A voz do navegador só fala se a
+ * pessoa a escolheu, e só se for brasileira: sem áudio, fica a legenda, nunca outra voz no meio da conversa.
  */
 
 interface QueueItem { seq: number; text: string; audioBase64: string | null; }
@@ -29,6 +28,8 @@ export class Speaker {
   preferredVoices: string[] = ['Francisca', 'Thalita', 'Google português do Brasil', 'Luciana', 'Maria'];
   rate = 1.1;
   muted = false;
+  /** A pessoa escolheu a voz do navegador nas configurações. */
+  useBrowserVoice = false;
 
   constructor(private readonly opts: SpeakerOptions) {
     if ('speechSynthesis' in window) {
@@ -43,7 +44,7 @@ export class Speaker {
 
   static availableVoices(): SpeechSynthesisVoice[] {
     if (!('speechSynthesis' in window)) return [];
-    return window.speechSynthesis.getVoices().filter(v => v.lang.toLowerCase().replace('_', '-').startsWith('pt'));
+    return window.speechSynthesis.getVoices().filter(v => /^pt[-_]br/i.test(v.lang));
   }
 
   /** Destrava o áudio no celular (precisa ser chamado dentro de um toque/clique). */
@@ -130,7 +131,7 @@ export class Speaker {
   }
 
   private speakNative(text: string, onEnd: () => void) {
-    if (!('speechSynthesis' in window)) { onEnd(); return; }
+    if (!this.useBrowserVoice || !('speechSynthesis' in window)) { onEnd(); return; }
     const voice = this.pickVoice();
     if (!voice) { onEnd(); return; }
     const u = new SpeechSynthesisUtterance(text);
@@ -148,9 +149,7 @@ export class Speaker {
   }
 
   pickVoice(): SpeechSynthesisVoice | undefined {
-    const voices = Speaker.availableVoices();
-    const br = voices.filter(v => /pt[-_]br/i.test(v.lang));
-    const pool = br.length ? br : voices;
+    const pool = Speaker.availableVoices();
     for (const pref of this.preferredVoices) {
       const v = pool.find(x => x.name.toLowerCase().includes(pref.toLowerCase()));
       if (v) return v;
