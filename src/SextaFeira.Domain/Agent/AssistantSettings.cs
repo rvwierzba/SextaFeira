@@ -38,8 +38,8 @@ public sealed class OllamaSettings
     public string Model { get; set; } = "qwen3.5:4b";
     public string EmbeddingModel { get; set; } = "nomic-embed-text";
     public int ContextLength { get; set; } = 8192;
-    /// <summary>Mantém o modelo carregado na GPU entre turnos (evita 5-10 s de recarga).</summary>
-    public string KeepAlive { get; set; } = "2h";
+    /// <summary>Quanto tempo o modelo fica na memória sem uso. Negativo = sempre: recarregar custa mais de um minuto no processador.</summary>
+    public string KeepAlive { get; set; } = "-1m";
 }
 
 public sealed class CloudEngineSettings

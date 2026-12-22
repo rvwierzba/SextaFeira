@@ -56,6 +56,7 @@ Medido num Ryzen 5 5625U sem placa de vídeo, com o Qwen 3.5 4B: lê cerca de 40
 - O Qwen 3.5 só retoma a leitura de pontos salvos. `num_batch: 64` os deixa perto do fim; `LLAMA_ARG_CTX_CHECKPOINTS` diz quantos ficam (50 MB cada).
 - `AssistantSessionService.PrefetchAsync` lê o próximo pedido logo depois de cada resposta e ao trocar de conversa. Para assim que alguém fala.
 - `ITool.AnswersDirectly`: o resultado já é a resposta falada, sem segunda rodada. Só no modelo local.
+- `KeepAlive` negativo: o modelo nunca sai da memória (cerca de 3,6 GB). Com 2 h, a primeira fala da manhã levava mais de um minuto.
 - `presence_penalty: 0`: o padrão do Qwen (1,5) atrapalha contas e argumentos de ferramentas.
 - Modelo pequeno anuncia e não faz ("vou checar"): `EndsInPromise` cobra uma vez.
 

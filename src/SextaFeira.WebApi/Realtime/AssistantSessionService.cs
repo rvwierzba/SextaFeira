@@ -443,6 +443,13 @@ public sealed class AssistantSessionService
                 if (unfinished) await _hub.Clients.All.SendAsync("state", new { state = "THINKING", detail = "Pode continuar...", deviceId = device.DeviceId }, ct);
                 await WaitWhileTalkingAsync(device, ct, unfinished ? TimeSpan.FromSeconds(2.2) : default);
             }
+            // Silêncio longo parece travamento. Só avisa se nada foi dito até lá.
+            _ = Task.Run(async () =>
+            {
+                await Task.Delay(TimeSpan.FromSeconds(10), ct);
+                const string wait = "Só mais um instante.";
+                if (Interlocked.CompareExchange(ref seq, 1, 0) == 0) audioQueue.Writer.TryWrite((0, wait, _tts.SynthesizeAsync(wait, ct)));
+            }, ct);
             await foreach (var evt in agent.RunTurnAsync(conversation, turn.Text, context, device.Name, turn.Addressed, ct))
             {
                 if (evt is AgentToolStarted) // a ferramenta só roda depois deste ponto
@@ -459,7 +466,7 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text = d.Text }, ct);
                         break;
                     case AgentSentence sentence:
-                        audioQueue.Writer.TryWrite((seq++, sentence.Text, _tts.SynthesizeAsync(sentence.Text, ct)));
+                        audioQueue.Writer.TryWrite((Interlocked.Increment(ref seq) - 1, sentence.Text, _tts.SynthesizeAsync(sentence.Text, ct)));
                         break;
                     case AgentToolStarted t:
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
@@ -475,6 +482,7 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("notForMe", new { turnId, text = turn.Text, targetDeviceId = device.DeviceId }, ct);
                         break;
                     case AgentTurnCompleted done:
+                        Interlocked.CompareExchange(ref seq, -1, 0); // resposta sem voz: o aviso não entra mais
                         audioQueue.Writer.TryComplete();
                         await audioSender;
                         OpenFollowUp(device);
@@ -482,7 +490,7 @@ public sealed class AssistantSessionService
                         {
                             turnId, text = done.Text, engine = done.Engine, model = done.Model,
                             ttftMs = done.TimeToFirstTokenMs, totalMs = done.TotalMs,
-                            targetDeviceId = device.DeviceId, audioCount = seq,
+                            targetDeviceId = device.DeviceId, audioCount = Math.Max(0, seq),
                         }, CancellationToken.None);
                         break;
                 }

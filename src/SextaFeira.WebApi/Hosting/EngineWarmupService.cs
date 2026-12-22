@@ -37,8 +37,8 @@ public sealed class EngineWarmupService : BackgroundService
         for (var i = 0; i < 120 && !_stt.IsReady; i++) await Task.Delay(1000, stoppingToken);
         // As ferramentas de cada serviço entram no prompt: aquecer antes delas seria ler tudo duas vezes.
         for (var i = 0; i < 30 && _mcp.GetStatus().Any(s => s.State == "conectando"); i++) await Task.Delay(1000, stoppingToken);
-        // Repete quando o prompt fixo muda (serviço conectado, outro modelo) e quando o modelo saiu da memória com alguém
-        // no microfone. Sem isso, a primeira fala pagaria a leitura inteira.
+        // Repete quando o prompt fixo muda (serviço conectado, outro modelo) e quando o modelo saiu da memória
+        // (Ollama reiniciado). Sem isso, a primeira fala pagaria a leitura inteira.
         string? warmed = null;
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -49,7 +49,7 @@ public sealed class EngineWarmupService : BackgroundService
                 var tools = ToolSelector.Select(_tools.GetAll(), []);
                 var prompt = SystemPromptBuilder.BuildStatic(_settings.Current, tools, engine.CurrentModel);
                 var key = prompt + string.Join('|', tools.Select(t => t.Spec.Name));
-                if (warmed != null && _session.Devices.Any(d => d.MicActive) && !await engine.IsLoadedAsync(stoppingToken)) warmed = null;
+                if (warmed != null && !await engine.IsLoadedAsync(stoppingToken)) warmed = null;
                 if ((warmed != key || _session.PrefetchPending) && (await engine.CheckHealthAsync(stoppingToken)).Available && await _session.PrefetchAsync(stoppingToken))
                 {
                     warmed = key;
