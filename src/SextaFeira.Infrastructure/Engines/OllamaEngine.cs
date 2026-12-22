@@ -209,16 +209,16 @@ public sealed class OllamaEngine : IChatEngine
         return (t.StartsWith('{') && t.EndsWith('}')) || (IsJsonArray(t) && t.EndsWith(']')) || t.StartsWith("<|python_tag|>");
     }
 
-    /// <summary>Gera embeddings com o modelo local (nomic-embed-text por padrão).</summary>
-    public async Task<float[]> EmbedAsync(string text, CancellationToken ct = default)
+    /// <summary>Vetores de várias frases com o modelo local de embeddings (EmbeddingGemma por padrão). Uns 30 ms por frase.</summary>
+    public async Task<IReadOnlyList<float[]>> EmbedAsync(IReadOnlyList<string> texts, CancellationToken ct = default)
     {
         using var client = _http.CreateClient("llm");
         // num_gpu = 0: embeddings rodam na CPU (rápido para textos curtos) e não expulsam o modelo de chat da GPU.
         var res = await client.PostAsJsonAsync($"{BaseUrl}/api/embed",
-            new { model = _settings.Current.Ollama.EmbeddingModel, input = text, keep_alive = "30m", options = new { num_gpu = 0 } }, ct);
+            new { model = _settings.Current.Ollama.EmbeddingModel, input = texts, keep_alive = -1, options = new { num_gpu = 0, num_ctx = 512, num_thread = Math.Max(2, Environment.ProcessorCount / 3) } }, ct);
         res.EnsureSuccessStatusCode();
         var json = await res.Content.ReadFromJsonAsync<JsonElement>(ct);
-        return json.GetProperty("embeddings")[0].EnumerateArray().Select(v => v.GetSingle()).ToArray();
+        return json.GetProperty("embeddings").EnumerateArray().Select(e => e.EnumerateArray().Select(v => v.GetSingle()).ToArray()).ToList();
     }
 
     private static JsonArray BuildMessages(ChatRequest request)

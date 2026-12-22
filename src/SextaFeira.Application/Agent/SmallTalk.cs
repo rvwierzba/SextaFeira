@@ -30,8 +30,14 @@ public static partial class SmallTalk
         var stems = Task.Concat(tools.SelectMany(t => t.Topics));
         if (words.Any(w => stems.Any(s => w.StartsWith(s, StringComparison.Ordinal)))) return false;
         // "E amanhã?" depois do clima continua a tarefa.
+        return !AfterTool(before);
+    }
+
+    /// <summary>A última resposta usou uma ferramenta: a próxima fala pode ser continuação dela.</summary>
+    public static bool AfterTool(IReadOnlyList<AgentMessage> before)
+    {
         var last = before.ToList().FindLastIndex(m => m.Role == Roles.User);
-        return last < 0 || !before.Skip(last).Any(m => m.Role == Roles.Tool);
+        return last >= 0 && before.Skip(last).Any(m => m.Role == Roles.Tool);
     }
 
     public static string Prompt(AssistantSettings s)
@@ -58,10 +64,11 @@ public static partial class SmallTalk
     ];
 
     /// <summary>Os exemplos e só o que foi dito: sem notas nem resultados de ferramentas, que aqui só confundem.</summary>
-    public static IReadOnlyList<AgentMessage> Messages(IReadOnlyList<AgentMessage> history)
+    public static IReadOnlyList<AgentMessage> Messages(IReadOnlyList<AgentMessage> history, string? note = null)
     {
         var list = Examples.Concat(history.Where(m => m.Role is Roles.User or Roles.Assistant && m.Content.Length > 0)
             .Select(m => m.Role == Roles.User ? AgentMessage.User(m.Content) : AgentMessage.Assistant(m.Content))).ToList();
+        if (note != null && list[^1].Role == Roles.User) list[^1] = list[^1] with { Content = $"{list[^1].Content}\n<nota>{note}</nota>" };
         return list;
     }
 

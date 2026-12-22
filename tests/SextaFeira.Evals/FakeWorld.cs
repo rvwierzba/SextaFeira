@@ -29,6 +29,8 @@ public sealed class FakeWorld : IMemoryStore
     private readonly string _dir = Directory.CreateTempSubdirectory("sexta-evals").FullName;
     public ReminderStore Reminders { get; }
     public ListStore Lists { get; }
+    public HouseRulesStore Rules { get; }
+    public BackgroundTaskStore Tasks { get; }
     public List<string> Memories { get; } = [];
     public IReadOnlyList<ITool> Tools { get; }
 
@@ -36,6 +38,8 @@ public sealed class FakeWorld : IMemoryStore
     {
         Reminders = new ReminderStore(Path.Combine(_dir, "r.json"));
         Lists = new ListStore(Path.Combine(_dir, "l.json"));
+        Rules = new HouseRulesStore(Path.Combine(_dir, "rules.json"));
+        Tasks = new BackgroundTaskStore(Path.Combine(_dir, "tasks.json"));
         Lists.Add("compras", ["arroz", "café"]);
         var gmail = ServiceCatalog.Find("gmail")!.Tools!;
         Tools =
@@ -54,6 +58,7 @@ public sealed class FakeWorld : IMemoryStore
                 _ => t,
             }),
             .. PersonalTools.Create(Reminders, Lists),
+            .. HouseRulesTools.Create(Rules, Tasks),
             new FunctionTool("builtin", "connect_service",
                 "Conecta um serviço externo do usuário (abre o formulário na tela) ou, sem nome, diz quais existem e quais estão conectados.",
                 """{"type":"object","properties":{"service":{"type":"string","description":"nome do serviço, ex.: gmail, agenda, notion, github"}}}""",

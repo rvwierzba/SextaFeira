@@ -11,14 +11,20 @@ public sealed class Conversation
     private readonly List<AgentMessage> _messages;
     private readonly object _lock = new();
 
+    /// <summary>Resumo do que já saiu da janela enviada ao modelo, e até que mensagem ele vai.</summary>
+    public string? Summary { get; private set; }
+    public int SummarizedUpTo { get; private set; }
+
     public string Id { get; }
     public DateTime CreatedAtUtc { get; }
     public DateTime LastActivityUtc { get; private set; }
 
-    public Conversation(string id, IEnumerable<AgentMessage>? messages = null, DateTime? createdAtUtc = null, DateTime? lastActivityUtc = null)
+    public Conversation(string id, IEnumerable<AgentMessage>? messages = null, DateTime? createdAtUtc = null, DateTime? lastActivityUtc = null, string? summary = null, int summarizedUpTo = 0)
     {
         Id = id;
-        _messages = messages?.ToList() ?? [];
+        // Nome de função escrito numa resposta antiga ensina o modelo a escrever de novo.
+        _messages = messages?.Select(m => m.Role == Roles.Assistant ? m with { Content = WrittenCalls.Strip(m.Content) } : m).ToList() ?? [];
+        if (summarizedUpTo > 0 && summarizedUpTo <= _messages.Count) (Summary, SummarizedUpTo) = (summary, summarizedUpTo);
         CreatedAtUtc = createdAtUtc ?? DateTime.UtcNow;
         LastActivityUtc = lastActivityUtc ?? DateTime.UtcNow;
         CloseOpenTurn();
@@ -53,7 +59,40 @@ public sealed class Conversation
     /// <summary>Volta a conversa ao ponto <paramref name="count"/> (fala que não era para a assistente ou que foi completada).</summary>
     public void TruncateTo(int count)
     {
-        lock (_lock) { if (count >= 0 && count < _messages.Count) _messages.RemoveRange(count, _messages.Count - count); }
+        lock (_lock)
+        {
+            if (count < 0 || count >= _messages.Count) return;
+            _messages.RemoveRange(count, _messages.Count - count);
+            if (count < SummarizedUpTo) (Summary, SummarizedUpTo) = (null, 0);
+        }
+    }
+
+    public void SetSummary(string summary, int upTo)
+    {
+        lock (_lock) if (upTo > SummarizedUpTo && upTo <= _messages.Count) (Summary, SummarizedUpTo) = (summary, upTo);
+    }
+
+    /// <summary>As falas que vão ficar de fora do próximo pedido e ainda não estão no resumo.</summary>
+    public (IReadOnlyList<AgentMessage> Messages, int UpTo) ToSummarize(int maxMessages)
+    {
+        lock (_lock)
+        {
+            var (start, _) = Window(_messages.Count, maxMessages); // a próxima fala entrará no fim
+            return start > SummarizedUpTo ? (_messages.GetRange(SummarizedUpTo, start - SummarizedUpTo), start) : ([], start);
+        }
+    }
+
+    /// <summary>Onde começa o que é enviado, e até onde os resultados de ferramentas são antigos.</summary>
+    private (int Start, int Old) Window(int lastUser, int maxMessages)
+    {
+        var step = Math.Min(TrimStep, Math.Max(1, maxMessages / 2));
+        // Conta até a pergunta atual: as ferramentas deste turno não podem mudar o corte no meio dele.
+        var count = lastUser + 1;
+        var start = count <= maxMessages ? 0 : (count - maxMessages + step - 1) / step * step;
+        while (start < _messages.Count && _messages[start].Role != Roles.User) start++;
+        // Turno atual com muitas rodadas de ferramentas: nunca corta a própria pergunta.
+        if (lastUser >= 0 && start > lastUser) start = lastUser;
+        return (start, lastUser / step * step);
     }
 
     /// <summary>
@@ -89,17 +128,11 @@ public sealed class Conversation
         lock (_lock)
         {
             var lastUser = _messages.FindLastIndex(m => m.Role == Roles.User);
-            var step = Math.Min(TrimStep, Math.Max(1, maxMessages / 2));
-            // Conta até a pergunta atual: as ferramentas deste turno não podem mudar o corte no meio dele.
-            var count = lastUser + 1;
-            var start = count <= maxMessages ? 0 : (count - maxMessages + step - 1) / step * step;
-            var old = lastUser / step * step;
-            while (start < _messages.Count && _messages[start].Role != Roles.User) start++;
-            // Turno atual com muitas rodadas de ferramentas: nunca corta a própria pergunta.
-            if (lastUser >= 0 && start > lastUser) start = lastUser;
-
+            var (start, old) = Window(lastUser, maxMessages);
             return _messages.Skip(start).Select((m, k) =>
-                m.Role == Roles.Tool && start + k < old ? m with { Content = ExternalContent.Cut(m.Content, OldToolOutputChars) } : m).ToList();
+                m.Role == Roles.Tool && start + k < old ? m with { Content = ExternalContent.Cut(m.Content, OldToolOutputChars) }
+                : k == 0 && start > 0 && Summary != null && m.Role == Roles.User ? m with { Content = $"<nota>antes disto, vocês já conversaram: {Summary}</nota>\n{m.Content}" } : m)
+                .Where(m => m.Role != Roles.Assistant || m.Content.Length > 0 || m.ToolCalls is { Count: > 0 } || m.EngineState != null).ToList();
         }
     }
 }

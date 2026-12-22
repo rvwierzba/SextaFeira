@@ -6,4 +6,4 @@
 - Ferramentas retornam texto curto e útil para o modelo; erros começam com "Erro:" em vez de lançar exceção para o agente.
 - Chaves e dados pessoais ficam em `data/` (fora do git). Nunca registre chaves em log.
 - Frontend: React + TypeScript; chamadas sempre por caminho relativo (`/api`, `/hubs`) para funcionar em qualquer dispositivo da rede.
-- Rode `dotnet test` e `npm run build` (em `src/SextaFeira.Web`) antes de concluir uma mudança.
+- Rode `dotnet test -c Release` e `npm run build` (em `src/SextaFeira.Web`) antes de concluir uma mudança.

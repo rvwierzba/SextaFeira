@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Application.Agent;
@@ -21,7 +22,7 @@ public sealed record AgentTurnCompleted(string Text, string Engine, string Model
 /// <summary>O modelo concluiu que a fala não era para a assistente; nada foi dito e o histórico foi desfeito.</summary>
 public sealed record AgentIgnored : AgentEvent;
 
-public sealed class ConversationAgent
+public sealed partial class ConversationAgent
 {
     private const int MaxToolRounds = 6;
     private const int MaxHistoryMessages = 24;
@@ -35,13 +36,18 @@ public sealed class ConversationAgent
     private readonly IMemoryStore _memory;
     private readonly ISettingsStore _settings;
     private readonly ILogger<ConversationAgent> _logger;
+    private readonly Learner? _learner;
+    private readonly IHouseRules? _rules;
 
     /// <param name="Mark">Tamanho do histórico ao fim da pergunta: só a fala seguinte pode confirmar.</param>
     private sealed record PendingAction(string ConversationId, int Mark, ITool Tool, JsonElement Args, DateTime ExpiresUtc);
     private PendingAction? _pending;
 
-    public ConversationAgent(EngineRouter router, ToolRegistry tools, IMemoryStore memory, ISettingsStore settings, ILogger<ConversationAgent> logger)
+    public ConversationAgent(EngineRouter router, ToolRegistry tools, IMemoryStore memory, ISettingsStore settings, ILogger<ConversationAgent> logger,
+        Learner? learner = null, IHouseRules? rules = null)
     {
+        _learner = learner;
+        _rules = rules;
         _router = router;
         _tools = tools;
         _memory = memory;
@@ -80,7 +86,7 @@ public sealed class ConversationAgent
         {
             // Roda exatamente o que foi mostrado, sem passar de novo pelo modelo.
             var name = pending!.Tool.Spec.Name;
-            yield return new AgentStatus("EXECUTING", $"Usando {name}...");
+            yield return new AgentStatus("EXECUTING", Working(name));
             yield return new AgentToolStarted(name, pending.Args.GetRawText());
             _pending = null;
             var sw = Stopwatch.StartNew();
@@ -103,7 +109,16 @@ public sealed class ConversationAgent
         else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
         var waitSaid = false;
-        if (pending == null && Understand(conversation, mark, userText) is { } quick)
+        var quick = pending == null ? Understand(conversation, mark, userText) : null;
+        var route = pending == null && _learner != null ? await _learner.RouteAsync(userText, ct) : null;
+        string? chatNote = null;
+        Action? keep = null; // o que esta fala ensina. Só vale no fim: numa pausa no meio da frase, o turno é refeito com ela inteira
+        if (route != null)
+        {
+            if (quick == null) (quick, chatNote, keep) = await FollowAsync(route, userText, ct);
+            keep = (() => _learner!.Heard(route)) + keep;
+        }
+        if (quick != null)
         {
             var reply = quick.Reply;
             var (toolName, argsJson, empty) = (quick.Tool, quick.ArgumentsJson, quick.Empty);
@@ -111,6 +126,7 @@ public sealed class ConversationAgent
             {
                 var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], toolName, argsJson!);
                 toolName = null;
+                if (HouseRules.Blocks(Bans, quickTool, ParseArgs(call)!.Value) is { } forbidden) { reply = forbidden; break; }
                 if (quickTool.RequiresApproval(ParseArgs(call)!.Value) is { } needsYes)
                 {
                     conversation.Add(AgentMessage.Assistant("", [call]));
@@ -121,11 +137,12 @@ public sealed class ConversationAgent
                     yield return new AgentApprovalRequested(needsYes);
                     yield return new AgentTextDelta(question);
                     yield return new AgentSentence(question);
+                    Settle();
                     var askedMs = Math.Round(total.Elapsed.TotalMilliseconds, 0);
                     yield return new AgentTurnCompleted(question, "codigo", "resposta direta", askedMs, askedMs);
                     yield break;
                 }
-                yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
+                yield return new AgentStatus("EXECUTING", Working(call.Name));
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 if (!waitSaid && quickTool.ReturnsExternalContent)
                 {
@@ -135,10 +152,12 @@ public sealed class ConversationAgent
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await RunToolAsync(quickTool, ParseArgs(call)!.Value, context, ct);
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
+                if (ok) Served(call.Name, certain: true);
                 var isEmpty = ok && empty != null && FirstId(output, "") == null && output.Length < 200;
                 var seen = _router.ResolveActive().IsLocal ? LimitForLocal(output) : output;
+                var rule = HouseRules.For(_rules, call.Name);
                 conversation.Add(AgentMessage.Assistant("", [call]));
-                conversation.Add(AgentMessage.ToolResult(call, quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) + (ok && !isEmpty && empty != null && quick.Open == null ? Found : "") : seen));
+                conversation.Add(AgentMessage.ToolResult(call, (quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) + (ok && !isEmpty && empty != null && quick.Open == null && rule.Length == 0 ? Found : "") : seen) + rule));
                 empty = null; // só a busca pode voltar vazia; o texto aberto depois não tem id
                 // Com erro, o modelo explica; com resultado para contar, também.
                 reply = isEmpty ? quick.Empty : ok && !quick.Tell ? output : null;
@@ -150,6 +169,7 @@ public sealed class ConversationAgent
                 conversation.Add(AgentMessage.Assistant(reply));
                 yield return new AgentTextDelta(reply);
                 yield return new AgentSentence(SpeechText.Clean(reply));
+                Settle();
                 var ms = Math.Round(total.Elapsed.TotalMilliseconds, 0);
                 yield return new AgentTurnCompleted(reply, "codigo", "resposta direta", ms, ms);
                 yield break;
@@ -160,20 +180,33 @@ public sealed class ConversationAgent
         // As que já estão numa nota ainda visível não se repetem: gastariam contexto a cada fala.
         var inWindow = conversation.Snapshot(HistoryLimit);
         var memories = (await RecallAsync(userText, ct)).Where(m => !inWindow.Any(v => v.Note?.Contains(m.Text, StringComparison.Ordinal) == true)).ToList();
-        var tools = ToolSelector.Select(_tools.GetAll(), conversation.All());
+        // "E amanhã?" logo depois de uma ferramenta continua aquele assunto: sozinha, a frase engana.
+        var followUp = userText.Split(' ').Length < 4 && SmallTalk.AfterTool(conversation.All().Take(mark).ToList());
+        var topic = !followUp && route is { Probability: >= Sure } && Topics.IsTask(route.Topic) ? Topics.Word(route.Topic) : "";
+        var tools = ToolSelector.Select(_tools.GetAll(), conversation.All(), topic);
         var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools, _router.ResolveActive().CurrentModel);
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
-        var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed, approvalNote, userText, pending == null ? SkillLibrary.Hint(userText, tools) : null);
+        var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed, approvalNote ?? chatNote, userText, pending == null && chatNote == null ? SkillLibrary.Hint($"{userText} {topic}", tools) : null);
         conversation.SetNote(mark, contextNote);
         IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
 
         var retriedWithoutTools = false;
         var nudged = false;
         var recent = Parrot.Recent(conversation.All().Take(mark).ToList());
-        var casual = pending == null && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && SmallTalk.Is(userText, tools, conversation.All().Take(mark).ToList());
+        var casual = pending == null && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, tools, conversation.All().Take(mark).ToList()));
         var ran = new HashSet<string>(); // o que já rodou nesta fala
         var casualPrompt = SmallTalk.Prompt(settings);
+        // Pediu clima, e-mail ou agenda. Sem ter buscado, o modelo pequeno responde de cabeça: chegou a inventar a temperatura.
+        var needs = !casual && quick == null && chatNote == null && pending == null && !followUp && route is { Probability: >= 0.6f }
+            && route.Topic is "clima" or "email" or "agenda" or "pesquisa" && toolSpecs.Any(t => Topics.Of(t.Name) == route.Topic) ? route.Topic : null;
+        // "E em que cidade ele nasceu?" depois de uma pesquisa: sozinha não diz quem é "ele", então a busca leva as duas perguntas da pessoa.
+        var earlier = conversation.All().Take(mark).ToList();
+        var continues = needs == null && !casual && quick == null && chatNote == null && pending == null && userText.Contains('?')
+            && earlier.Skip(Math.Max(0, earlier.FindLastIndex(m => m.Role == Roles.User))).Any(m => m.ToolName == "web_search");
+        var asks = continues ? $"{earlier.Last(m => m.Role == Roles.User).Content.Trim(' ', '?')} {userText}" : userText;
+        if (continues) needs = "pesquisa";
+        var toolNames = _tools.GetAll().Select(t => t.Spec.Name).ToList();
         var maxSentences = SmallTalk.MaxSentences(userText);
         var limit = maxSentences + 2; // fora do papo
         var parroted = false; // já pediu outra resposta por causa de repetição
@@ -183,10 +216,10 @@ public sealed class ConversationAgent
         for (var round = 0; round <= MaxToolRounds; round++)
         {
             var chatting = casual && engine.IsLocal;
-            var nudge = parroted ? NoParrot : nudged && round > 0 ? Nudge : null;
-            var history = conversation.Snapshot(HistoryLimit);
+            var nudge = parroted ? NoParrot : nudged && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
+            var history = HouseRules.Remind(_rules, conversation.Snapshot(HistoryLimit));
             // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
-            var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history) : WithNotes(history, nudge),
+            var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history, chatNote) : WithNotes(history, nudge),
                 round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.9 : 0.7 : engine.IsLocal && !parroted ? 0.3 : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
             var splitter = new SentenceSplitter();
             var roundText = new StringBuilder();
@@ -197,10 +230,13 @@ public sealed class ConversationAgent
             var marker = new IgnoreMarker(enabled: !addressed && round == 0);
             var holding = engine.IsLocal && round == 0; // até saber que não é repetição
             var heldBack = "";
+            var written = new WrittenCalls(toolNames);
+            var enough = false;
+            var unfounded = needs != null && engine.IsLocal && round == 0;
+            var fetch = unfounded ? Fetch(needs!, asks) : null;
 
             await using (var enumerator = engine.StreamChatAsync(request, ct).GetAsyncEnumerator(ct))
             {
-                var enough = false;
                 while (!enough)
                 {
                     ChatEvent evt;
@@ -216,8 +252,16 @@ public sealed class ConversationAgent
                     {
                         case TextDelta d when d.Text.Length > 0:
                             if (ttft < 0) ttft = total.Elapsed.TotalMilliseconds;
-                            var visible = marker.Push(d.Text);
+                            var visible = written.Push(marker.Push(d.Text));
                             if (visible.Length == 0) break;
+                            if (unfounded)
+                            {
+                                heldBack += visible;
+                                enough = fetch != null && SmallTalk.CutAt(heldBack, 1) > 0; // já se vê que respondeu sem buscar
+                                if (!enough || needs != "pesquisa" || GivesUp().IsMatch(heldBack)) break;
+                                // Um fato que ela sabe (a capital da Austrália) dispensa a pesquisa.
+                                (visible, heldBack, enough, unfounded) = (heldBack, "", false, false);
+                            }
                             if (holding)
                             {
                                 heldBack += visible;
@@ -262,8 +306,25 @@ public sealed class ConversationAgent
                 yield return new AgentIgnored();
                 yield break;
             }
-            var held = heldBack + marker.Flush();
+            var held = heldBack + (enough ? "" : written.Push(marker.Flush()) + written.Flush());
+            // Escreveu a chamada em vez de fazê-la. Depois de ler texto de fora, não: a "chamada" pode ser citação de um golpe.
+            if (failure == null && !chatting && toolCalls is not { Count: > 0 } && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool && ExternalContent.IsIn(m.Content)))
+            {
+                var rescued = written.Found.Where(w => w.ArgumentsJson != null && toolSpecs.Any(t => t.Name == w.Name)).DistinctBy(w => w.Name)
+                    .Select(w => new ToolCall($"call_{Guid.NewGuid():N}"[..20], w.Name, w.ArgumentsJson!)).Where(c => !ran.Contains($"{c.Name} {ParseArgs(c)}")).ToList();
+                if (rescued.Count > 0) toolCalls = rescued;
+            }
             if (chatting) held = SmallTalk.WithoutEmoji(held);
+            if (unfounded && failure == null && toolCalls is not { Count: > 0 } && !held.TrimEnd().EndsWith('?') && (needs != "pesquisa" || GivesUp().IsMatch(held)))
+            {
+                held = "";
+                if (fetch != null) toolCalls = [fetch];
+                else if (!nudged)
+                {
+                    nudged = true;
+                    continue;
+                }
+            }
             if (holding && failure == null && toolCalls is not { Count: > 0 })
             {
                 var echo = Parrot.Echoes(held, userText);
@@ -320,7 +381,15 @@ public sealed class ConversationAgent
             spokenText.Append(roundText);
 
             // Rodada vazia (ex.: o modelo tentou uma ferramenta que não existe): tenta de novo, só conversando.
-            if (failure == null && roundText.Length == 0 && toolCalls is not { Count: > 0 } && !retriedWithoutTools)
+            var silent = string.IsNullOrWhiteSpace(roundText.ToString());
+            if (failure == null && silent && written.Dropped && toolCalls is not { Count: > 0 } && chatting)
+            {
+                casual = false; // no papo ela não tem ferramentas, e só tentou usar uma: atende como tarefa
+                round--;
+                continue;
+            }
+            var mute = silent && written.Dropped && !nudged && round == 0; // escreveu um pedaço de chamada: a cobrança abaixo resolve
+            if (failure == null && silent && !mute && toolCalls is not { Count: > 0 } && !retriedWithoutTools)
             {
                 retriedWithoutTools = true;
                 toolSpecs = [];
@@ -329,13 +398,13 @@ public sealed class ConversationAgent
             }
 
             var finished = toolCalls is not { Count: > 0 } || failure != null;
-            conversation.Add(AgentMessage.Assistant(roundText.ToString(), finished ? null : toolCalls) with
+            conversation.Add(AgentMessage.Assistant(roundText.ToString().TrimEnd(), finished ? null : toolCalls) with
             {
                 EngineState = engineState?.State,
                 EngineId = engineState?.EngineId
             });
             // Modelo pequeno às vezes anuncia ("vou checar") e para por aí. Uma cobrança resolve.
-            if (finished && failure == null && !chatting && !nudged && round == 0 && toolSpecs.Count > 0 && EndsInPromise(roundText.ToString()))
+            if (finished && failure == null && !chatting && !nudged && round == 0 && toolSpecs.Count > 0 && (mute || EndsInPromise(roundText.ToString())))
             {
                 nudged = true;
                 spokenText.Append(' ');
@@ -350,6 +419,12 @@ public sealed class ConversationAgent
             string? direct = null;
             foreach (var call in toolCalls!)
             {
+                if (asked == null && Find(call, tools) is { } banned && ParseArgs(call) is { } bannedArgs && HouseRules.Blocks(Bans, banned, bannedArgs) is { } forbidden)
+                {
+                    conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: a pessoa proibiu isto."));
+                    direct = forbidden;
+                    continue;
+                }
                 if (asked == null && Find(call, tools) is { } tool && ParseArgs(call) is { } callArgs
                     && (tool.RequiresApproval(callArgs) ?? Guard(tool, callArgs, conversation, mark)) is { } request2)
                 {
@@ -368,7 +443,7 @@ public sealed class ConversationAgent
                     conversation.Add(AgentMessage.ToolResult(call, "NÃO EXECUTADA: esperando a confirmação do usuário."));
                     continue;
                 }
-                yield return new AgentStatus("EXECUTING", $"Usando {call.Name}...");
+                yield return new AgentStatus("EXECUTING", Working(call.Name));
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 // Ler um e-mail leva uns 15 s no modelo local: melhor avisar do que ficar muda.
                 if (engine.IsLocal && !waitSaid && spokenText.Length == 0 && Find(call, tools) is { ReturnsExternalContent: true })
@@ -379,10 +454,11 @@ public sealed class ConversationAgent
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await ExecuteToolAsync(call, tools, context, ct);
                 sw.Stop();
+                if (ok) Served(call.Name, certain: false);
                 // No modelo local, a segunda rodada só para dizer "pronto" dobraria a espera.
                 if (ok && engine.IsLocal && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
                 if (engine.IsLocal) output = LimitForLocal(output);
-                conversation.Add(AgentMessage.ToolResult(call, Find(call, tools)?.ReturnsExternalContent == true ? ExternalContent.Wrap(output) + (AsksToRead(call.Name, userText) ? OnlySnippets : "") : output));
+                conversation.Add(AgentMessage.ToolResult(call, (Find(call, tools)?.ReturnsExternalContent == true ? ExternalContent.Wrap(output) + (AsksToRead(call.Name, userText) ? OnlySnippets : "") : output) + HouseRules.For(_rules, call.Name)));
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
             }
 
@@ -419,7 +495,17 @@ public sealed class ConversationAgent
         }
 
         total.Stop();
+        Settle();
         yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, answeredBy ?? engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
+
+        // O que foi atendido ensina o que a frase queria dizer (ver Learner).
+        void Served(string tool, bool certain)
+        {
+            Settle(); // a ferramenta já rodou: a fala valeu
+            if (route != null && (tool == "background_search" ? Topics.Later : Topics.Of(tool)) is { } done) _learner!.Served(userText, route, done, certain);
+        }
+
+        void Settle() => Interlocked.Exchange(ref keep, null)?.Invoke();
     }
 
     private QuickCommands.Quick? Understand(Conversation conversation, int mark, string userText)
@@ -486,7 +572,10 @@ public sealed class ConversationAgent
     public async Task PrefetchAsync(Conversation conversation, CancellationToken ct)
     {
         if (_router.ResolveActive() is not { IsLocal: true } engine) return;
-        var next = new Conversation(conversation.Id, conversation.All().Append(AgentMessage.User("ok")));
+        var (leaving, upTo) = conversation.ToSummarize(HistoryLimit);
+        if (leaving.Count > 0) conversation.SetSummary(await SummarizeAsync(engine, conversation.Summary, leaving, ct), upTo);
+        var next = new Conversation(conversation.Id, conversation.All().Append(AgentMessage.User("ok")), summary: conversation.Summary, summarizedUpTo: conversation.SummarizedUpTo);
+        var ahead = HouseRules.Remind(_rules, next.Snapshot(HistoryLimit));
         var fresh = !await engine.IsLoadedAsync(ct);
         var tools = ToolSelector.Select(_tools.GetAll(), next.All());
         var system = SystemPromptBuilder.BuildStatic(_settings.Current, tools, engine.CurrentModel);
@@ -505,7 +594,7 @@ public sealed class ConversationAgent
                 await foreach (var _ in engine.StreamChatAsync(request, ct)) { }
                 _anchored[chat] = key;
             }
-            await foreach (var _ in engine.StreamChatAsync(request with { Messages = chat ? SmallTalk.Messages(next.Snapshot(HistoryLimit)) : WithNotes(next.Snapshot(HistoryLimit)) }, ct)) { }
+            await foreach (var _ in engine.StreamChatAsync(request with { Messages = chat ? SmallTalk.Messages(ahead) : WithNotes(ahead) }, ct)) { }
         }
     }
 
@@ -586,6 +675,8 @@ public sealed class ConversationAgent
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Builds de autoprogramação podem levar alguns minutos; o resto tem 90 s.
         timeout.CancelAfter(tool.Source == "code" ? TimeSpan.FromMinutes(6) : TimeSpan.FromSeconds(90));
+        // Última conferência, para qualquer caminho que chegue até aqui.
+        if (HouseRules.Blocks(Bans, tool, args) is { } forbidden) return (false, $"Erro: {forbidden}");
         try
         {
             var output = await tool.InvokeAsync(args, context, timeout.Token);
@@ -629,6 +720,7 @@ public sealed class ConversationAgent
     }
 
     private const string NoParrot = "<nota>não repita a fala da pessoa nem algo que você já disse: reaja com suas palavras, como numa conversa</nota>";
+    private const string NudgeFetch = "<nota>não responda de cabeça: chame agora a ferramenta que traz essa informação</nota>";
     private const string Nudge = "<nota>você anunciou, mas não fez: chame a ferramenta agora, sem repetir o anúncio</nota>";
     // "manage_list clear" escrito na resposta em vez de chamado.
     private static readonly System.Text.RegularExpressions.Regex ToolAsText = new(@"\b[a-z]+_[a-z_]+\b", System.Text.RegularExpressions.RegexOptions.Compiled);
@@ -636,7 +728,7 @@ public sealed class ConversationAgent
         @"^(\w+[.,!] )?(conectando|abrindo|esvaziando|limpando|adicionando|colocando|removendo|cancelando|criando|marcando|pesquisando|procurando|verificando|buscando)\b",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
     private static readonly System.Text.RegularExpressions.Regex Promise = new(
-        @"\b(vou|deixa eu|deixe-me|estou|t[oô])\s+(já\s+)?(dar uma olhada|te (dizer|mostrar|contar)|(che[cg]|verifica|confer|mostra|pega|ver\b|vendo\b|ler\b|lendo\b|olha|busca|procura|pesquisa|consulta|abri|coloca|adiciona|tira|remove|marca|cria|anota|guarda|esvazia|limpa|apaga|conecta|cancela|abre|salva)\w*)",
+        @"\b(vou|deixa eu|deixe-me|estou|t[oô])\s+(já\s+)?(dar uma olhada|te (dizer|mostrar|contar|lembrar|avisar)|(deixar|criar) um lembrete|(che[cg]|verifica|confer|mostra|pega|ver\b|vendo\b|ler\b|lendo\b|olha|busca|procura|pesquisa|consulta|abri|coloca|adiciona|tira|remove|marca|cria|anota|guarda|esvazia|limpa|apaga|conecta|cancela|abre|salva)\w*)",
         System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.Compiled);
 
     private static string Preview(string s) => s.Length <= 160 ? s : s[..160] + "…";

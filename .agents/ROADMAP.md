@@ -25,8 +25,9 @@ Ver `Approval`, `ServiceCatalog` e `-FromDocker` em ARCHITECTURE.md e no README.
 ## Etapa 2: memória e localização
 
 - **Memória:** ao fim da conversa, extrair fatos duradouros (preferências, pessoas, projetos), juntar repetidos e corrigir os que mudaram. Tudo visível e apagável na tela e por voz. Não guardar senhas, saúde ou dinheiro sem pedido.
+- **Aprender com o uso:** pronto (ver ARCHITECTURE.md). Falta mostrar na tela o que foi aprendido, com botão de apagar; hoje as regras saem por voz.
 - **Busca por sentido** sem Ollama: hoje, sem ele, a busca é só por palavras iguais. Avaliar um modelo de embeddings local pequeno, medindo com frases reais.
-- **Resumo de conversas** para retomar "aquilo de ontem".
+- **Resumo de conversas:** pronto dentro da mesma conversa; falta retomar "aquilo de ontem" numa conversa nova.
 - **Localização:** pelo navegador de cada aparelho, com permissão, usada só quando a pergunta precisa e sem histórico.
 
 ## Etapa 3: Spotify

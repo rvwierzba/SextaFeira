@@ -11,7 +11,7 @@ public sealed record ConversationSummary(string Id, string Title, DateTime LastA
 /// <summary>Conversas salvas em data/conversations/*.json: sobrevivem a reinícios e dá para voltar a uma antiga.</summary>
 public sealed partial class FileConversationStore
 {
-    private sealed record Saved(string Id, DateTime CreatedAtUtc, DateTime LastActivityUtc, string Title, List<AgentMessage> Messages);
+    private sealed record Saved(string Id, DateTime CreatedAtUtc, DateTime LastActivityUtc, string Title, List<AgentMessage> Messages, string? Summary = null, int SummarizedUpTo = 0);
 
     private const int MaxSavedMessages = 400;
     private readonly ILogger<FileConversationStore> _logger;
@@ -35,7 +35,9 @@ public sealed partial class FileConversationStore
             lock (_lock)
             {
                 var path = PathFor(c.Id);
-                var saved = new Saved(c.Id, c.CreatedAtUtc, c.LastActivityUtc, c.Title, c.All().TakeLast(MaxSavedMessages).ToList());
+                var all = c.All();
+                var cut = Math.Max(0, all.Count - MaxSavedMessages);
+                var saved = new Saved(c.Id, c.CreatedAtUtc, c.LastActivityUtc, c.Title, all.Skip(cut).ToList(), c.Summary, Math.Max(0, c.SummarizedUpTo - cut));
                 File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(saved));
                 File.Move(path + ".tmp", path, overwrite: true);
             }
@@ -47,7 +49,7 @@ public sealed partial class FileConversationStore
     {
         if (!ValidId().IsMatch(id)) return null; // o id vem do cliente e vira nome de arquivo
         var saved = Read(PathFor(id));
-        return saved == null ? null : new Conversation(saved.Id, saved.Messages, saved.CreatedAtUtc, saved.LastActivityUtc);
+        return saved == null ? null : new Conversation(saved.Id, saved.Messages, saved.CreatedAtUtc, saved.LastActivityUtc, saved.Summary, saved.SummarizedUpTo);
     }
 
     public IReadOnlyList<ConversationSummary> List(int limit = 30) =>

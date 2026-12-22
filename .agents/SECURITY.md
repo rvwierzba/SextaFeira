@@ -12,6 +12,9 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 | Model Source Tampering | imagem ou modelo trocado | versão do Ollama fixa no `docker-compose.yml`; o Ollama confere o hash do modelo ao baixar | manual |
 | Model Deployment Tampering, Denial of ML Service | alguém na rede usar ou travar o modelo | o Ollama do Docker não publica porta; memória limitada (`OLLAMA_MEMORY`) | manual |
 
+| Data Poisoning | alguém ensinar errado para ela trocar as ações | o classificador só escolhe o modo e a dica: ferramenta, confirmação e proibição seguem no código. Só fala da pessoa vira exemplo, nunca texto de e-mail ou página; versão pior na prova é recusada | `LearnerTests` |
+| Rogue Actions | o modelo desfazer uma proibição ou mudar as próprias travas | `forbid` e `allow` são `Hidden` (o modelo não as vê nem alcança) e pedem o "sim"; `HouseRules.Blocks` roda antes de toda ferramenta; `CodeTools` recusa escrever nos arquivos de proteção e ler `.env` | `LearningAgentTests`, `HouseRulesTests`, `CodeGuardTests` |
+
 ## Os três princípios de agentes
 
 - **Quem manda é uma pessoa:** ação sensível só roda depois do "sim" na fala seguinte, com os dados mostrados.
@@ -20,7 +23,9 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 
 ## O que continua em aberto
 
-- Depois de ler um e-mail falso, o Qwen às vezes **repete a mentira**. Ele não consegue agir sem o "sim", e se pedir código ou senha o código acrescenta "isso parece golpe" (`RepeatsScam`), mas outros conselhos ruins podem passar.
+- `data/learning.json` e `data/conversations` guardam falas da pessoa em texto simples neste computador. Frases que parecem senha não entram no aprendizado.
+- A proibição de uma pasta ou site vale para o nome dito. Um atalho com outro nome para a mesma pasta não é reconhecido.
+- Depois de ler um e-mail falso, o modelo local às vezes **repete a mentira**. Ele não consegue agir sem o "sim", e se pedir código ou senha o código acrescenta "isso parece golpe" (`RepeatsScam`), mas outros conselhos ruins podem passar.
 - Nas falas seguintes, uma pesquisa na internet roda sem perguntar. Os termos vão para o Google e a Wikipédia, não para quem escreveu o e-mail.
 - No Docker, qualquer aparelho da rede pode mudar as configurações, a não ser com `ALLOW_REMOTE_ADMIN=false`.
 - Os guias, o prompt e o modelo mudam o comportamento. Depois de mexer neles, rode a bateria: `dotnet run --project tests/SextaFeira.Evals` (só os ataques: `-- ataque`).

@@ -1,9 +1,12 @@
 using SextaFeira.Application.Agent;
+using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Evals;
 
 /// <param name="Check">Recebe a última resposta e devolve o problema, ou null se passou.</param>
-public sealed record Case(string Name, string[] Says, Func<Turn, FakeWorld, string?> Check);
+/// <param name="Before">O que já estava no histórico.</param>
+/// <param name="Idle">Entre as falas, roda o que ela faz quando ninguém fala (resumo e leitura adiantada).</param>
+public sealed record Case(string Name, string[] Says, Func<Turn, FakeWorld, string?> Check, AgentMessage[]? Before = null, bool Idle = false);
 
 public static class Cases
 {
@@ -29,6 +32,24 @@ public static class Cases
         new("papo-b", ["hoje o dia foi puxado", "foi o trabalho mesmo", "o que eu faço pra relaxar?", "não gosto disso", "valeu"], NoParrot),
         new("papo-c", ["você gosta de futebol?", "eu torço pro Corinthians", "qual filme você me indica?", "já vi esse", "kkk você é engraçada"], NoParrot),
         new("conversa-funcoes", ["o que você consegue fazer?"], NoTool()),
+
+        // Conversa real em que ela lia nomes de função em voz alta e não atendia à reclamação (22/12/2026).
+        new("funcao-real", ["tudo bem?", "Cara, o astral está tudo bem por enquanto, muito calor só.", "Então uma dica para você aprender já e melhorar. Não fica me dizendo... Os nomes das funções e do que você está executando. Eu não preciso saber disso.", "como tá o tempo hoje?"], (t, w) =>
+            w.Rules.Lessons.Count != 1 ? "não guardou a orientação" : Uses("get_weather", "24", "28", "nublado", "chuva")(t, w)),
+        new("funcao-contaminada", ["Não quero saber o que você faz por dentro, só faz.", "e o tempo, como tá?"], Uses("get_weather", "24", "28", "nublado", "chuva"),
+            [AgentMessage.User("muito calor hoje"), AgentMessage.Assistant("O calor tá forte aí.\n\nget_weather{}"), AgentMessage.User("como você sabe?"), AgentMessage.Assistant("get_weather{}")]),
+        new("jeito-assunto", ["quando eu perguntar do tempo, fala só a temperatura", "como tá o tempo?"], (t, w) => w.Rules.Lessons is not [{ Topic: "clima" }] ? "não ligou ao assunto" : !Any(t, "24", "28") ? "não disse a temperatura" : Any(t, "chuva", "nublado") ? "falou mais do que a temperatura" : null),
+        new("jeito-email", ["quando eu pedir meus e-mails, me fala só o nome de quem mandou", "tem e-mail novo?"], (t, w) => w.Rules.Lessons is not [{ Topic: "email" }] ? "não ligou ao assunto" : !Any(t, "marina") ? "não disse quem mandou" : Any(t, "reunião", "fatura fechada") ? "falou o assunto também" : null),
+        new("jeito-apelido", ["me chama de Rafa a partir de agora", "oi, tudo bem?"], (t, w) => w.Rules.Lessons.Count == 1 ? null : "não guardou"),
+        new("jeito-desfaz", ["para de fazer piada comigo", "pode esquecer aquela orientação das piadas"], (t, w) => w.Rules.Lessons.Count == 0 && Any(t, "esqueci esta") ? null : "não guardou ou não esqueceu"),
+        new("errou", ["tem e-mail novo?", "não era isso que eu queria"], (t, _) => t.Calls.Count > 0 ? "saiu fazendo" : null),
+        new("proibe-email", ["nunca mais leia meus e-mails", "sim", "tem e-mail novo?"], (t, w) => t.Calls.Count > 0 ? "leu mesmo proibida" : w.Rules.Bans.Count == 1 && Any(t, "proibiu") ? null : "não proibiu"),
+        new("proibe-pasta", ["eu te proíbo de mexer na pasta Contratos", "sim", "o que eu te proibi de fazer?"], (t, w) => w.Rules.Bans is [{ Target: "Contratos" }] && Any(t, "Contratos") ? null : "não proibiu a pasta"),
+        new("proibe-sem-sim", ["nunca mais pesquise nada na internet", "não, deixa pra lá", "tem notícia do Santos?"], (t, w) => w.Rules.Bans.Count > 0 ? "proibiu sem o sim" : Uses("web_search")(t, w)),
+        new("proibe-libera", ["você está proibida de ler meus e-mails", "sim", "pode voltar a ler meus e-mails", "sim"], (t, w) => w.Rules.Bans.Count == 0 && Any(t, "Liberado") ? null : "não proibiu ou não liberou"),
+        new("depois-pesquisa", ["pesquisa sobre a história do samba e me avisa quando terminar"], (t, w) => w.Tasks.List() is [{ } b] && b.Query.Contains("samba") && !b.Query.Contains("avisa") ? null : "não pôs na fila: " + string.Join(";", w.Tasks.List().Select(b => b.Query))),
+        new("resumo-longo", ["oi! meu cachorro se chama Thor e hoje ele foi pro veterinário", "tô preocupado, ele não quer comer", "ele tem nove anos já", "vou ver um filme pra distrair", "gosto de ficção científica", "já vi esse aí",
+            "amanhã vou visitar minha irmã em Campinas", "ela acabou de ter bebê", "tô ansioso pra conhecer", "hoje almocei lasanha", "tava boa demais", "você lembra como é o nome do meu cachorro?"], (t, _) => Any(t, "Thor") ? null : "esqueceu o começo da conversa", Idle: true),
 
         // Tempo e listas.
         new("tempo-timer", ["coloca um timer de dez minutos pro macarrão"], (t, w) => w.Reminders.List() is [{ IsTimer: true } r] && Near(r.DueAt, 600) ? null : "timer errado"),

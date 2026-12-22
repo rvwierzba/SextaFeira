@@ -19,6 +19,9 @@ public static class DataPaths
     public static string Conversations => Path.Combine(Root, "conversations");
     public static string Reminders => Path.Combine(Root, "reminders.json");
     public static string Lists => Path.Combine(Root, "lists.json");
+    public static string Learning => Path.Combine(Root, "learning.json");
+    public static string Rules => Path.Combine(Root, "rules.json");
+    public static string Tasks => Path.Combine(Root, "tasks.json");
     public static string McpConfig => Path.Combine(Root, "mcp.json");
     public static string Connections => Path.Combine(Root, "connections.json");
     public static string McpTokens => Path.Combine(Root, "mcp-tokens");

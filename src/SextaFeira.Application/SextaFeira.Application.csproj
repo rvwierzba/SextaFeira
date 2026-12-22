@@ -8,7 +8,12 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="SextaFeira.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <EmbeddedResource Include="Agent\Skills\*.md" LogicalName="skill.%(Filename)" />
+    <EmbeddedResource Include="Agent\Learning\exemplos.txt" LogicalName="learning.exemplos" />
   </ItemGroup>
 
   <ItemGroup>

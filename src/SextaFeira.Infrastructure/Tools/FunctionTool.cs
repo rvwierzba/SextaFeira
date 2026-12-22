@@ -26,6 +26,7 @@ public sealed class FunctionTool : ITool
     public bool ReturnsExternalContent { get; init; }
     public bool AnswersDirectly { get; init; }
     public bool Harmless { get; init; }
+    public bool Hidden { get; init; }
 
     public ApprovalRequest? RequiresApproval(JsonElement arguments) =>
         _approval?.Invoke(arguments) is { } action ? new ApprovalRequest(action, []) : null;

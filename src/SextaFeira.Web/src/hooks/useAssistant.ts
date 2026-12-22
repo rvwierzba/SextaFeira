@@ -142,8 +142,8 @@ export function useAssistant() {
       if (a.targetDeviceId === device.id) speakerRef.current?.enqueue(a.turnId, a.seq, a.audio);
     });
 
-    hub.on('tool', (t: { name: string; phase: string; ok?: boolean; preview?: string; ms?: number; args?: string }) => {
-      if (t.phase === 'end') pushLog({ kind: 'tool', text: t.name, detail: `${t.ms} ms · ${t.preview ?? ''}`, ok: t.ok });
+    hub.on('tool', (t: { name: string; label?: string; phase: string; ok?: boolean; preview?: string; ms?: number; args?: string }) => {
+      if (t.phase === 'end') pushLog({ kind: 'tool', text: t.label ?? t.name, detail: `${t.ms} ms · ${t.preview ?? ''}`, ok: t.ok });
     });
 
     hub.on('assistantDone', (d: { turnId: string; text: string; engine?: string; model?: string; ttftMs?: number; totalMs?: number; targetDeviceId: string; audioCount: number; cancelled?: boolean }) => {

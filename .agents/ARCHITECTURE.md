@@ -20,9 +20,13 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `ExternalContent` + `ConversationAgent.Guard`: texto de terceiros e o "sim" obrigatório depois dele (ver SECURITY.md).
   - `SentenceSplitter`, `SpeechText` (remove markdown e, com `SpokenNumbers`, escreve números, horas e valores por extenso só para a voz), `WakeWord` (fonética + tolerância a 1 letra só no nome completo).
   - `Approval`: ação sensível (`ITool.RequiresApproval`) não roda na hora. O código, não o modelo, escreve a pergunta, reconhece o "sim" e executa exatamente os argumentos mostrados. Só vale a fala seguinte (`PendingAction.Mark` = tamanho do histórico). Ferramenta MCP sem `readOnlyHint` é sempre sensível: os outros rótulos não são confiáveis.
+  - `WrittenCalls`: o modelo pequeno às vezes escreve `get_weather{}` em vez de chamar. O filtro tira nomes internos do texto enquanto ele chega e a chamada segue pelo caminho normal. `Conversation` limpa as conversas antigas ao abrir, porque ele imita o histórico.
+  - `Learning/Learner`: aprende com o uso (ver abaixo). `Learning/Topics` liga assunto a ferramentas.
+  - `HouseRules`: orientações (vão no começo da conversa ou junto do resultado da ferramenta) e proibições (`Blocks`, conferidas em `RunToolAsync` e antes da confirmação).
+  - `ConversationAgent.Learning.cs`: o que fazer com o assunto entendido, resumo da conversa e respostas em segundo plano. `ITool.Hidden`: ferramenta que só o código chama; o modelo nem a vê.
   - `ToolRegistry` (embutidas + MCP; `code_*` somem se `SelfCode.Enabled=false`), `EngineRouter` (fila de cérebros: `auto` = Groq → Gemini → Ollama, sem serviços pagos; quem falha vai para o fim da fila por 30 a 120 s).
 - **Infrastructure**
-  - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
+  - `Engines/OllamaEngine` (`/api/chat` NDJSON + tools; recupera tool call escrita como texto JSON; embeddings na CPU), `LocalEmbedder` (EmbeddingGemma, vetores cortados em 256), `OpenAiCompatibleEngine` (`GroqEngine`, `GeminiEngine`, `OpenAiEngine`; o Gemini 3 exige devolver o `thought_signature`, guardado em `ToolCall.ExtraJson`), `AnthropicEngine` (SDK oficial `Anthropic`, beta messages, streaming, blocos de raciocínio guardados em `EngineState`).
   - `Mcp/McpManager`: lê `data/mcp.json`, conecta stdio/HTTP (SDK `ModelContextProtocol`), OAuth com callback em `/oauth/callback` do próprio servidor (por isso funciona no Docker) e tokens em `data/mcp-tokens`. Ao ligar, nunca abre login sozinho.
   - `Mcp/ServiceCatalog` (receitas de Gmail, Agenda, Notion, GitHub), `ConnectionStore` (`data/connections.json`), `ConnectionService` (`connect_service` + `/api/connections`), `GoogleLoginHandler` (contorna dois desvios do login do Google). Todo serviço do Google PRECISA de `Scopes`: sem isso a biblioteca pede todas as permissões. `ServiceUrls:{id}` troca o endereço em testes.
   - `Voice/ParakeetSpeechToText` (padrão, sherpa-onnx na CPU; cai para o Whisper se não carregar), `Voice/ErinomeVoice` (a única voz: Pocket TTS em português, entregue em pedaços WAV enquanto gera) e `Voice/PocketTts` (o modelo, em ONNX), `Voice/ModelPackage` (baixa e extrai modelos em `data/models`), `Voice/WhisperSpeechToText` (Whisper.net, Vulkan → CPU, contexto de áudio por faixa de duração), `Voice/CloudTranscriber` (segunda transcrição opcional na Groq, só de falas já aceitas).
@@ -33,7 +37,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 - **WebApi**
   - `Realtime/AssistantHub` + `AssistantSessionService`: dispositivos, fala → STT → `ConversationGate` → turno. Um turno por vez: o novo cancela o anterior e espera ele se desfazer antes de mexer no histórico. `AnnounceAsync` fala por iniciativa própria.
   - `Controllers/SystemController`: `/api/status`, `/api/settings` (chaves mascaradas), `/api/engines/{id}/test`, `/api/conversations`, `/api/mcp/config`, `/api/memory`.
-  - `Hosting/LocalAccessMiddleware` (host conhecido, mesma origem, administração só local), `Hosting/ReminderWorker` (avisa lembretes vencidos).
+  - `Hosting/LocalAccessMiddleware` (host conhecido, mesma origem, administração só local), `Hosting/ReminderWorker` (avisa lembretes vencidos), `Hosting/BackgroundTaskWorker` (pesquisas "para depois": a busca é na hora, o modelo só lê o resultado quando ninguém fala).
   - `Hosting/LanCertificate` (HTTPS autoassinado com os IPs da rede), `EngineWarmupService` (carrega o LLM local depois do Whisper, se ele for o primeiro da fila).
 
 ## Protocolo SignalR (`/hubs/assistant`)
@@ -62,6 +66,18 @@ Medido num Ryzen 5 5625U sem placa de vídeo, com o Gemma 4 E2B: lê cerca de 15
 - `stop: <nota`: o Gemma copiava a nota interna no fim da resposta, 2 a 5 s a mais por fala.
 - `SmallTalk`: papo solto com personalidade e conversa de exemplo, escritas por um modelo grande e conferidas na bateria (ideia do OpenJarvis). Num modelo pequeno, os exemplos pesam mais do que as regras.
 - Modelo pequeno anuncia e não faz ("vou checar"): `EndsInPromise` cobra uma vez.
+
+## Aprendizado com o uso
+
+Vetor da frase (EmbeddingGemma, ~30 ms) → regressão logística (`SoftmaxClassifier`, treina em menos de 1 s) → assunto. Um segundo classificador diz de que tarefa uma regra fala.
+
+- **Dados:** `Learning/exemplos.txt` (linhas com `?` são a prova e nunca treinam; `proibe:email` anota do que a regra fala) + `data/learning.json`.
+- **Ordem:** `Intents`/`QuickCommands` primeiro (exatos e instantâneos), depois o classificador; abaixo de 0,5 valem as regras antigas de `SmallTalk`. Sem o modelo de vetores, tudo segue sem aprender.
+- **Exemplo do uso:** entra quando a fala seguinte não repete nem reclama. Peso 1 se o código reconheceu ou a pessoa elogiou, 0,5 se foi escolha do modelo.
+- **Trava (`RetrainAsync`):** compara com o modelo original, não com o último, para perdas pequenas não se acumularem: no máximo uma frase a menos na prova e erro médio até 3% maior.
+- **`needs` no agente:** a pessoa pediu clima, e-mail ou agenda e o modelo respondeu sem buscar: a resposta não é falada e a busca é feita. Antes, ele inventou uma temperatura. Em perguntas gerais, só pesquisa se ele ia dizer "não sei".
+- **Medir:** `dotnet run -c Release --project tests/SextaFeira.Evals -- --learner`.
+- Orientação nova nunca vai nas instruções fixas: invalidava a leitura e a resposta seguinte levava 20 s.
 
 **Avaliação:** `tests/SextaFeira.Evals` usa o agente, o prompt e as definições reais com respostas inventadas; nada da pessoa é tocado. Rode depois de mexer em prompt, guia, ferramenta ou modelo.
 

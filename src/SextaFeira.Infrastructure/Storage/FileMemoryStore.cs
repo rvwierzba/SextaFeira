@@ -90,7 +90,7 @@ public sealed class FileMemoryStore : IMemoryStore
     private async Task<float[]?> TryEmbedAsync(string text, CancellationToken ct)
     {
         if (DateTime.UtcNow < _embedRetryAt) return null;
-        try { return await _ollama.EmbedAsync(text, ct); }
+        try { return (await _ollama.EmbedAsync([text], ct))[0]; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _embedRetryAt = DateTime.UtcNow.AddMinutes(2); // sem Ollama, não atrasa cada fala tentando conectar

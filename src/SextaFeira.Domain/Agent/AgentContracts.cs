@@ -127,6 +127,8 @@ public interface ITool
     /// <summary>Não nulo quando a ação é sensível (enviar, publicar, apagar): só roda depois do "sim" da pessoa.</summary>
     ApprovalRequest? RequiresApproval(JsonElement arguments) => null;
     Caution Caution => Caution.None;
+    /// <summary>Só o código a chama, a partir do que a pessoa disse. O modelo nem sabe que existe.</summary>
+    bool Hidden => false;
     /// <summary>Só consulta ou calcula: não guarda nada nem manda nada para fora.</summary>
     bool Harmless => false;
     /// <summary>O resultado já é uma frase pronta para falar.</summary>
@@ -158,6 +160,41 @@ public interface IMemoryStore
     Task<IReadOnlyList<MemoryItem>> SearchAsync(string query, int limit = 4, CancellationToken ct = default);
     Task<IReadOnlyList<MemoryItem>> ListAsync(CancellationToken ct = default);
     Task<bool> DeleteAsync(string id, CancellationToken ct = default);
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Aprendizado com o uso
+// ─────────────────────────────────────────────────────────────────────────────
+
+/// <summary>Transforma frases em vetores de tamanho 1: frases de sentido parecido ficam próximas.</summary>
+public interface ITextEmbedder
+{
+    /// <summary>Um vetor por frase, na ordem. Nulo se o modelo não está disponível.</summary>
+    Task<IReadOnlyList<float[]>?> EmbedAsync(IReadOnlyList<string> texts, CancellationToken ct = default);
+}
+
+public sealed record LearnedExample(string Text, string Topic, float Weight, DateTime AtUtc);
+
+public interface ILearningStore
+{
+    IReadOnlyList<LearnedExample> Load();
+    void Save(IReadOnlyList<LearnedExample> examples);
+}
+
+/// <summary>Uma orientação da pessoa sobre como responder. Sem assunto, vale sempre.</summary>
+public sealed record Lesson(string Id, string Text, string Topic, DateTime AtUtc);
+/// <summary>Algo que ela não pode fazer, conferido pelo código antes de cada ação.</summary>
+/// <param name="Tools">Começo do nome das ferramentas proibidas. Vazio = qualquer uma que toque em <paramref name="Target"/>.</param>
+/// <param name="Target">Pasta, arquivo ou site proibido.</param>
+public sealed record Ban(string Id, string Text, IReadOnlyList<string> Tools, string? Target);
+
+public interface IHouseRules
+{
+    IReadOnlyList<Lesson> Lessons { get; }
+    IReadOnlyList<Ban> Bans { get; }
+    void Add(Lesson lesson);
+    void Add(Ban ban);
+    bool Remove(string id);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

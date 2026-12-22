@@ -15,10 +15,10 @@ public static class ToolSelector
     private static readonly string[] CodeStems =
         ["codigo", "programa", "autoprogram", "compil", "commit", "refator", "bug", "repositorio", "backend", "frontend", "hud", "reinici", "implement"];
 
-    public static IReadOnlyList<ITool> Select(IReadOnlyList<ITool> all, IReadOnlyList<AgentMessage> history)
+    public static IReadOnlyList<ITool> Select(IReadOnlyList<ITool> all, IReadOnlyList<AgentMessage> history, string topicWord = "")
     {
         var recentUser = history.Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content);
-        var words = WakeWord.Normalize(string.Join(' ', recentUser)).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var words = WakeWord.Normalize(string.Join(' ', recentUser.Append(topicWord))).Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var wantsCode = words.Any(w => CodeStems.Any(s => w.StartsWith(s, StringComparison.Ordinal)));
 
         // Um "tudo bem?" não precisa carregar as instruções do Gmail: no modelo local, isso custa minutos.
@@ -37,6 +37,6 @@ public static class ToolSelector
                 .Take(MaxExternalTools).ToList();
         }
 
-        return all.Where(t => t.Source.StartsWith("mcp:") ? external.Contains(t) : t.Source != "code" || wantsCode).ToList();
+        return all.Where(t => !t.Hidden).Where(t => t.Source.StartsWith("mcp:") ? external.Contains(t) : t.Source != "code" || wantsCode).ToList();
     }
 }

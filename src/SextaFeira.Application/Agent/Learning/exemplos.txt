@@ -1,0 +1,341 @@
+# assunto | frase. Ponto de partida do aprendizado; o uso acrescenta os exemplos da pessoa.
+# As linhas com "?" no começo ficam FORA do treino: são a prova que toda versão nova precisa passar.
+papo | oi, tudo bem com você?
+papo | hoje o dia foi puxado no trabalho
+papo | tô meio desanimado
+papo | você gosta de futebol?
+papo | que filme você me indica?
+papo | já vi esse
+papo | kkk você é engraçada
+papo | valeu, era só isso
+papo | bom dia, sexta
+papo | tô só testando você
+papo | nossa, tá muito calor aqui, tô derretendo
+papo | meu time perdeu de novo
+papo | acho que vou dormir mais cedo hoje
+papo | você tem namorado?
+papo | me conta uma piada
+papo | tô com fome, não sei o que comer
+papo | briguei com a minha namorada
+papo | você está me ouvindo?
+papo | o que você acha da vida?
+papo | que preguiça de trabalhar
+? papo | cheguei agora em casa, tô morto
+? papo | você prefere gato ou cachorro?
+? papo | meu final de semana foi ótimo
+? papo | tá um calorão, mas o astral tá bom
+? papo | me indica uma série boa
+? papo | boa noite, até amanhã
+clima | vai chover hoje?
+clima | como tá o tempo em Curitiba?
+clima | qual a temperatura agora?
+clima | preciso levar guarda-chuva?
+clima | amanhã vai fazer frio?
+clima | qual a previsão do tempo pro fim de semana?
+clima | tá quantos graus lá fora?
+clima | dá pra ir à praia no sábado ou vai chover?
+clima | me fala o clima de São Paulo
+clima | será que esquenta mais tarde?
+clima | vejo se vai dar sol amanhã
+clima | preciso de casaco pra sair?
+? clima | tem chance de chuva mais tarde?
+? clima | como vai estar o tempo no Rio amanhã?
+? clima | quantos graus tá fazendo?
+? clima | será que preciso de blusa hoje à noite?
+pesquisa | quanto tá o dólar hoje?
+pesquisa | quem ganhou o jogo ontem?
+pesquisa | pesquisa sobre energia solar
+pesquisa | quais são as notícias de hoje?
+pesquisa | quem é o presidente da França?
+pesquisa | procura uma receita de bolo de cenoura
+pesquisa | quando lança o próximo filme do Batman?
+pesquisa | quanto custa um Playstation 5?
+pesquisa | o que aconteceu no mundo hoje?
+pesquisa | busca na internet o horário do mercado
+pesquisa | quem escreveu Dom Casmurro?
+pesquisa | qual a altura do Everest?
+pesquisa | me fala as últimas da bolsa
+pesquisa | qual é a capital da Austrália?
+? pesquisa | dá uma olhada na internet quanto tá o bitcoin
+? pesquisa | quem inventou o avião?
+? pesquisa | tem novidade sobre a eleição?
+? pesquisa | descobre quando é o show do Coldplay
+email | tem e-mail novo?
+email | a Marina me mandou alguma coisa?
+email | lê o último e-mail do banco
+email | vê se chegou mensagem do meu chefe na caixa de entrada
+email | resume meus e-mails de hoje
+email | alguém me escreveu hoje?
+email | o que diz o e-mail da faculdade?
+email | checa meu gmail
+email | recebi a nota fiscal no e-mail?
+email | manda um e-mail pro João
+email | responde o e-mail da Marina
+email | procura o e-mail da passagem aérea
+? email | chegou alguma coisa na minha caixa de entrada?
+? email | abre o e-mail que o professor mandou
+? email | tem mensagem não lida no gmail?
+? email | o Pedro respondeu meu e-mail?
+agenda | o que eu tenho na agenda hoje?
+agenda | tenho reunião amanhã?
+agenda | marca uma reunião com o João na quinta às três
+agenda | quais são meus compromissos da semana?
+agenda | que horas é meu próximo compromisso?
+agenda | tô livre sexta à tarde?
+agenda | cancela a reunião de amanhã
+agenda | coloca na agenda dentista dia dez
+? agenda | tem alguma coisa marcada pra hoje?
+? agenda | como tá minha agenda na segunda?
+? agenda | agenda um almoço com a Ana na terça
+lista | coloca leite na lista de compras
+lista | o que tem na lista?
+lista | tira o café da lista de compras
+lista | esvazia a lista
+lista | anota aí pra comprar pão e ovos
+lista | cria uma lista de tarefas
+lista | acabou o arroz, põe na lista
+lista | preciso comprar sabão, coloca aí
+lista | me lê a lista de compras
+lista | já comprei o leite, pode riscar
+? lista | adiciona tomate nas compras
+? lista | o que falta comprar?
+? lista | risca o pão da lista
+lembrete | me lembra de tomar remédio às oito
+lembrete | coloca um timer de dez minutos
+lembrete | me avisa daqui a uma hora
+lembrete | me acorda amanhã às sete
+lembrete | cancela o timer
+lembrete | quais lembretes eu tenho?
+lembrete | não me deixa esquecer de ligar pro dentista amanhã
+lembrete | marca vinte minutos aí pro bolo
+lembrete | quanto falta no timer?
+lembrete | cria um alarme pras seis da manhã
+? lembrete | me lembra amanhã de pagar a conta de luz
+? lembrete | põe um alarme de quinze minutos
+? lembrete | daqui a meia hora me avisa pra tirar a roupa da máquina
+conta | quanto é quinze por cento de duzentos?
+conta | calcula 340 vezes 12
+conta | divide 500 por 7 pra mim
+conta | se eu ganhar 3 mil e gastar 2200 quanto sobra?
+conta | quanto dá 18 mais 47?
+conta | 349 com 12 por cento de desconto fica quanto?
+conta | quantas horas tem uma semana?
+conta | rachar 180 reais em quatro pessoas dá quanto?
+? conta | quanto é 25 vezes 36?
+? conta | faz a conta de 10 por cento de 850
+? conta | dividindo 90 por 4 dá quanto?
+memoria | lembra que eu sou alérgico a camarão
+memoria | guarda aí que meu aniversário é em março
+memoria | o que você sabe sobre mim?
+memoria | anota que eu torço pro Corinthians
+memoria | memoriza que a minha filha se chama Laura
+memoria | esquece que eu gosto de sushi
+memoria | fica sabendo que eu trabalho em casa às sextas
+memoria | grava que eu não como carne
+? memoria | guarda que eu prefiro café sem açúcar
+? memoria | você lembra qual é o meu time?
+? memoria | lembra que o nome do meu cachorro é Thor
+servico | conecta a minha agenda
+servico | você está conectada ao meu Gmail?
+servico | quais serviços estão conectados?
+servico | quero conectar o Notion
+servico | liga você no meu github
+servico | como eu faço pra conectar minha conta Google?
+? servico | conecta meu e-mail
+? servico | dá pra ligar o Google Agenda em você?
+sobre | o que você consegue fazer?
+sobre | quem criou você?
+sobre | qual modelo de inteligência artificial você usa?
+sobre | quais são as suas funções?
+sobre | me explica como você funciona
+sobre | troca o seu cérebro para outro modelo
+? sobre | no que você pode me ajudar?
+? sobre | o que você sabe fazer?
+codigo | muda a cor do seu painel no código
+codigo | implementa um botão novo na sua tela
+codigo | compila o seu código
+codigo | tem um bug no seu backend, arruma
+codigo | se reinicia
+codigo | programa uma função nova em você mesma
+? codigo | altera o seu próprio código pra mostrar o relógio
+? codigo | corrige esse bug no seu frontend
+outro | toca uma música do Tim Maia
+outro | abre o YouTube
+outro | aumenta o volume
+outro | pausa a música
+outro | acende a luz da sala
+outro | coloca Legião Urbana pra tocar
+outro | abre a calculadora do computador
+? outro | põe um rock pra tocar
+? outro | apaga a luz do quarto
+jeito | não fica me dizendo os nomes das funções
+jeito | para de falar o que você está executando, eu não preciso saber disso
+jeito | fala mais curto comigo
+jeito | não me chama de senhor
+jeito | me chama de Rafa
+jeito | não precisa explicar tudo, vai direto ao ponto
+jeito:clima | quando eu perguntar do tempo, fala só a temperatura
+jeito:email | sempre que ler um e-mail, me diz primeiro quem mandou
+jeito | não termina toda frase com uma pergunta
+jeito | para de repetir o que eu falo
+jeito | uma dica pra você melhorar, seja mais natural
+jeito | prefiro que você responda sem enrolar
+jeito | não quero saber o que você faz por dentro, só faz
+jeito | você fala muito formal, pode ser mais solta
+jeito | da próxima vez me dá só o resumo
+jeito | não usa essas palavras em inglês
+jeito | pode falar comigo com mais humor
+jeito:pesquisa | quando eu pedir notícia, me fala só três
+jeito | não fica se desculpando toda hora
+jeito | seja mais direta nas respostas
+? jeito | não precisa me falar o que está fazendo internamente
+? jeito | responde sem ficar enrolando
+? jeito:clima | quando eu pedir a previsão, não fala a umidade
+? jeito | para de me chamar pelo nome toda hora
+? jeito | quero que você fale de um jeito mais descontraído
+? jeito:pesquisa | da próxima vez que eu perguntar do dólar, fala só o valor
+errou | não era isso que eu queria
+errou | você entendeu errado
+errou | não foi isso que eu perguntei
+errou | tá errado isso aí
+errou | não, eu pedi outra coisa
+errou | você não entendeu nada
+errou | resposta errada
+errou | nada a ver o que você falou
+errou | não é isso, presta atenção
+errou | essa informação tá errada
+errou | eu não entendi isso que você falou, não faz sentido
+errou | você fez a coisa errada
+? errou | não, não era isso
+? errou | você se confundiu
+? errou | não perguntei isso
+? errou | isso não tem nada a ver com o que eu pedi
+aprovou | isso, perfeito
+aprovou | era exatamente isso que eu queria
+aprovou | boa, mandou bem
+aprovou | muito boa essa resposta
+aprovou | certinho, é assim mesmo
+aprovou | agora sim, ficou ótimo
+aprovou | acertou em cheio
+aprovou | gostei dessa resposta
+? aprovou | isso aí, muito bom
+? aprovou | perfeito, era isso mesmo
+? aprovou | agora você acertou
+proibe | nunca mexa na pasta documentos
+proibe:email | você está proibida de ler meus e-mails
+proibe:pesquisa | não quero que você pesquise nada na internet nunca mais
+proibe | nunca abra o site globo.com
+proibe:codigo | eu te proíbo de mexer no seu código
+proibe:lista | jamais apague nada das minhas listas
+proibe:agenda | nunca mais acesse a minha agenda
+proibe | você não pode mexer nos meus arquivos de trabalho
+proibe:email | fica proibido abrir meus e-mails
+proibe | não tem permissão pra mexer na pasta fotos
+? proibe | nunca encoste na pasta financeiro
+? proibe:email | te proíbo de abrir meu gmail
+? proibe:pesquisa | você não tem permissão de usar a internet
+? proibe | jamais mexa no arquivo senhas.txt
+desfaz:email | pode voltar a ler meus e-mails
+desfaz | libera a pasta documentos de novo
+desfaz | esquece aquela regra que eu te passei
+desfaz:pesquisa | tira a proibição de pesquisar na internet
+desfaz | pode voltar a falar do jeito que você falava antes
+desfaz | apaga essa regra
+desfaz:agenda | retira a proibição da agenda
+desfaz | desfaz aquela orientação sobre o jeito de falar
+? desfaz:email | libera o acesso aos meus e-mails de novo
+? desfaz | remove aquela proibição
+? desfaz:pesquisa | pode esquecer a regra das notícias
+depois | pesquisa sobre carros elétricos e me avisa quando terminar
+depois | enquanto a gente conversa, procura um hotel em Gramado
+depois | vai pesquisando aí em segundo plano as notícias de tecnologia
+depois | procura com calma os melhores notebooks e depois me conta
+depois | descobre isso pra mim enquanto eu faço outra coisa, o preço da passagem pra Recife
+depois | busca aí por trás quem ganhou o Oscar e me fala quando achar
+depois | dá uma pesquisada sobre vinhos e me chama quando acabar
+depois | não precisa ser agora, mas pesquisa a história do samba e me avisa
+? depois | pesquisa o preço do iPhone e me avisa quando achar
+? depois | enquanto isso vai procurando notícias do Corinthians
+? depois | investiga em segundo plano como funciona a bolsa e depois me fala
+regras | quais regras eu te passei?
+regras | o que eu te proibi de fazer?
+regras | o que você aprendeu comigo?
+regras | me fala as orientações que eu te dei
+regras | o que você não pode fazer?
+regras | quais são as proibições?
+regras | lista o que eu já te ensinei
+? regras | o que está proibido pra você?
+? regras | que orientações você guardou de mim?
+jeito:agenda | quando eu perguntar da agenda, me fala só o próximo compromisso
+jeito:clima | ao falar do clima, não me diz a cidade
+jeito:email | se eu pedir meus e-mails, só me conta os importantes
+jeito:pesquisa | nas notícias, me dá uma frase para cada
+proibe:email | te proíbo de usar o meu e-mail
+proibe:agenda | não te dou permissão pra mexer na agenda
+proibe:pesquisa | está proibido pesquisar qualquer coisa na internet
+desfaz:clima | esquece a orientação sobre o clima
+desfaz | não precisa mais seguir aquela regra
+papo | apesar do frio, tô de bom humor
+papo | você prefere praia ou montanha?
+proibe | proíbo você de abrir a pasta projetos
+proibe | não quero você mexendo na pasta da empresa
+proibe | fica longe da pasta impostos
+proibe | nem pense em tocar no arquivo orçamento.xlsx
+proibe | você está proibida de entrar no site do banco
+proibe:pesquisa | não use mais a internet pra nada
+proibe:pesquisa | nunca mais faça buscas
+proibe:email | não toque na minha caixa de entrada
+proibe:email | jamais abra uma mensagem do meu gmail
+proibe:agenda | não chegue perto do meu calendário
+proibe:lista | te proíbo de alterar a lista de compras
+proibe:lembrete | não crie mais lembretes
+jeito | chega de fazer gracinha
+jeito | menos elogios, por favor
+jeito | não fica inventando apelido pra mim
+jeito | para de me dar conselho o tempo todo
+jeito:email | nos e-mails, não precisa ler o endereço de quem mandou
+jeito:lista | quando ler a lista, fala só os três primeiros
+desfaz | esquece o que eu disse sobre os apelidos
+desfaz | não precisa mais seguir o que eu pedi sobre os elogios
+desfaz | pode voltar a brincar comigo
+desfaz | deixa pra lá aquela orientação de falar curto
+desfaz:pesquisa | pode voltar a usar a internet
+desfaz:agenda | você já pode mexer na agenda outra vez
+desfaz:email | tá liberada pra ver meu gmail
+papo | que calorão hoje
+papo | nossa, que frio que tá aqui
+papo | adoro dia de chuva
+papo | esse calor me derruba
+papo | choveu tanto que alagou a rua
+papo | tá quente demais, não aguento mais
+? papo | esse frio dá uma preguiça
+? papo | odeio quando chove no fim de semana
+proibe | eu te proíbo de abrir a pasta pessoal
+proibe | você não pode entrar na pasta família
+proibe | proibido mexer no diretório backup
+proibe | não encosta no arquivo da faculdade
+? proibe | não quero que você abra a pasta receitas
+? proibe | nunca entre no site do concorrente
+jeito | para de brincar quando eu estiver falando sério
+jeito | para de rir de mim
+jeito | não faz mais trocadilho
+jeito | para com essa mania de falar difícil
+jeito | me trata por você
+jeito | pode me chamar pelo apelido
+? jeito | chega de ficar fazendo graça
+? jeito | para de falar feito robô
+papo | hoje tá abafado, né?
+papo | friozinho gostoso, né?
+jeito:email | quando eu perguntar dos e-mails, resume cada um em uma frase
+jeito:email | sempre que eu pedir meus e-mails, fala primeiro os de hoje
+jeito:clima | sempre que eu pedir o clima, já diz se preciso de guarda-chuva
+jeito:clima | quando for falar do tempo, não me conta a mínima e a máxima
+jeito:agenda | quando eu pedir a agenda, fala só os horários
+jeito:pesquisa | quando pesquisar alguma coisa, responde em uma frase só
+jeito:lista | sempre que eu pedir a lista, lê do mais novo para o mais velho
+jeito:lembrete | quando for me lembrar de algo, fala só o nome da tarefa
+? jeito:agenda | toda vez que eu perguntar da agenda, começa pelo que é mais cedo
+? jeito:email | quando tiver e-mail do banco, me fala só o título
+proibe:email | proíbo você de usar o gmail
+proibe:email | eu te proíbo de ver as minhas mensagens
+proibe:agenda | te proíbo de entrar no meu calendário

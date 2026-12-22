@@ -1,5 +1,6 @@
 using System.Net;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Mcp;
@@ -60,6 +61,11 @@ builder.Services.AddSingleton<BrainSelector>();
 builder.Services.AddSingleton<IMemoryStore, FileMemoryStore>();
 builder.Services.AddSingleton(_ => new ReminderStore());
 builder.Services.AddSingleton(_ => new ListStore());
+builder.Services.AddSingleton(_ => new BackgroundTaskStore());
+builder.Services.AddSingleton<IHouseRules>(_ => new HouseRulesStore());
+builder.Services.AddSingleton<ILearningStore>(_ => new FileLearningStore());
+builder.Services.AddSingleton<ITextEmbedder, LocalEmbedder>();
+builder.Services.AddSingleton<Learner>();
 builder.Services.AddSingleton(sp => new FileConversationStore(sp.GetRequiredService<ILogger<FileConversationStore>>()));
 
 builder.Services.AddSingleton(sp => new CodeTools(
@@ -67,6 +73,7 @@ builder.Services.AddSingleton(sp => new CodeTools(
 builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
     BuiltinTools.Create(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<IMemoryStore>(), sp.GetRequiredService<ISettingsStore>())
         .Concat(PersonalTools.Create(sp.GetRequiredService<ReminderStore>(), sp.GetRequiredService<ListStore>()))
+        .Concat(HouseRulesTools.Create(sp.GetRequiredService<IHouseRules>(), sp.GetRequiredService<BackgroundTaskStore>()))
         .Append(sp.GetRequiredService<BrainSelector>().CreateTool())
         .Append(sp.GetRequiredService<ConnectionService>().CreateTool())
         .Concat(ComputerTools.Create())
@@ -97,6 +104,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ErinomeVoice>());
 // ── Tempo real ────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<AssistantSessionService>();
 builder.Services.AddHostedService<ReminderWorker>();
+builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddSignalR(o =>
 {
     o.MaximumReceiveMessageSize = 16 * 1024 * 1024; // falas longas em PCM

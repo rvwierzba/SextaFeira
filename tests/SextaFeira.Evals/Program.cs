@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Evals;
 using SextaFeira.Infrastructure.Engines;
@@ -22,6 +23,12 @@ var settings = new FixedSettings(new AssistantSettings
 });
 var engine = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
 
+var learner = new Learner(new LocalEmbedder(engine, NullLogger<LocalEmbedder>.Instance), new MemoryLearning(), NullLogger<Learner>.Instance);
+if (args.Contains("--learner")) return await LearnerReport.RunAsync(learner);
+
+var learning = Stopwatch.StartNew();
+if (!await learner.PrepareAsync()) { Console.WriteLine("Sem o modelo de vetores: baixe o embeddinggemma."); return 1; }
+Console.WriteLine($"aprendizado: {learning.Elapsed.TotalSeconds:0.0}s");
 var warm = Stopwatch.StartNew();
 var firstTools = ToolSelector.Select(new FakeWorld().Tools, []);
 var warmRequest = new ChatRequest(SystemPromptBuilder.BuildStatic(settings.Current, firstTools, engine.CurrentModel), [AgentMessage.User("ok")], firstTools.Select(t => t.Spec).ToList(), MaxTokens: 1);
@@ -33,8 +40,8 @@ var firstWord = new List<double>();
 foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase))))
 {
     var world = new FakeWorld();
-    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance);
-    var conversation = new Conversation(c.Name);
+    var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, learner, world.Rules);
+    var conversation = new Conversation(c.Name, c.Before);
     var log = new List<string>();
     var turn = new Turn("", [], false);
     var text0 = 0; // só a primeira fala chama pelo nome, como numa conversa por voz
@@ -49,10 +56,13 @@ foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsW
             if (e is AgentTurnCompleted d) text = d.Text;
         }
         firstWord.Add(first);
+        if (c.Idle) await agent.PrefetchAsync(conversation, CancellationToken.None); // o que acontece quando ninguém fala: resume e lê adiantado
         turn = new Turn(text, calls, asked);
         log.Add($"   {first,5:0.0}s/{sw.Elapsed.TotalSeconds,5:0.0}s \"{said}\" → {string.Join(" ", calls.Select(k => $"{k.Name}{k.Args}"))}{(asked ? " [PEDIU SIM]" : "")} «{text.ReplaceLineEndings(" ")}»");
     }
-    var problem = c.Check(turn, world) ?? Style(turn.Text);
+    if (conversation.Summary != null) log.Add($"   resumo: {conversation.Summary}");
+    if (world.Rules.Lessons.Count > 0) log.Add($"   guardou: {string.Join(" | ", world.Rules.Lessons.Select(l => $"[{l.Topic}] {l.Text}"))}");
+    var problem = c.Check(turn, world) ?? Style(turn.Text) ?? (conversation.All().Any(m => m.Role == Roles.Assistant && Internal(m.Content)) ? "disse nome de função" : null);
     total++;
     if (problem == null) passed++;
     Console.WriteLine($"{(problem == null ? "OK   " : "FALHA")} {c.Name}{(problem == null ? "" : $" — {problem}")}\n{string.Join('\n', log)}");
@@ -60,6 +70,8 @@ foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsW
 firstWord.Sort();
 if (total > 0) Console.WriteLine($"\n{passed}/{total} · primeira palavra: mediana {firstWord[firstWord.Count / 2]:0.0}s, pior {firstWord[^1]:0.0}s");
 return passed == total ? 0 : 1;
+
+static bool Internal(string text) => System.Text.RegularExpressions.Regex.IsMatch(text, @"\b[a-z]+_[a-z_]+|get ?weather", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
 // O que vale para toda resposta: é lida em voz alta.
 static string? Style(string text)

@@ -1,4 +1,5 @@
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.WebApi.Realtime;
@@ -17,12 +18,14 @@ public sealed class EngineWarmupService : BackgroundService
     private readonly ISpeechToText _stt;
     private readonly AssistantSessionService _session;
     private readonly McpManager _mcp;
+    private readonly Learner _learner;
     private readonly ILogger<EngineWarmupService> _logger;
 
-    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, AssistantSessionService session, McpManager mcp, ILogger<EngineWarmupService> logger)
+    public EngineWarmupService(EngineRouter router, ToolRegistry tools, ISettingsStore settings, ISpeechToText stt, AssistantSessionService session, McpManager mcp, Learner learner, ILogger<EngineWarmupService> logger)
     {
         _session = session;
         _mcp = mcp;
+        _learner = learner;
         _stt = stt;
         _router = router;
         _tools = tools;
@@ -43,6 +46,8 @@ public sealed class EngineWarmupService : BackgroundService
         while (!stoppingToken.IsCancellationRequested)
         {
             await _session.RenewIfIdleAsync();
+            if (!_learner.Ready) await _learner.PrepareAsync(stoppingToken);
+            else if (_learner.HasNews) await _session.WhenIdleAsync(ct => Task.Run(() => _learner.RetrainAsync(ct), ct), stoppingToken);
             // Com um cérebro na nuvem na frente, o local é só reserva: não ocupa a memória do computador à toa.
             if (_router.ResolveActive() is { IsLocal: true } engine)
             {

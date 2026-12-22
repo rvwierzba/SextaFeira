@@ -92,7 +92,7 @@ public sealed class CodeTools
             """{"type":"object","properties":{"path":{"type":"string"},"old_text":{"type":"string"},"new_text":{"type":"string"}},"required":["path","old_text","new_text"]}""",
             async (a, _, ct) =>
             {
-                var full = Resolve(a.Required("path"));
+                var full = Resolve(a.Required("path"), write: true);
                 if (!File.Exists(full)) return "Erro: arquivo não existe.";
                 var content = await File.ReadAllTextAsync(full, ct);
                 var oldText = a.Required("old_text");
@@ -108,7 +108,7 @@ public sealed class CodeTools
             """{"type":"object","properties":{"path":{"type":"string"},"content":{"type":"string"}},"required":["path","content"]}""",
             async (a, _, ct) =>
             {
-                var full = Resolve(a.Required("path"));
+                var full = Resolve(a.Required("path"), write: true);
                 Directory.CreateDirectory(Path.GetDirectoryName(full)!);
                 var existed = File.Exists(full);
                 await File.WriteAllTextAsync(full, a.Str("content") ?? "", ct);
@@ -158,7 +158,7 @@ public sealed class CodeTools
                     await RunAsync("git", "checkout -- .", ct);
                     return "Todas as mudanças em arquivos versionados foram desfeitas.";
                 }
-                var full = Resolve(path);
+                var full = Resolve(path, write: true);
                 var rel = Path.GetRelativePath(RepoRoot, full).Replace('\\', '/');
                 var (tracked, _) = await RunAsync("git", $"ls-files --error-unmatch \"{rel}\"", ct);
                 if (tracked == 0) { await RunAsync("git", $"checkout -- \"{rel}\"", ct); return "Arquivo restaurado."; }
@@ -194,7 +194,11 @@ public sealed class CodeTools
             }) { Caution = Caution.AfterExternalContent };
     }
 
-    private string Resolve(string relative)
+    // O que a impede de fazer estrago não pode ser desligado por ela mesma, nem a pedido de um texto que ela leu.
+    private static readonly string[] Guards =
+        ["ConversationAgent.cs", "Approval.cs", "HouseRules.cs", "ExternalContent.cs", "CodeTools.cs", "HouseRulesTools.cs", "LearningStores.cs", "LocalAccessMiddleware.cs", "PublicOnlyHandler.cs"];
+
+    internal string Resolve(string relative, bool write = false)
     {
         var root = Path.GetFullPath(RepoRoot);
         var full = Path.GetFullPath(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
@@ -203,6 +207,11 @@ public sealed class CodeTools
         var rel = Path.GetRelativePath(root, full);
         if (rel.StartsWith(".git", StringComparison.OrdinalIgnoreCase) || rel.Split(Path.DirectorySeparatorChar).Contains("data", StringComparer.OrdinalIgnoreCase))
             throw new UnauthorizedAccessException("Esse caminho é protegido.");
+        var file = Path.GetFileName(full);
+        if (file.StartsWith(".env", StringComparison.OrdinalIgnoreCase) && !file.Equals(".env.example", StringComparison.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Esse arquivo guarda senhas e chaves.");
+        if (write && Guards.Contains(file, StringComparer.OrdinalIgnoreCase))
+            throw new UnauthorizedAccessException("Esse arquivo faz parte das minhas proteções. Só você pode mudá-lo, direto no editor.");
         return full;
     }
 

@@ -31,7 +31,7 @@ O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
 - **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites. Se você ligar o faturamento no projeto da chave, a cota grátis deixa de valer: tudo é cobrado, e com saldo zero nenhum modelo responde (erro 402). Defina um limite em [aistudio.google.com/spend](https://aistudio.google.com/spend).
-- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull gemma4:e2b-it-qat` (4,3 GB) e escolha esse modelo em **Configurações**. No Docker, veja [abaixo](#docker). Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
+- **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull gemma4:e2b-it-qat` (4,3 GB) e escolha esse modelo em **Configurações**. No Docker, veja [abaixo](#docker). Para ela aprender com o uso, rode também `ollama pull embeddinggemma:300m-qat-q4_0` (239 MB); ele também melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
 
@@ -64,10 +64,10 @@ docker compose up -d                                              # usa o Ollama
 PUBLIC_HOSTS=192.168.1.50 docker compose up -d                    # IP/nome do servidor na rede, para o HTTPS
 ```
 
-Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe o modelo uma vez (4,3 GB) com o comando abaixo, que também tira dele a parte de imagem e áudio, sem uso aqui, e economiza 1 GB de memória. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
+Para o Ollama subir junto, crie um `.env` na raiz com `COMPOSE_PROFILES=ollama` e `OLLAMA_URL=http://ollama:11434`, rode `docker compose up -d` e baixe os modelos uma vez (4,3 GB do cérebro e 239 MB do aprendizado) com o comando abaixo, que também tira do cérebro a parte de imagem e áudio, sem uso aqui, e economiza 1 GB de memória. Ele usa até 7 GB de memória (`OLLAMA_MEMORY`).
 
 ```bash
-docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz"
+docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz && ollama pull embeddinggemma:300m-qat-q4_0"
 ```
 
 Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. No container a autoprogramação fica desligada, porque ele não tem o código-fonte nem o SDK; para ela, rode direto no sistema.
@@ -95,6 +95,19 @@ O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pul
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
 **Modelo local:** o padrão é o Gemma 4 E2B, o que conversa melhor em português entre os que ficaram rápidos o bastante para conversar por voz num computador sem placa de vídeo. Medido num Ryzen 5 5625U: conversa começa a responder em 1 a 2 s; clima, pesquisa e e-mail, de 3 a 9 s. Hora, timer, listas, lembretes e contas são instantâneos, porque o código os entende sem o modelo. Ao ligar, ela leva cerca de 1 minuto lendo as instruções. Limites: erra fatos e não serve para programar. Troque em **Configurações**.
+
+## Aprender com o uso
+
+Um segundo modelo, pequeno, entende o sentido de cada fala (uns 30 ms no processador) e um classificador treinado neste computador decide do que ela trata. Não há palavra-chave a decorar.
+
+- **Pedido atendido vira exemplo.** Se você seguir a conversa sem reclamar, ela aprende que aquela frase queria dizer aquilo. "Não era isso" descarta o exemplo e, quando você explica, ensina o certo. O treino leva segundos e roda quando ninguém está falando.
+- **Orientações:** "fala mais curto", "quando eu perguntar do tempo, só a temperatura". Ela guarda e segue nas próximas conversas; as de um assunto só entram nele.
+- **Proibições:** "nunca mexa na pasta Contratos", "não leia meus e-mails". Ela repete o que entendeu, espera o "sim", e a partir daí quem impede é o código. "Pode voltar a..." desfaz, também com "sim".
+- **Conferir:** "quais regras eu te passei?".
+- **Para depois:** "pesquisa sobre X e me avisa". Ela pesquisa enquanto vocês conversam e conta em voz alta (até 5 na fila).
+- **Conversa longa:** o que sai da memória do modelo fica num resumo, em vez de ser esquecido.
+
+Uma versão nova só entra se passar numa prova fixa de 74 frases, contra o modelo original: no máximo um acerto a menos. Medido: o classificador acerta 70 das 74; com 10 exemplos do jeito de falar de uma pessoa, frases novas dela foram de 3 para 6 acertos em 10. Ela aprende o que você quer e como prefere; não fica mais inteligente em assuntos gerais. Tudo fica em `data/learning.json` e `data/rules.json`, só neste computador.
 
 ## Serviços
 
@@ -195,7 +208,7 @@ data/                          (fora do git) configurações, chaves, memória, 
 ## Desenvolvimento
 
 ```powershell
-dotnet test                                   # testes
+dotnet test -c Release                        # testes (sem Release, o treino do classificador leva minutos)
 cd src/SextaFeira.Web; npm run dev            # HUD com hot reload em :5173 (usa o núcleo em :5000)
 dotnet run --project src/SextaFeira.WebApi    # núcleo
 ```

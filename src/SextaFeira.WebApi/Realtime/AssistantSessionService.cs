@@ -147,6 +147,25 @@ public sealed class AssistantSessionService
 
     private void CancelPrefetch() { lock (_prefetchLock) _prefetch?.Cancel(); }
 
+    /// <summary>Roda um trabalho pesado só se ninguém estiver falando nem houver leitura em andamento, e o larga se alguém começar. Falso se não terminou.</summary>
+    public async Task<bool> WhenIdleAsync(Func<CancellationToken, Task> work, CancellationToken stop)
+    {
+        using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        lock (_prefetchLock)
+        {
+            if (_prefetch != null) return false;
+            _prefetch = cts;
+        }
+        try
+        {
+            if (IsTurnActive || _devices.Values.Any(d => d.IsTalking || d.IsSpeaking)) return false;
+            await work(cts.Token);
+            return true;
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested) { return false; }
+        finally { lock (_prefetchLock) if (_prefetch == cts) _prefetch = null; }
+    }
+
     /// <summary>Deixa o modelo local com a conversa atual já lida. Falso se foi interrompido ou falhou.</summary>
     public async Task<bool> PrefetchAsync(CancellationToken stop = default)
     {
@@ -476,7 +495,7 @@ public sealed class AssistantSessionService
                         await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
                         break;
                     case AgentToolFinished t:
-                        await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
+                        await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
                         break;
                     case AgentApprovalRequested a:
                         await _hub.Clients.All.SendAsync("approval", new { a.Request.Action, a.Request.Details }, ct);
@@ -537,12 +556,13 @@ public sealed class AssistantSessionService
     }
 
     /// <summary>Avisa em voz alta por iniciativa própria (timer, lembrete). Falso se não há onde ou se é má hora.</summary>
-    public async Task<bool> AnnounceAsync(string text, string? deviceId)
+    public async Task<bool> AnnounceAsync(string text, string? deviceId, IReadOnlyList<AgentMessage>? trail = null)
     {
         if (IsTurnActive) return false;
         var devices = _devices.Values.ToList();
         var device = devices.FirstOrDefault(d => d.DeviceId == deviceId) ?? devices.FirstOrDefault(d => d.MicActive) ?? devices.FirstOrDefault();
-        if (device == null || device.IsSpeaking) return false;
+        if (device == null || device.IsSpeaking || device.IsTalking) return false;
+        foreach (var m in trail ?? []) Conversation.Add(m);
         Conversation.Add(AgentMessage.Assistant(text)); // para entender "adia mais dez minutos"
         _conversations.Save(Conversation);
         await SpeakAsync(device, text);

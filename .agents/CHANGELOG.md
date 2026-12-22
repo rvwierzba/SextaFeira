@@ -1,5 +1,20 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [v3.8.0] - 2026-12-22
+
+**Novo**
+- Aprende com o uso: um classificador treinado neste computador entende do que a fala trata pelo sentido, sem palavra-chave, e melhora com os pedidos atendidos e as correções. Precisa do `embeddinggemma:300m-qat-q4_0` (239 MB).
+- Orientações ("fala mais curto", "do tempo, só a temperatura") ficam guardadas e valem nas próximas conversas.
+- Proibições ("nunca mexa na pasta X") conferidas pelo código antes de cada ação, com "sim" para criar e para desfazer.
+- "Pesquisa sobre X e me avisa": roda em segundo plano e ela conta quando terminar.
+- Conversas longas são resumidas em vez de esquecidas.
+
+**Correção**
+- Ela falava nomes internos ("get_weather") e imitava a si mesma nas respostas seguintes. Agora o nome não chega à voz, a chamada é executada e as conversas antigas são limpas ao abrir.
+- Pedido de clima, e-mail ou agenda respondido sem consultar não é mais falado: ela chegou a inventar uma temperatura.
+- A tela mostra "Vendo o tempo" em vez do nome da função.
+- Ela não consegue mais alterar os arquivos das próprias proteções nem ler `.env`.
+
 ## [v3.7.0] - 2026-12-22
 
 **Novo**
