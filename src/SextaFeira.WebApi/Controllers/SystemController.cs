@@ -94,7 +94,7 @@ public sealed class SystemController : ControllerBase
     {
         if (engine != null && _router.Find(engine) == null) return NotFound(new { error = "Engine desconhecida." });
         var b = await brain.DescribeAsync(engine, ct);
-        return Ok(new { b.Engine, b.DisplayName, b.Model, b.Models, canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext) });
+        return Ok(new { b.Engine, b.DisplayName, b.Model, b.Models, b.Unavailable, canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext) });
     }
 
     [HttpPut("brain")]

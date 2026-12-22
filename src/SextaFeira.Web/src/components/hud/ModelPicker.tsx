@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Brain } from 'lucide-react';
 
-interface BrainInfo { engine: string; displayName: string; model: string; models: string[]; canConfigure: boolean; }
+interface BrainInfo { engine: string; displayName: string; model: string; models: string[]; unavailable: Record<string, string>; canConfigure: boolean; }
 
 /** Modelo em uso e troca rápida, sem abrir as configurações. `version` muda quando alguém troca por voz ou em outro aparelho. */
 export const ModelPicker: React.FC<{ version: number; online: boolean }> = ({ version, online }) => {
@@ -36,13 +36,18 @@ export const ModelPicker: React.FC<{ version: number; online: boolean }> = ({ ve
 
   if (!brain) return null;
   const models = brain.models.includes(brain.model) ? brain.models : [brain.model, ...brain.models];
+  const blocked = models.filter(m => brain.unavailable[m]);
   return (
     <div className="hud-model-picker">
       <label className="hud-dock-toggle-btn" title={`Modelo em uso (${brain.displayName})`}>
         <Brain size={13} aria-hidden />
         <select aria-label="Modelo de IA" value={switching ?? brain.model} disabled={!brain.canConfigure || switching !== null}
           onChange={e => void change(e.target.value)}>
-          {models.map(m => <option key={m} value={m}>{m}</option>)}
+          {models.filter(m => !brain.unavailable[m]).map(m => <option key={m} value={m}>{m}</option>)}
+          {/* Continuam clicáveis: escolher um deles testa de novo, e a cota pode ter voltado. */}
+          {blocked.length > 0 && <optgroup label="Sem uso agora">
+            {blocked.map(m => <option key={m} value={m}>{m} ({brain.unavailable[m]})</option>)}
+          </optgroup>}
         </select>
       </label>
       {(switching || error) && <div role="status" className="hud-model-note">{switching ? `Testando o ${switching}...` : error}</div>}

@@ -13,6 +13,9 @@
 - Retorno do login mudou de `localhost:7891/callback` para `localhost:5000/oauth/callback`. Ao ligar, ela não abre mais logins sozinha.
 
 **Correção**
+- A lista de modelos não dizia quais a chave não pode usar. Agora os recusados (sem cota ou sem acesso) vão para "Sem uso agora", com o motivo.
+- Chave sem créditos (erro 402) agora é explicada na tela e na fala, em vez de "erro 402".
+- Voz F1 com sotaque de Portugal em algumas frases: o modelo sorteava uma variação por frase. Agora usa sempre a mesma (semente 2), escolhida pelo usuário.
 - No Windows, `Data/` ou `.GIT` com outra caixa de letras furava a proteção de arquivos das ferramentas de código.
 
 ## [v3.3.0] - 2026-12-21

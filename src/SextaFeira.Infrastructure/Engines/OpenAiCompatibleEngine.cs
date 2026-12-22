@@ -53,6 +53,28 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     private static readonly HttpRequestOptionsKey<string> ModelOption = new("modelo");
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _avoidUntil = new();
 
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Key, DateTime Until, string Reason)> _blocked = new();
+
+    public IReadOnlyDictionary<string, string> UnavailableModels => _blocked
+        .Where(b => b.Value.Key == ApiKey && b.Value.Until > DateTime.UtcNow).ToDictionary(b => b.Key, b => b.Value.Reason);
+
+    /// <summary>Guarda só recusas que duram; sobrecarga e limite por minuto passam sozinhos.</summary>
+    private void RememberRefusal(string model, string key, Exception ex)
+    {
+        var now = DateTime.UtcNow;
+        // A cota diária do Google volta à meia-noite do Pacífico: 8h UTC (7h no horário de verão de lá).
+        var reset = now.Date.AddHours(8);
+        if (reset <= now) reset = reset.AddDays(1);
+        (DateTime Until, string Reason)? refusal = ex.Data[QuotaField] switch
+        {
+            Quota.Day => (reset, "cota de hoje acabou"),
+            Quota.None => (now.AddDays(1), "sem cota grátis"),
+            _ when ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } => (now.AddDays(1), "indisponível para a sua chave"),
+            _ => null,
+        };
+        if (refusal is { } r) _blocked[model] = (key, r.Until, r.Reason);
+    }
+
     protected string? ApiKey => string.IsNullOrWhiteSpace(Config.ApiKey) ? EnvironmentApiKey : Config.ApiKey;
 
     public Task<EngineHealth> CheckHealthAsync(CancellationToken ct = default) =>
@@ -114,10 +136,12 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             var probe = new ChatRequest("Responda em português.", [AgentMessage.User("Diga apenas: ok")],
                 [new ToolSpec("nenhuma", "Não use.", schema.RootElement.Clone())], MaxTokens: 50);
             using var response = await SendAsync(client, probe, model, key, timeout.Token);
+            _blocked.TryRemove(model, out _);
             return null;
         }
         catch (HttpRequestException ex)
         {
+            RememberRefusal(model, key, ex);
             return (int?)ex.StatusCode switch
             {
                 429 => ex.Data[QuotaField] switch
@@ -126,6 +150,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                     Quota.Day => "a cota gratuita dele acabou por hoje.",
                     _ => "o limite de pedidos por minuto foi atingido; tente daqui a pouco.",
                 },
+                402 => "o projeto da chave está sem créditos, e isso vale para todos os modelos dele. Veja o faturamento no site do serviço.",
                 404 => "não está disponível para esta chave.",
                 401 or 403 => "a chave não tem acesso a ele.",
                 >= 500 => "está sobrecarregado agora; tente daqui a pouco.",
@@ -244,6 +269,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                 {
                     var response = await done;
                     cts.CancelAfter(Timeout.InfiniteTimeSpan);
+                    _blocked.TryRemove(model, out _);
                     return response;
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -254,6 +280,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                     // Chave recusada ou pedido inválido: trocar de modelo não resolve.
                     if (ex is HttpRequestException { StatusCode: { } code } && (int)code is not (404 or 408 or 429 or >= 500)) throw ex;
                     first ??= ex;
+                    RememberRefusal(model, key, ex);
                     _avoidUntil[model] = DateTime.UtcNow.AddMinutes(ex.Data[QuotaField] is Quota.None or Quota.Day ? 60 : 1);
                     if (running.Count == 0 && waiting.Count > 0) Launch();
                 }
@@ -389,7 +416,7 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
 {
     public GeminiEngine(IHttpClientFactory http, ISettingsStore settings) : base(http, settings) { }
     public override string Id => "gemini";
-    public override string DisplayName => "Gemini (Google, grátis)";
+    public override string DisplayName => "Gemini (Google)";
     protected override CloudEngineSettings Config => Settings.Current.Gemini;
     protected override string? EnvironmentApiKey =>
         Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? Environment.GetEnvironmentVariable("GOOGLE_API_KEY");

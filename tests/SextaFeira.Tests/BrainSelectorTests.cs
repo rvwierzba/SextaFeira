@@ -43,6 +43,31 @@ public class BrainSelectorTests
         Assert.Equal("teste", store.Current.Gemini.ApiKey);
     }
 
+    [Fact]
+    public async Task Chave_sem_creditos_e_explicada()
+    {
+        var (selector, _, _) = Create(_ => HttpStatusCode.PaymentRequired);
+        Assert.Contains("sem créditos", (await selector.SwitchAsync(null, "3.6")).Message);
+    }
+
+    [Fact]
+    public async Task Lembra_os_modelos_recusados_ate_voltarem_a_responder()
+    {
+        var status = HttpStatusCode.NotFound;
+        var (selector, store, _) = Create(m => m.Contains("pro") ? status : HttpStatusCode.ServiceUnavailable);
+        await selector.SwitchAsync(null, "3.1 pro");
+        await selector.SwitchAsync(null, "3.6"); // sobrecarga passa sozinha: não marca
+        Assert.Equal(["gemini-3.1-pro-preview"], (await selector.DescribeAsync()).Unavailable.Keys);
+
+        store.Current.Gemini.ApiKey = "outra"; // chave nova pode ter acesso
+        Assert.Empty((await selector.DescribeAsync()).Unavailable);
+        store.Current.Gemini.ApiKey = "teste";
+
+        status = HttpStatusCode.OK;
+        Assert.True((await selector.SwitchAsync(null, "3.1 pro")).Ok);
+        Assert.Empty((await selector.DescribeAsync()).Unavailable);
+    }
+
     [Theory]
     [InlineData("Quota exceeded for metric: free_tier_requests, limit: 0, model: gemini-3.1-pro", "None")]
     [InlineData("limit: 20 ... quotaId: GenerateRequestsPerDayPerProjectPerModel-FreeTier", "Day")]

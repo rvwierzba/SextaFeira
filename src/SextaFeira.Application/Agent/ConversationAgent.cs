@@ -335,6 +335,7 @@ public sealed class ConversationAgent
             ? (int)code switch
             {
                 401 or 403 => $"A chave do {engine.DisplayName} foi recusada. Confira nas configurações.",
+                402 => $"O projeto da sua chave do {engine.DisplayName} está com faturamento ligado e sem créditos. Ponha créditos ou use uma chave de um projeto gratuito.",
                 429 => $"O limite do {engine.DisplayName} acabou por enquanto. Tente de novo daqui a pouco.",
                 500 or 502 or 503 or 504 => $"O {engine.DisplayName} está sobrecarregado agora. Tente de novo em um minuto.",
                 413 => $"A conversa ficou grande demais para o plano do {engine.DisplayName}. Comece uma conversa nova.",

@@ -6,7 +6,8 @@ using SextaFeira.Infrastructure.Tools;
 
 namespace SextaFeira.Infrastructure.Engines;
 
-public sealed record BrainInfo(string Engine, string DisplayName, string Model, IReadOnlyList<string> Models);
+public sealed record BrainInfo(string Engine, string DisplayName, string Model, IReadOnlyList<string> Models,
+    IReadOnlyDictionary<string, string> Unavailable);
 
 /// <summary>
 /// Troca o cérebro e o modelo, pela tela ou por voz. Só troca depois que o modelo novo responde a um pedido de teste:
@@ -19,7 +20,7 @@ public sealed class BrainSelector(EngineRouter router, ISettingsStore settings)
     public async Task<BrainInfo> DescribeAsync(string? engineId = null, CancellationToken ct = default)
     {
         var engine = Find(engineId);
-        return new(engine.Id, engine.DisplayName, engine.CurrentModel, await engine.ListModelsAsync(ct));
+        return new(engine.Id, engine.DisplayName, engine.CurrentModel, await engine.ListModelsAsync(ct), engine.UnavailableModels);
     }
 
     public async Task<(bool Ok, string Message)> SwitchAsync(string? engineId, string? requested, CancellationToken ct = default)
@@ -75,7 +76,7 @@ public sealed class BrainSelector(EngineRouter router, ISettingsStore settings)
             if (string.IsNullOrWhiteSpace(engine) && string.IsNullOrWhiteSpace(model))
             {
                 var b = await DescribeAsync(null, ct);
-                return $"Em uso: {b.Model} ({b.DisplayName}). Disponíveis: {string.Join(", ", b.Models)}. Ao falar, cite só os principais.";
+                return $"Em uso: {b.Model} ({b.DisplayName}). Disponíveis: {string.Join(", ", b.Models.Where(m => !b.Unavailable.ContainsKey(m)))}. Ao falar, cite só os principais.";
             }
             // Conferido aqui e não só no esquema: o modelo de IA pode mandar qualquer coisa, e estes serviços cobram.
             if (engine is "openai" or "anthropic") return "Erro: serviço pago só pode ser escolhido na tela de configurações.";

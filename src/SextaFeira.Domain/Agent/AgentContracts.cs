@@ -77,6 +77,9 @@ public interface IChatEngine
     /// <summary>Modelos de conversa que dá para escolher. Vazio se não deu para consultar.</summary>
     async Task<IReadOnlyList<string>> ListModelsAsync(CancellationToken ct = default) => (await CheckHealthAsync(ct)).Models ?? [];
 
+    /// <summary>Modelos que a chave não pode usar agora, com o motivo (sem cota, sem acesso).</summary>
+    IReadOnlyDictionary<string, string> UnavailableModels => new Dictionary<string, string>();
+
     /// <summary>Faz um pedido mínimo a esse modelo. Devolve o motivo se falhar, ou nulo se respondeu.</summary>
     Task<string?> TryModelAsync(string model, CancellationToken ct = default) => Task.FromResult<string?>(null);
 

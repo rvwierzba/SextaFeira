@@ -54,7 +54,7 @@ Servidor → clientes: `state`, `transcript`, `assistantDelta`, `assistantAudio 
 ## Fluidez da conversa
 
 - **Especulação segura:** o turno começa na primeira pausa, mas a voz e as ferramentas passam por `WaitWhileTalkingAsync`: enquanto a pessoa fala, nada sai. `Turn.Acted` só vira verdadeiro quando o primeiro áudio é enviado ou uma ferramenta vai rodar; antes disso, uma nova fala é juntada ao pedido. `EndOfTurn` dá 2,2 s extras a frases que ficaram no ar.
-- **Troca de modelo:** `Engines/BrainSelector` (tela: `GET`/`PUT /api/brain`; voz: `switch_brain`) testa o modelo com `TryModelAsync` antes de salvar. `settingsChanged` avisa os aparelhos. Cota diária esgotada tira o modelo da frente da fila por 1 hora.
+- **Troca de modelo:** `Engines/BrainSelector` (tela: `GET`/`PUT /api/brain`; voz: `switch_brain`) testa o modelo com `TryModelAsync` antes de salvar. Recusas que duram ficam em `UnavailableModels` (memória, até a cota voltar) e a tela as separa. `settingsChanged` avisa os aparelhos. Cota diária esgotada tira o modelo da frente da fila por 1 hora.
 - **Corrida de modelos:** `OpenAiCompatibleEngine.ConnectAsync` dispara o reserva se o primeiro não começar em 1,3 s; vence quem responder antes.
 - **Eco:** fala gravada por cima da voz dela só é aceita com o nome, ou se for de quem está conversando, tiver 3+ palavras e não lembrar o que ela disse.
 - **Testado e descartado:** Smart Turn v3.2 (fim de turno por áudio) confundiu 83% das pausas no meio da frase com o fim, em gravações do FLEURS; Kokoro int8 é mais lento que o original na CPU; Chatterbox é só voz e pede GPU.

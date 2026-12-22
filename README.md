@@ -30,7 +30,7 @@ Pré-requisitos: **.NET 10 SDK** e **Node.js**. Prefere Docker? Veja [Docker](#d
 O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
-- **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites.
+- **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites. Se você ligar o faturamento no projeto da chave, a cota grátis deixa de valer: tudo é cobrado, e com saldo zero nenhum modelo responde (erro 402). Defina um limite em [aistudio.google.com/spend](https://aistudio.google.com/spend).
 - **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull qwen3:4b`. Opcional: `ollama pull nomic-embed-text` melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.

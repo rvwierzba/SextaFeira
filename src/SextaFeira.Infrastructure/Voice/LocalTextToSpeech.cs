@@ -84,7 +84,9 @@ public sealed class LocalTextToSpeech(ISettingsStore settings, ILogger<LocalText
             Speed = speed * 1.05f, // o ritmo natural recomendado pelo modelo
             NumSteps = 5,          // 8 passos quase dobram o tempo
             SilenceScale = 0.2f,
-            Extra = new System.Collections.Hashtable { ["lang"] = "pt" },
+            // O modelo só tem "pt" e sorteia uma variação por frase, às vezes com sotaque de Portugal.
+            // A semente 2 é a variação brasileira que o usuário escolheu de ouvido.
+            Extra = new System.Collections.Hashtable { ["lang"] = "pt", ["seed"] = 2 },
         };
         return tts.GenerateWithConfig(text, g, null);
     }
