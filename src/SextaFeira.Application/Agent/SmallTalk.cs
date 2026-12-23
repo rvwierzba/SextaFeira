@@ -91,6 +91,11 @@ public static partial class SmallTalk
 
     public static string WithoutEmoji(string text) => Emoji().Replace(text, "");
 
+    /// <summary>"- Marina: ...": lido em voz alta, o traço não diz nada.</summary>
+    /// <param name="fresh">O trecho começa uma linha.</param>
+    public static string WithoutList(bool fresh, string text) => fresh ? ListMark().Replace("\n" + text, "\n")[1..] : ListMark().Replace(text, "\n");
+
+    [GeneratedRegex(@"\n[ \t]*[-•](?=\s|$)[ \t]*")] private static partial Regex ListMark();
     [GeneratedRegex(@"[.!?…]+\s")] private static partial Regex SentenceEnd();
     [GeneratedRegex(@"[\uD800-\uDFFF\u2600-\u27BF\uFE0F\u200D]|\*")] private static partial Regex Emoji();
 }

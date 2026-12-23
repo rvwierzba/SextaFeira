@@ -92,6 +92,12 @@ public interface IChatEngine
     /// <summary>Faz um pedido mínimo a esse modelo. Devolve o motivo se falhar, ou nulo se respondeu.</summary>
     Task<string?> TryModelAsync(string model, CancellationToken ct = default) => Task.FromResult<string?>(null);
 
+    /// <summary>
+    /// Deixa lido o começo fixo do pedido (instruções e ferramentas) do jeito mais rápido que o motor tiver, como guardá-lo
+    /// no disco. Falso: o motor não faz isso, e quem chama manda o pedido inteiro.
+    /// </summary>
+    Task<bool> AnchorAsync(ChatRequest request, CancellationToken ct = default) => Task.FromResult(false);
+
     /// <summary>O modelo está na memória, pronto para responder. Serviços na nuvem estão sempre.</summary>
     Task<bool> IsLoadedAsync(CancellationToken ct = default) => Task.FromResult(true);
 

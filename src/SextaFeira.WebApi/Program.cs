@@ -63,13 +63,14 @@ builder.Services.AddSingleton<IChatEngine, AnthropicEngine>();
 builder.Services.AddSingleton<EngineRouter>();
 builder.Services.AddSingleton<BrainSelector>();
 
-builder.Services.AddSingleton<IMemoryStore, FileMemoryStore>();
+builder.Services.AddSingleton<IMemoryStore>(sp => new FileMemoryStore(sp.GetRequiredService<OllamaEngine>().EmbedAsync, sp.GetRequiredService<ILogger<FileMemoryStore>>()));
 builder.Services.AddSingleton(_ => new ReminderStore());
 builder.Services.AddSingleton(_ => new ListStore());
 builder.Services.AddSingleton(_ => new BackgroundTaskStore());
 builder.Services.AddSingleton<IHouseRules>(_ => new HouseRulesStore());
 builder.Services.AddSingleton<ILearningStore>(_ => new FileLearningStore());
-builder.Services.AddSingleton<ITextEmbedder, LocalEmbedder>();
+builder.Services.AddSingleton<ITextEmbedder>(sp => new LocalEmbedder(sp.GetRequiredService<OllamaEngine>(), sp.GetRequiredService<ILogger<LocalEmbedder>>(),
+    new VectorCache(DataPaths.Vectors, () => sp.GetRequiredService<ISettingsStore>().Current.Ollama.EmbeddingModel)));
 builder.Services.AddSingleton<Learner>();
 builder.Services.AddSingleton<IExperienceStore>(_ => new FileExperienceStore());
 builder.Services.AddSingleton(sp => new ExperienceMemory(sp.GetRequiredService<ITextEmbedder>(), sp.GetRequiredService<IExperienceStore>(), sp.GetRequiredService<ILogger<ExperienceMemory>>()));

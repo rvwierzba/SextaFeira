@@ -47,6 +47,17 @@ public sealed class AssistantHub : Hub
         _ = Task.Run(() => _session.HandleUtteranceAsync(connectionId, pcm, overSpeaker));
     }
 
+    /// <summary>Pausa curta: o que já foi dito começa a ser entendido (ver HandlePause).</summary>
+    public void SendPause(string pcm16Base64) => _session.HandlePause(Context.ConnectionId, Convert.FromBase64String(pcm16Base64));
+
+    /// <summary>A fala terminou na última pausa enviada.</summary>
+    public void SendPausedUtterance(string pcm16Base64)
+    {
+        var connectionId = Context.ConnectionId;
+        var pcm = Convert.FromBase64String(pcm16Base64);
+        _ = Task.Run(() => _session.HandleUtteranceAsync(connectionId, pcm, overSpeaker: false, paused: true));
+    }
+
     public void SpeechStarted() => _session.SpeechStarted(Context.ConnectionId);
 
     /// <summary>O que foi dito até agora, com a pessoa ainda falando. Só alimenta a legenda; nada é decidido com isso.</summary>

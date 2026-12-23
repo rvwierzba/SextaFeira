@@ -108,9 +108,9 @@ public static partial class Intents
         if (has("where_am_i") && WhereAmI().IsMatch(text)) return Tool("where_am_i", new { });
         if (has("get_weather") && Weather().Match(text) is { Success: true } w && WeatherRest().Match(w.Groups["rest"].Value) is { Success: true } where)
         {
-            if (!where.Groups["city"].Success) return Tool("get_weather", new { }, tell: true);
+            if (!where.Groups["city"].Success) return Tool("get_weather", new { }, tell: true) with { Say = r => WeatherTalk.Say(r, said) };
             var city = where.Groups["city"];
-            return Tool("get_weather", new { city = original.Substring(w.Groups["rest"].Index + city.Index, city.Length) }, tell: true);
+            return Tool("get_weather", new { city = original.Substring(w.Groups["rest"].Index + city.Index, city.Length) }, tell: true) with { Say = r => WeatherTalk.Say(r, said) };
         }
 
         if (has("calculate") && Sum(Digits(text)) is { } expression) return Tool("calculate", new { expression });
@@ -244,7 +244,7 @@ public static partial class Intents
             span[i] = src[i] is 'º' or 'ª' ? src[i] : char.IsLetter(src[i]) ? char.ToLowerInvariant(src[i].ToString().Normalize(NormalizationForm.FormD)[0]) : src[i];
     });
 
-    private static (string Text, string Original) Prepare(string said)
+    internal static (string Text, string Original) Prepare(string said)
     {
         var o = Regex.Replace(said.Normalize(NormalizationForm.FormC), @"\s+", " ").Trim();
         o = o[..Tail().Match(Fold(o)).Index];

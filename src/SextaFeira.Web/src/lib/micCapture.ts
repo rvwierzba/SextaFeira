@@ -13,8 +13,10 @@ const FRAME_SAMPLES = (TARGET_RATE * FRAME_MS) / 1000; // 320
 const HISTORY_FRAMES = 150; // ~3 s para estimar o ruído de fundo
 
 export interface MicCaptureOptions {
-  /** overSpeaker: a gravação começou enquanto a voz da assistente tocava (pode ser eco). */
-  onUtterance: (pcm16: Int16Array, durationMs: number, overSpeaker: boolean) => void;
+  /** overSpeaker: a gravação começou enquanto a voz da assistente tocava (pode ser eco). paused: só veio silêncio depois do último onPause. */
+  onUtterance: (pcm16: Int16Array, durationMs: number, overSpeaker: boolean, paused?: boolean) => void;
+  /** A pessoa parou por um instante: dá para começar a entender antes de saber se ela terminou. */
+  onPause?: (pcm16: Int16Array) => void;
   /** Trecho dito até agora, enquanto a pessoa ainda fala, para a legenda aparecer na hora. */
   onPartial?: (pcm16: Int16Array) => void;
   onSpeechStart?: (strength: number) => void;
@@ -73,7 +75,7 @@ export class MicCapture {
   private preRoll: Float32Array[] = [];
   private current: Float32Array[] = [];
   private readonly preRollFrames = Math.round(300 / FRAME_MS);
-  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onPartial' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
+  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onPause' | 'onPartial' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
 
   constructor(options: MicCaptureOptions) {
     this.opts = { endSilenceMs: 800, maxUtteranceMs: 28000, ...options };

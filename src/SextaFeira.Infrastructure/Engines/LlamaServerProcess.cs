@@ -30,11 +30,14 @@ public sealed record FastCores(int Threads, string Mask)
     }
 }
 
+/// <summary>Conversa ou vetores: o llama-server faz uma coisa ou outra.</summary>
+public enum ServerRole { Chat, Vectors }
+
 /// <summary>
 /// Liga o llama-server como processo filho, só neste aparelho. No Android qualquer aplicativo alcança o 127.0.0.1,
 /// então cada partida sorteia a porta e uma chave.
 /// </summary>
-public sealed class LlamaServerProcess(string executable, string modelPath, FastCores cores) : IDisposable
+public sealed class LlamaServerProcess(string executable, string modelPath, FastCores cores, ServerRole role = ServerRole.Chat, string? readings = null) : IDisposable
 {
     private const int KeptLines = 60;
     private readonly Queue<string> _log = new();
@@ -46,15 +49,18 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
     public int? ProcessId => _process is { HasExited: false } p ? p.Id : null;
     public string Log { get { lock (_log) return string.Join('\n', _log); } }
 
-    internal static IReadOnlyList<string> Arguments(string modelPath, int port, FastCores cores)
+    internal static IReadOnlyList<string> Arguments(string modelPath, int port, FastCores cores, ServerRole role = ServerRole.Chat, string? readings = null)
     {
         List<string> args =
         [
-            "-m", modelPath, "--host", "127.0.0.1", "--port", port.ToString(), "--jinja", "--no-ui", "--no-slots",
-            "-c", "8192", "-np", "2",      // papo e tarefa, 4096 cada um
-            "-b", "64", "-ub", "64",       // lote pequeno: menos memória, e na CPU a velocidade é a mesma
-            "--cache-ram", "0", "-t", cores.Threads.ToString(),
+            "-m", modelPath, "--host", "127.0.0.1", "--port", port.ToString(), "--no-ui", "--no-slots", "--cache-ram", "0", "-t", cores.Threads.ToString(),
+            .. role == ServerRole.Vectors ? (string[])["--embeddings", "-c", "512", "-np", "1", "-b", "512", "-ub", "512"] :
+            [
+                "--jinja", "-c", "8192", "-np", "2", // papo e tarefa, 4096 cada um
+                "-b", "64", "-ub", "64",             // lote pequeno: menos memória, e na CPU a velocidade é a mesma
+            ],
         ];
+        if (readings != null) args.AddRange(["--slot-save-path", readings + Path.DirectorySeparatorChar]);
         if (cores.Mask.Length > 0) args.AddRange(["--cpu-mask", cores.Mask]);
         return args;
     }
@@ -62,11 +68,12 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
     public async Task StartAsync(IHttpClientFactory http, CancellationToken ct = default)
     {
         Stop();
+        if (readings != null) Directory.CreateDirectory(readings);
         var port = FreePort();
         BaseUrl = $"http://127.0.0.1:{port}";
         ApiKey = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
         var folder = Path.GetDirectoryName(executable)!;
-        var info = new ProcessStartInfo(executable, Arguments(modelPath, port, cores))
+        var info = new ProcessStartInfo(executable, Arguments(modelPath, port, cores, role, readings))
         {
             WorkingDirectory = folder, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
         };

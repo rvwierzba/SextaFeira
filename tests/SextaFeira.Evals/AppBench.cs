@@ -8,7 +8,7 @@ namespace SextaFeira.Evals;
 /// <summary>
 /// O aplicativo Android sem o Android: a mesma tela, sessão e motor, num navegador do computador. Só a casca é de mentira.
 /// Uso: --app 8090 --screen pasta-da-tela --engine pasta-do-motor --models pasta-do-modelo [--app-version 0.1.0]
-/// [--speech pasta com a voz e o ouvido já baixados] [--clips pasta com 0.wav, 1.wav...]: no console da página, dizer(0) toca a gravação no microfone.
+/// [--speech pasta com a voz e o ouvido já baixados] [--data pasta para os dados continuarem na próxima vez] [--clips pasta com 0.wav, 1.wav...]: no console da página, dizer(0) toca a gravação no microfone.
 /// </summary>
 internal static class AppBench
 {
@@ -45,12 +45,12 @@ internal static class AppBench
         public void Install(string package) => Console.WriteLine($"instalaria {package} ({new FileInfo(package).Length} bytes)");
     }
 
-    public static async Task<int> RunAsync(int port, string screen, string engine, string models, string version, string? speech, string? clips)
+    public static async Task<int> RunAsync(int port, string screen, string engine, string models, string version, string? speech, string? clips, string? keep)
     {
         WebSocket? socket = null;
         var sending = new SemaphoreSlim(1, 1);
-        var data = Directory.CreateTempSubdirectory("sexta-app").FullName;
-        if (speech != null) Directory.CreateSymbolicLink(Path.Combine(data, "models"), Path.GetFullPath(speech));
+        var data = keep != null ? Directory.CreateDirectory(keep).FullName : Directory.CreateTempSubdirectory("sexta-app").FullName;
+        if (speech != null && !Directory.Exists(Path.Combine(data, "models"))) Directory.CreateSymbolicLink(Path.Combine(data, "models"), Path.GetFullPath(speech));
         using var session = new AppSession(new Brain(data, models, engine), new Desk(version), text => _ = Send(text));
         async Task Send(string text)
         {

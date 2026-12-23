@@ -7,6 +7,7 @@ using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Realtime;
 using SextaFeira.Infrastructure.Storage;
+using SextaFeira.Infrastructure.Voice;
 
 namespace SextaFeira.Android;
 
@@ -49,11 +50,12 @@ public sealed class AppSession : IScreens, IDisposable
     private long _asked;
     private TimeSpan? _spoke; // da fala entendida ao primeiro som da resposta
     private AppModelState _speech = new("missing", 0, Brain.SpeechSize, 0, null);
+    private AppModelState _extra = new("none", 0, Brain.ExtraSize, 0, null);
     private AppModelState _model = new("loading", 0, Brain.Model.Size, 0, null);
     private AppUpdateState _update = new("none", "", 0, 0, null, null);
     private AppRelease? _release;
     private DateTime _checkedUpdateUtc;
-    private int _busyModel, _busyUpdate, _busySpeech, _downloads;
+    private int _busyModel, _busyUpdate, _busySpeech, _busyExtra, _vectorStarts, _downloads;
     private bool _mic;
 
     private sealed record AppModelState(string Phase, long Done, long Total, double Speed, string? Message);
@@ -74,7 +76,7 @@ public sealed class AppSession : IScreens, IDisposable
         if (_brain.ModelReady) _ = LoadAsync();
         else AskToDownload(null);
         if (!Brain.SpeechDownloaded) Speech("missing");
-        else if (File.Exists(LoadingSpeech)) Speech("error", "Da última vez, o aplicativo fechou enquanto carregava a voz. Pode ter faltado memória: feche outros aplicativos antes de tentar.");
+        else if (File.Exists(LoadingSpeech) && !TriedBestEar) Speech("error", "Da última vez, o aplicativo fechou enquanto carregava a voz. Pode ter faltado memória: feche outros aplicativos antes de tentar.");
         else _ = LoadSpeechAsync();
         _ = KeepReadAsync();
         _ = CheckUpdateAsync(quiet: true);
@@ -110,12 +112,15 @@ public sealed class AppSession : IScreens, IDisposable
                 await _talk.RegisterAsync(Screen, arg(0), arg(1), "phone");
                 Emit("appModel", _model);
                 Emit("appVoice", _speech);
+                Emit("appExtra", _extra);
                 Emit("appUpdate", _update);
                 return null;
             case "SendText": if (CanAnswer()) await _talk.HandleTextAsync(Screen, arg(0)); return null;
             case "SpeechStarted": _talk.SpeechStarted(Screen); return null;
             case "SendPartial": _ = Task.Run(() => _talk.HandlePartialAsync(Screen, Convert.FromBase64String(arg(0)))); return null;
             case "SendUtterance": if (CanAnswer()) _ = Task.Run(() => _talk.HandleUtteranceAsync(Screen, Convert.FromBase64String(arg(0)), arg(1) == "True")); return null;
+            case "SendPause": _talk.HandlePause(Screen, Convert.FromBase64String(arg(0))); return null;
+            case "SendPausedUtterance": if (CanAnswer()) _ = Task.Run(() => _talk.HandleUtteranceAsync(Screen, Convert.FromBase64String(arg(0)), overSpeaker: false, paused: true)); return null;
             case "PlaybackFinished": _talk.PlaybackFinished(Screen); return null;
             case "SetMicState":
                 Awake(mic: arg(0) == "True"); // com o microfone ligado, a tela apagando cortaria a conversa
@@ -126,6 +131,7 @@ public sealed class AppSession : IScreens, IDisposable
             case "OpenConversation": return await _talk.OpenConversationAsync(arg(0));
             case "DownloadVoice": _ = Task.Run(DownloadSpeechAsync); return null;
             case "LoadVoice": _ = Task.Run(LoadSpeechAsync); return null;
+            case "DownloadExtra": _ = Task.Run(DownloadExtraAsync); return null;
             case "DownloadModel": _ = Task.Run(DownloadModelAsync); return null;
             case "LoadModel": _ = Task.Run(LoadAsync); return null;
             case "CheckUpdate": return await CheckUpdateAsync(quiet: false);
@@ -189,10 +195,99 @@ public sealed class AppSession : IScreens, IDisposable
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), _life.Token);
-                if (_model.Phase == "ready" && _talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
+                if (_model.Phase != "ready") continue;
+                if (_talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
+                else await LearnAsync();
             }
         }
         catch (OperationCanceledException) { }
+    }
+
+    // ── Aprendizado e ouvido grande, os mesmos da web ─────────
+
+    /// <summary>Prepara o aprendizado e treina com as novidades, sempre fora da conversa.</summary>
+    private async Task LearnAsync()
+    {
+        if (!Brain.LearningDownloaded || _vectorStarts > 3) return; // o Android a fecha toda hora: sem memória para isto
+        try
+        {
+            if (_brain.VectorsProcess == null || !_brain.Learner.Ready || !_brain.Experience.Ready)
+            {
+                if (_brain.VectorsProcess == null) _vectorStarts++;
+                var (first, watch) = (!_brain.Learner.Ready, Stopwatch.StartNew());
+                await _talk.WhenIdleAsync(_brain.PrepareLearningAsync, _life.Token);
+                if (first && _brain.Learner.Ready) _report.AppendLine($"aprendizado: {Seconds(watch.Elapsed)} para preparar, {_brain.Learner.LearnedCount} exemplos seus; vetores {_phone.MemoryOfMb(_brain.VectorsProcess)} MB; memória livre: {_phone.FreeMemoryMb} MB");
+            }
+            else if (_brain.Learner.HasNews) await _talk.WhenIdleAsync(ct => Task.Run(() => _brain.Learner.RetrainAsync(ct), ct), _life.Token);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !_life.IsCancellationRequested) { Note("preparar o aprendizado", ex); }
+    }
+
+    private void Extra(string phase, string? message = null, long? done = null, double speed = 0) =>
+        Emit("appExtra", _extra = new(phase, done ?? Brain.ExtraDone, Brain.ExtraSize, speed, message));
+
+    private async Task DownloadExtraAsync()
+    {
+        if (Interlocked.Exchange(ref _busyExtra, 1) == 1) return;
+        try
+        {
+            var missing = Brain.ExtraSize - Brain.ExtraDone;
+            if (_phone.FreeDisk < missing + 300_000_000) { Extra("missing", $"Falta espaço: libere {(missing + 300_000_000 - _phone.FreeDisk) / 1e9:0.0} GB."); return; }
+            Awake(download: +1);
+            try
+            {
+                Extra("downloading");
+                var (watch, first) = (Stopwatch.StartNew(), -1L);
+                await _brain.DownloadExtraAsync(done =>
+                {
+                    if (first < 0) first = done;
+                    Extra("downloading", done: done, speed: (done - first) / Math.Max(1, watch.Elapsed.TotalSeconds));
+                }, learningReady: () => _vectorStarts = 0, _life.Token);
+            }
+            finally { Awake(download: -1); }
+        }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) { Note("baixar o ouvido", ex); Extra("missing", Plain(ex)); return; }
+        finally { _busyExtra = 0; }
+        File.Delete(LightOnly);
+        if (_speech.Phase == "ready") await LoadSpeechAsync();
+    }
+
+    // Com menos que isto livre depois de carregar a voz, o Android começaria a fechar coisas no meio da conversa.
+    private const long MemoryForBestEarMb = 900;
+
+    /// <summary>O ouvido grande já derrubou o aplicativo nesta versão, ou é lento demais neste celular: fica o leve.</summary>
+    private static string LightOnly => Path.Combine(DataPaths.Root, "ouvido-leve");
+    internal static bool OnlyLight(string version) => File.Exists(LightOnly) && File.ReadAllText(LightOnly) == version;
+
+    /// <summary>
+    /// O aplicativo fechou enquanto o ouvido grande carregava. Uma vez pode ter sido a própria pessoa; na segunda seguida, é
+    /// falta de memória, e fica o leve até a próxima versão.
+    /// </summary>
+    internal static void BestEarFell(string version)
+    {
+        var once = version + " caiu uma vez";
+        File.WriteAllText(LightOnly, File.Exists(LightOnly) && File.ReadAllText(LightOnly) is var was && (was == once || was == version) ? version : once);
+    }
+
+    private static bool TriedBestEar => File.Exists(LoadingSpeech) && File.ReadAllText(LoadingSpeech) == "melhor";
+
+    /// <summary>Troca o ouvido leve pelo da web, se couber. O leve continua valendo enquanto isso, e se não der certo.</summary>
+    private void LoadBestEar()
+    {
+        if (!Brain.BestEarDownloaded || OnlyLight(_phone.Version) || _brain.Ear.IsBest) return;
+        var free = _phone.FreeMemoryMb;
+        if (free is > 0 and < MemoryForBestEarMb) { _report.AppendLine($"ouvido grande: não carreguei, só {free} MB livres"); return; }
+        File.WriteAllText(LoadingSpeech, "melhor");
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            var fits = _brain.Ear.LoadBest(Parakeet.Folder);
+            _report.AppendLine($"ouvido grande: {Seconds(watch.Elapsed)} para carregar, {(fits ? $"{_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s" : "lento demais, fiquei com o leve")}; memória livre: {free} MB antes, {_phone.FreeMemoryMb} MB depois");
+            if (fits) File.Delete(LightOnly);
+            else File.WriteAllText(LightOnly, _phone.Version);
+        }
+        catch (Exception ex) { Note("carregar o ouvido grande", ex); File.WriteAllText(LightOnly, _phone.Version); }
     }
 
     // ── Voz e ouvido ──────────────────────────────────────────
@@ -231,14 +326,21 @@ public sealed class AppSession : IScreens, IDisposable
         if (Interlocked.Exchange(ref _busySpeech, 1) == 1) return;
         try
         {
-            Speech("loading");
+            if (TriedBestEar)
+            {
+                BestEarFell(_phone.Version);
+                _report.AppendLine($"ouvido grande: o aplicativo fechou ao carregar, {(OnlyLight(_phone.Version) ? "fiquei com o leve" : "tento mais uma vez")}");
+            }
+            if (!_brain.Ear.IsReady) Speech("loading");
             await File.WriteAllTextAsync(LoadingSpeech, "");
             var (watch, before) = (Stopwatch.StartNew(), _phone.FreeMemoryMb);
-            await Task.Run(_brain.Ear.Load);
+            if (!_brain.Ear.IsReady) await Task.Run(_brain.Ear.LoadLight);
             var ear = watch.Elapsed;
             await Task.Run(_brain.Voice.Load);
-            _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
-            Speech("ready");
+            if (_speech.Phase != "ready") _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
+            Speech("ready"); // já dá para conversar; o ouvido melhor entra assim que carregar
+            await Task.Run(LoadBestEar);
+            Extra(Brain.BestEarDownloaded && Brain.LearningDownloaded ? "ready" : "missing");
         }
         catch (Exception ex) { Note("carregar a voz", ex); Speech("error", "Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo."); }
         finally { File.Delete(LoadingSpeech); _busySpeech = 0; }

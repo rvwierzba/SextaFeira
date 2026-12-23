@@ -13,7 +13,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 5b | Computador por voz: sites, programas, pastas, documentos e imagens | pronta; falta testar em macOS |
 | 6 | LinkedIn (só publicar) | pronta; falta o login com a conta real |
 | 7 | Instalador e cópia de segurança | pronta |
-| 8 | Aplicativo de celular independente (Android; iOS só documentado) | 0.2.0 com a tela da web e atualização pelo GitHub; falta voz e aprendizado |
+| 8 | Aplicativo de celular independente (Android; iOS só documentado) | 0.4.0 com voz, o ouvido da web e aprendizado; faltam lembretes e serviços conectados |
 | 9 | Agente autônomo: vários passos num pedido só | pedido pelo usuário; não começou |
 | 10 | Modelo escolhido conforme o aparelho | pedido pelo usuário; viável, não começou |
 | 11 | Conversar com outros aparelhos: Bluetooth, TV, som | pedido pelo usuário; viável em parte, não começou |
@@ -87,7 +87,7 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 | Peça | No computador | No celular |
 |---|---|---|
 | Modelo | Ollama, Gemma 4 E2B | llama.cpp dentro do aplicativo, LFM3 1.7B BR |
-| Ouvido | Parakeet do Brasil (0,67 GB) | FastConformer só de português (136 MB), pela memória |
+| Ouvido | Parakeet do Brasil (0,67 GB) | o mesmo desde a 0.4.0; FastConformer (136 MB) de reserva, se faltar memória |
 | Voz | Erinome | a mesma Erinome, no aplicativo desde a 0.3.0 ([já roda em Android](https://github.com/Glowing-Radiant/pocket-tts-android), 1,64 vez o tempo real num aparelho parecido) |
 | Vetores | EmbeddingGemma (239 MB) | o mesmo |
 
@@ -102,9 +102,9 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 **Ordem:**
 
 1. **APK mínimo (0.1.0, em `src/SextaFeira.Android`):** baixa o modelo, conversa por texto e mostra a velocidade. Medir no A37: velocidade, memória, bateria. As ferramentas ficam numa imagem do Docker, sem instalar nada no computador, e a licença do Android SDK quem aceita é a pessoa. O llama.cpp vem pronto da página do projeto, então o NDK (780 MB) não é preciso.
-   - **Levar o aprendizado para o celular** é o passo seguinte. Medido com o mesmo motor e o mesmo modelo: com o modelo de vetores e o que ela aprende, 58 acertos em 58; sem isso, como no 0.1.0, 46 em 58. Ela esquece orientações e proibições, e cada fala fica mais lenta, porque leva todas as ferramentas. Falta caber: mais 239 MB para baixar e a memória dele.
+   - **Aprendizado no celular:** pronto na 0.4.0. Medido com o mesmo motor e o mesmo modelo: com o modelo de vetores e o que ela aprende, 58 acertos em 58; sem isso, como no 0.1.0, 46 em 58. O modelo de vetores ocupa uns 115 MB de memória. Falta medir no A37.
 2. Separar de `Infrastructure` e `WebApi` o que o celular também usa.
-3. Ouvido e voz: prontos na 0.3.0, faltando medir no A37. Depois clima, pesquisa, lembretes, listas e serviços.
+3. Ouvido e voz: prontos na 0.3.0, faltando medir no A37. Faltam lembretes e serviços.
 4. **Atualização pelo GitHub:** pronta na 0.2.0. Com o aplicativo polido, pôr o link para baixar no topo do README.
 5. **Duas palmas** para começar, na web e no aplicativo. O microfone precisa ficar ligado: no celular, com aviso fixo e gasto de bateria; no computador, com a página fechada, quem escuta é o ajudante.
 
@@ -125,18 +125,18 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 | Tempo por frase, no computador | 0,32 s | 0,39 s |
 
 - **O maior estrago era o corte, não o modelo.** Uma pausa de meio segundo separa a fala em dois pedaços. Agora a fala é ouvida de novo inteira (`SpokenPieces`), e nenhum pedaço é descartado.
-- **Modelo:** [Parakeet v3 ajustado para o Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx), int8, 0,67 GB. `TransducerSplit` o põe no formato do sherpa-onnx.
+- **Modelo:** [Parakeet v3 ajustado para o Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx), int8, 0,67 GB. Desde a 0.4.0 o código o lê direto no ONNX Runtime (`Parakeet`), sem o sherpa-onnx.
 - **Licença:** o modelo é CC BY 4.0, mas os dados do [TAGARELA](https://arxiv.org/html/2603.15326v1) são para uso não comercial. Resolver antes de vender ou publicar o aplicativo.
-- **No Android:** `SpokenPieces` e a correção de nomes estão em `Application` e valem lá. O modelo do reconhecedor é outro, porque a memória é dividida com o LFM3 e a voz. Nas mesmas 20 gravações, com 4 núcleos do computador:
+- **No Android:** `SpokenPieces` e a correção de nomes estão em `Application` e valem lá. Desde a 0.4.0 o reconhecedor também é o mesmo. Nas mesmas 20 gravações, com 4 núcleos do computador:
 
-  | | Parakeet do Brasil (web) | FastConformer (celular) |
-  |---|---|---|
-  | Palavras erradas | 3,5% (5 de 144) | 10,4% (15 de 144) |
-  | Frases perfeitas | 17 de 20 | 9 de 20 |
-  | Frase cortada no meio | 11,1% | 20,8% |
-  | Tempo por frase | 0,42 s | 0,12 s |
+  | | Parakeet do Brasil, leitor próprio | O mesmo, no sherpa-onnx | FastConformer (reserva) |
+  |---|---|---|---|
+  | Palavras erradas | 2,8% (4 de 144) | 3,5% (5 de 144) | 10,4% (15 de 144) |
+  | Frases perfeitas | 18 de 20 | 17 de 20 | 9 de 20 |
+  | Tempo por frase | 0,45 a 0,65 s | 0,42 s | 0,11 s |
+  | Memória que o sistema não pode soltar | pico de uns 560 MB | 1.165 MB | não medida |
 
-  Ele erra mais nomes próprios e finais de verbo. A licença do [FastConformer](https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc) é CC BY-NC 4.0, só para uso não comercial: resolver junto com a do TAGARELA. Se sobrar memória no A37, medir o Parakeet lá.
+  O FastConformer erra mais nomes próprios e finais de verbo. A licença do [FastConformer](https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc) é CC BY-NC 4.0, só para uso não comercial: resolver junto com a do TAGARELA. Falta medir memória e tempo do Parakeet no A37.
 - **Dica de palavras (hotwords):** nesse modelo o sherpa-onnx [perde fala](https://github.com/k2-fsa/sherpa-onnx/issues/3267). Não usar enquanto não corrigirem.
 - **Trocar de novo:** `dotnet run --project tests/SextaFeira.Evals -- --ears pastaA,pastaB --folder data/ouvido` compara; `--record` grava; `--cut` imita a pausa.
 

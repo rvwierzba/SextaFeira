@@ -1,5 +1,27 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.4.0] - 2026-12-23
+
+**Novo**
+- O ouvido da web no celular. Nas mesmas 20 gravações, o leve errava 10,4% das palavras e este erra 2,8%. Um cartão oferece o download, de 951 MB, junto com o aprendizado. Se faltar memória, ela volta sozinha ao ouvido leve.
+- Ela aprende também no aplicativo: orientações, proibições e o jeito de cada pedido.
+- Abre mais rápido da segunda vez em diante: a leitura das instruções fica guardada.
+
+**Correção (web e aplicativo)**
+- "Gmail" era ouvido como "e-mail" ou "Gimeil". Gmail, WhatsApp, YouTube, Spotify e outros nomes agora são reconhecidos.
+- Repetia a mesma resposta quando a pessoa insistia. E diz com clareza o que ainda não faz naquele aparelho.
+- "Bom dia, Sexta-feira, tudo bem?" era ignorado.
+
+**Mudança (web e aplicativo)**
+- Começa a entender já na primeira pausa, antes de saber se a pessoa terminou.
+- A previsão do tempo é dita na hora, com os números da consulta. Na bancada, a primeira palavra levava 10 segundos.
+- Quem acabou de ligar o microfone não precisa dizer o nome.
+
+**Limitações:** a memória e a velocidade do ouvido novo ainda não foram medidas no celular. Faltam timers, lembretes e serviços conectados no aplicativo.
+
+**Por dentro**
+- `Parakeet` lê o modelo direto no ONNX Runtime, o mesmo código nas duas versões, com cerca de metade da memória do sherpa-onnx.
+
 ## [Android 0.3.0] - 2026-12-23
 
 **Novo**

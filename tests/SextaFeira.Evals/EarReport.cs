@@ -19,8 +19,8 @@ internal static class EarReport
     public static async Task<int> RunAsync(string[] ears, string folder, bool record, bool cut)
     {
         var phrases = (await File.ReadAllLinesAsync(Path.Combine(folder, "frases.txt"))).Where(l => l.Trim().Length > 0).ToArray();
-        var models = ears.Select(e => (Name: Path.GetFileName(e.TrimEnd('/', '\\')), Ear: TransducerEar.Load(e))).ToList();
-        if (record) await RecordAsync(phrases, folder, clip => models.Select(m => TransducerEar.Decode(m.Ear, clip)).ToArray());
+        var models = ears.Select(e => (Name: Path.GetFileName(e.TrimEnd('/', '\\')), Ear: Open(e))).ToList();
+        if (record) await RecordAsync(phrases, folder, clip => models.Select(m => m.Ear(clip)).ToArray());
 
         var clips = Enumerable.Range(0, phrases.Length).Select(i => (Said: phrases[i], File: Path.Combine(folder, $"{i}.wav"))).Where(c => File.Exists(c.File)).ToList();
         var heard = new List<string[]>();
@@ -32,7 +32,7 @@ internal static class EarReport
             {
                 var samples = ReadWav(await File.ReadAllBytesAsync(file));
                 var sw = Stopwatch.StartNew();
-                texts.Add(cut ? string.Join(' ', Halves(samples).Select(h => TransducerEar.Decode(ear, h))) : TransducerEar.Decode(ear, samples));
+                texts.Add(cut ? string.Join(' ', Halves(samples).Select(h => ear(h))) : ear(samples));
                 seconds += sw.Elapsed.TotalSeconds;
                 audio += samples.Length / 16000.0;
                 var errors = Errors(said, texts[^1]);
@@ -44,6 +44,36 @@ internal static class EarReport
         for (var i = 0; i < clips.Count; i++)
             if (heard.Any(h => Errors(clips[i].Said, h[i]) > 0))
                 Console.WriteLine($"\n  dito: {clips[i].Said}\n" + string.Join('\n', heard.Select((h, m) => $"  {(Errors(clips[i].Said, h[i]) == 0 ? "ok  " : "ERRO")} {models[m].Name}: {h[i]}")));
+        return 0;
+    }
+
+    /// <summary>Terminando em ":sherpa", a pasta abre pelo sherpa-onnx; em ":leve", como no celular.</summary>
+    private static Func<float[], string> Open(string ear)
+    {
+        if (ear.EndsWith(":sherpa")) { var other = TransducerEar.Load(ear[..^7]); return s => TransducerEar.Decode(other, s); }
+        var lean = ear.EndsWith(":leve");
+        var parakeet = new Parakeet(lean ? ear[..^5] : ear, lean);
+        return s => parakeet.Listen(s);
+    }
+
+    /// <summary>--say frases.txt --voice pasta --folder saída: grava as frases na voz da Erinome, para ouvir palavras que ninguém gravou.</summary>
+    public static int Say(string phrases, string voice, string folder)
+    {
+        using var tts = new PocketTts(voice, 4);
+        var lines = File.ReadAllLines(phrases).Where(l => l.Trim().Length > 0).ToArray();
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var sound = tts.Generate(lines[i], CancellationToken.None).SelectMany(f => f).ToArray();
+            var slow = new byte[sound.Length * 2 / 3 * 2]; // de 24 para 16 kHz
+            for (var n = 0; n < slow.Length / 2; n++)
+            {
+                var at = n * 3 / 2;
+                var value = n % 2 == 0 ? sound[at] : (sound[at] + sound[Math.Min(at + 1, sound.Length - 1)]) / 2;
+                BitConverter.TryWriteBytes(slow.AsSpan(n * 2), (short)(Math.Clamp(value, -1, 1) * 32767));
+            }
+            File.WriteAllBytes(Path.Combine(folder, $"{i}.wav"), Pcm.ToWav(slow, 16000));
+        }
+        File.WriteAllLines(Path.Combine(folder, "frases.txt"), lines);
         return 0;
     }
 

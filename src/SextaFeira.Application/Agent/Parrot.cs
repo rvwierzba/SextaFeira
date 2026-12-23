@@ -28,6 +28,18 @@ public static class Parrot
         return recent.Any(p => WakeWord.Normalize(p.Reply) == r && !(said.Contains('?') && Similar(p.Said, said)));
     }
 
+    /// <summary>
+    /// Outra forma para uma resposta pronta que ela acabou de dar; nulo se não precisa. Ouvir a mesma frase três vezes
+    /// parece defeito, mesmo quando a resposta está certa.
+    /// </summary>
+    public static string? Again(string ready, string said, IReadOnlyList<Domain.Agent.AgentMessage> before)
+    {
+        var recent = Recent(before);
+        if (ready.EndsWith('?') || AsksAgain(said) || Short.Contains(WakeWord.Normalize(ready)) || ready.Split(' ').Length < 5 || recent.Count == 0 || recent[^1].Reply is not { } last) return null;
+        if (last == ready) return $"Como eu disse: {char.ToLowerInvariant(ready[0])}{ready[1..]}";
+        return last.EndsWith(ready[1..], StringComparison.Ordinal) ? "A resposta ainda é a mesma. Se não era isso que você queria saber, me pergunta de outro jeito?" : null;
+    }
+
     /// <summary>A primeira frase ecoa a pessoa ou é quase a de uma resposta recente, com outras palavras.</summary>
     public static bool StartsAlike(string reply, string said, IReadOnlyList<AgentPair> recent)
     {

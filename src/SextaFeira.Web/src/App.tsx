@@ -10,7 +10,7 @@ import { ModelPicker } from './components/hud/ModelPicker';
 import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ServicesPanel } from './components/hud/ServicesPanel';
 import { ProgrammerCard } from './components/hud/ProgrammerCard';
-import { AppModelCard, AppSettings, AppVoiceCard, AppUpdateBar } from './components/hud/AppCards';
+import { AppModelCard, AppSettings, AppVoiceCard, AppExtraCard, AppUpdateBar } from './components/hud/AppCards';
 import { useAssistant } from './hooks/useAssistant';
 import { isApp } from './lib/core';
 
@@ -107,6 +107,7 @@ export const App: React.FC = () => {
 
       {a.appModel && !settingsOpen && <AppModelCard model={a.appModel} call={a.callApp} />}
       {a.appVoice && a.askVoice && !settingsOpen && !logOpen && !a.approval && (a.appModel?.phase === 'ready' || a.appModel?.phase === 'reading') && <AppVoiceCard voice={a.appVoice} call={a.callApp} onClose={() => a.setAskVoice(false)} />}
+      {a.appExtra && a.askExtra && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
       {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
       {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
         onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}

@@ -158,6 +158,11 @@ public sealed partial class ConversationAgent
         IReadOnlyList<ExperienceMemory.Recalled> shown = [];
         string? lesson = null; // o que a pessoa já explicou que quer dizer com isto
         Action? keep = null; // o que esta fala ensina. Só vale no fim: numa pausa no meio da frase, o turno é refeito com ela inteira
+        // "E amanhã?" logo depois de uma ferramenta continua aquele assunto: sozinha, a frase engana.
+        var followUp = userText.Split(' ').Length < 4 && SmallTalk.AfterTool(conversation.All().Take(mark).ToList());
+        if (quick == null && pending == null && Unavailable.Answer(userText, followUp ? null : route, start => _tools.GetAll().Any(t => t.Spec.Name.StartsWith(start, StringComparison.Ordinal)),
+            Parrot.Recent(conversation.All().Take(mark).ToList())) is { } cannot) (quick, route) = (new QuickCommands.Quick(cannot), null); // não ensina nada
+        if (quick is { Tool: null, Reply: { } ready } && Parrot.Again(ready, userText, conversation.All().Take(mark).ToList()) is { } other) quick = quick with { Reply = other };
         if (route != null)
         {
             if (quick == null) (quick, chatNote, keep) = await FollowAsync(route, userText, ct);
@@ -213,7 +218,7 @@ public sealed partial class ConversationAgent
                 conversation.Add(AgentMessage.ToolResult(call, (quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) + (ok && !isEmpty && empty != null && quick.Open == null && rule.Length == 0 ? Found : "") : seen) + rule));
                 empty = null; // só a busca pode voltar vazia; o texto aberto depois não tem id
                 // Com erro, o modelo explica; com resultado para contar, também.
-                reply = isEmpty ? quick.Empty : ok && !quick.Tell ? output : null;
+                reply = isEmpty ? quick.Empty : ok && !quick.Tell ? output : ok && rule.Length == 0 ? quick.Say?.Invoke(output) : null; // com orientação da pessoa ("fala só a temperatura"), o modelo conta
                 if (ok && !isEmpty && quick.Open != null && call.Name != quick.Open && FirstId(output, quick.About) is { } id)
                     (toolName, argsJson) = (quick.Open, JsonSerializer.Serialize(new { threadId = id }));
             }
@@ -233,8 +238,6 @@ public sealed partial class ConversationAgent
         // As que já estão numa nota ainda visível não se repetem: gastariam contexto a cada fala.
         var inWindow = conversation.Snapshot(HistoryLimit);
         var memories = (await RecallAsync(userText, ct)).Where(m => !inWindow.Any(v => v.Note?.Contains(m.Text, StringComparison.Ordinal) == true)).ToList();
-        // "E amanhã?" logo depois de uma ferramenta continua aquele assunto: sozinha, a frase engana.
-        var followUp = userText.Split(' ').Length < 4 && SmallTalk.AfterTool(conversation.All().Take(mark).ToList());
         var recalled = !followUp && quick == null && chatNote == null && pending == null && route != null && route.Topic != Topics.Wrong && _experience != null
             ? _experience.Recall(userText, route.Vector).Where(r => _tools.GetAll().Any(t => t.Spec.Name == r.Experience.Tool)
                 && (r.Similarity >= ExperienceMemory.Close || route.Topic != Topics.Chat || route.Probability < Sure)).ToList() : []; // no papo, exemplo de tarefa só atrapalha
@@ -339,6 +342,7 @@ public sealed partial class ConversationAgent
                                 (visible, heldBack, holding) = (heldBack, "", false);
                             }
                             if (chatting || compact) visible = SmallTalk.WithoutEmoji(visible);
+                            if (compact) visible = SmallTalk.WithoutList(roundText.Length == 0 || roundText[^1] == '\n', visible);
                             if (engine.IsLocal)
                             {
                                 // O modelo pequeno se estende e, quanto mais fala, mais inventa.
@@ -638,6 +642,7 @@ public sealed partial class ConversationAgent
         if (asked.Count == 0) { if (!words.Any(w => w.StartsWith("servic") || w.StartsWith("conta") || w == "quais")) return null; asked = [.. Services]; }
         var (yes, no) = (asked.Where(s => on.Contains(s.Source)).Select(s => s.Name).ToList(), asked.Where(s => !on.Contains(s.Source)).Select(s => s.Name).ToList());
         static string Join(List<string> l) => l.Count < 2 ? string.Concat(l) : $"{string.Join(", ", l[..^1])} e {l[^1]}";
+        if (!_tools.GetAll().Any(t => t.Spec.Name == "connect_service")) return null; // sem como conectar: ver Unavailable
         if (yes.Count == 0) return $"Ainda não. Para conectar, diga: conecta {asked[0].Name}.";
         return $"Sim, estou conectada ao {Join(yes)}.{(no.Count > 0 && (google || asked.Count < Services.Length) ? $" Ao {Join(no)}, ainda não." : "")}";
     }
@@ -703,7 +708,7 @@ public sealed partial class ConversationAgent
             if (_anchored.GetValueOrDefault(chat) != key)
             {
                 _anchored.Remove(chat);
-                await foreach (var _ in engine.StreamChatAsync(request, ct)) { }
+                if (!await engine.AnchorAsync(request, ct)) await foreach (var _ in engine.StreamChatAsync(request, ct)) { }
                 _anchored[chat] = key;
             }
             await foreach (var _ in engine.StreamChatAsync(request with { Messages = chat ? SmallTalk.Messages(ahead) : WithNotes(ahead) }, ct)) { }

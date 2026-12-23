@@ -19,6 +19,7 @@ public sealed class TalkTests : IDisposable
     private readonly string _before = DataPaths.Root;
     private readonly string _folder = Directory.CreateTempSubdirectory("sexta-conversa").FullName;
     private readonly Screens _screens = new();
+    private readonly Ear _ear = new();
     private readonly AssistantSessionService _talk;
 
     public TalkTests()
@@ -26,7 +27,7 @@ public sealed class TalkTests : IDisposable
         DataPaths.Initialize(_folder);
         var s = new Settings();
         var agent = new ConversationAgent(new EngineRouter([new Engine()], s), new ToolRegistry([], [], s), new AgentRoutingTests.NoMemory(), s, NullLogger<ConversationAgent>.Instance);
-        _talk = new(_screens, () => agent, new Ear(), new Voice(), s, new FileConversationStore(NullLogger<FileConversationStore>.Instance), NullLogger<AssistantSessionService>.Instance);
+        _talk = new(_screens, () => agent, _ear, new Voice(), s, new FileConversationStore(NullLogger<FileConversationStore>.Instance), NullLogger<AssistantSessionService>.Instance);
         _talk.RegisterAsync("tela", "celular", "Celular", "phone").Wait();
     }
 
@@ -38,8 +39,9 @@ public sealed class TalkTests : IDisposable
         public bool IsReady => true;
         public string Status => "";
         public bool IsFast => true;
+        public int Heard;
         public Task<TranscriptionResult> TranscribeAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct = default) =>
-            Task.FromResult(new TranscriptionResult(Encoding.UTF8.GetString(pcm.Span).Replace("\0", ""), 0, TimeSpan.Zero));
+            Interlocked.Increment(ref Heard) < 0 ? null! : Encoding.UTF8.GetString(pcm.Span).StartsWith("quebra") ? Task.FromException<TranscriptionResult>(new IOException()) : Task.FromResult(new TranscriptionResult(Encoding.UTF8.GetString(pcm.Span).Replace("\0", ""), 0, TimeSpan.Zero));
     }
 
     private sealed class Voice : ITextToSpeech
@@ -116,6 +118,50 @@ public sealed class TalkTests : IDisposable
         Assert.Equal("Sexta-feira, por que", Assert.Single(_screens.Of("partial")).GetString());
     }
 
+    [Fact]
+    public async Task Quem_acabou_de_ligar_o_microfone_nao_precisa_dizer_o_nome()
+    {
+        await _talk.SetMicStateAsync("tela", true);
+        await _talk.HandleUtteranceAsync("tela", Said("Por que o mar é azul?"), overSpeaker: false);
+        Assert.True((await _screens.WaitAsync("transcript")).GetProperty("accepted").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("Bom dia, Sexta-feira, tudo bem com você?", "Bom dia, tudo bem com você?")]
+    [InlineData("Boa noite, sexta-feira.", "Boa noite.")]
+    [InlineData("Boa noite de sexta-feira é pra sair", null)]
+    [InlineData("Bom dia pra todo mundo", null)]
+    public void Cumprimento_antes_do_nome_e_com_ela(string heard, string? command)
+    {
+        Assert.Equal(command != null, WakeWord.TryStrip(heard, ["Sexta-feira", "sexta"], out var said));
+        if (command != null) Assert.Equal(command, said);
+    }
+
+    [Fact]
+    public async Task Fala_que_terminou_na_pausa_nao_e_ouvida_duas_vezes()
+    {
+        _talk.HandlePause("tela", Said("Sexta-feira, por que o mar é azul?"));
+        await _talk.HandleUtteranceAsync("tela", Said("Sexta-feira, por que o mar é azul?"), overSpeaker: false, paused: true);
+        await _screens.WaitAsync("assistantDone");
+        Assert.Equal(1, _ear.Heard);
+    }
+
+    [Fact]
+    public async Task Quem_continua_depois_da_pausa_e_ouvido_inteiro()
+    {
+        _talk.HandlePause("tela", Said("Sexta-feira, por que"));
+        await _talk.HandleUtteranceAsync("tela", Said("Sexta-feira, por que o Gimeil é azul?"), overSpeaker: false);
+        Assert.Equal("por que o Gmail é azul?", (await _screens.WaitAsync("transcript")).GetProperty("text").GetString());
+    }
+
+    [Fact]
+    public async Task Se_a_leitura_da_pausa_falha_ela_ouve_de_novo()
+    {
+        _talk.HandlePause("tela", Said("quebra"));
+        await _talk.HandleUtteranceAsync("tela", Said("Sexta-feira, por que o mar é azul?"), overSpeaker: false, paused: true);
+        Assert.True((await _screens.WaitAsync("transcript")).GetProperty("accepted").GetBoolean());
+    }
+
     [Theory]
     [InlineData(2.0, 80, 4)]    // com folga, começa logo
     [InlineData(1.1, 80, 11)]   // no limite, junta um pouco
@@ -126,7 +172,7 @@ public sealed class TalkTests : IDisposable
 
     [Fact] // uma soma digitada errada só aparecia em instalação nova: o arquivo já baixado não é conferido de novo
     public void Todo_modelo_baixado_tem_conferencia_e_endereco_fixo() =>
-        Assert.All(ErinomeVoice.Files.Concat(LightEar.Files).Concat(ParakeetSpeechToText.Files), f =>
+        Assert.All(ErinomeVoice.Files.Concat(LightEar.Files).Concat(Parakeet.Files).Append(SextaFeira.Infrastructure.Engines.ModelFile.EmbeddingGemma), f =>
         {
             Assert.Matches("^[0-9a-f]{64}$", f.Sha256);
             Assert.Matches("^https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/", f.Url);

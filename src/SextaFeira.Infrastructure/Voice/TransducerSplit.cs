@@ -3,7 +3,7 @@ using System.Text;
 namespace SextaFeira.Infrastructure.Voice;
 
 /// <summary>
-/// O Parakeet brasileiro vem com o decodificador e o juntador num arquivo só, e o sherpa-onnx os quer separados.
+/// O Parakeet brasileiro vem com o decodificador e o juntador num arquivo só, e separados o primeiro só roda quando sai uma palavra nova.
 /// Mexe direto no protobuf do ONNX: só a ligação entre as peças muda, os pesos são copiados como estão.
 /// </summary>
 internal static class TransducerSplit
@@ -13,14 +13,6 @@ internal static class TransducerSplit
 
     private const string Prediction = "/decoder/dec_rnn/lstm/Squeeze_1_output_0"; // saída do decodificador
     private const string JointInput = "/joint/Transpose_1_output_0";             // onde o juntador a recebia
-
-    private static readonly (string Key, string Value)[] Tags =
-    [
-        ("vocab_size", "8192"), ("normalize_type", "per_feature"), ("pred_rnn_layers", "2"), ("pred_hidden", "640"),
-        ("subsampling_factor", "8"), ("model_type", "EncDecRNNTBPEModel"), ("version", "2"), ("model_author", "NeMo"), ("feat_dim", "128"),
-        // É pelo "tdt" deste endereço que o sherpa-onnx escolhe o decodificador. Sem ele, encerra o programa inteiro.
-        ("url", "https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3"),
-    ];
 
     public static (byte[] Decoder, byte[] Joiner) Split(byte[] combined)
     {
@@ -57,20 +49,6 @@ internal static class TransducerSplit
                 [link, ports["prednet_lengths"], ports["output_states_1"], ports["output_states_2"]]),
             Build([Transpose("decoder_outputs", JointInput, 0, 2, 1), .. nodes.Where(n => InJoint(n) && !n.Outputs.Contains(JointInput)).Select(n => n.Raw)],
                 [ports["encoder_outputs"], link], [ports["outputs"]]));
-    }
-
-    /// <summary>Etiquetas que o sherpa-onnx lê no codificador. Em protobuf, basta acrescentar no fim do arquivo.</summary>
-    public static byte[] EncoderTags()
-    {
-        var all = new MemoryStream();
-        foreach (var (key, value) in Tags)
-        {
-            var entry = new MemoryStream();
-            Put(entry, 1, Encoding.UTF8.GetBytes(key));
-            Put(entry, 2, Encoding.UTF8.GetBytes(value));
-            Put(all, 14, entry.ToArray());
-        }
-        return all.ToArray();
     }
 
     private static Node ToNode(ReadOnlyMemory<byte> raw)

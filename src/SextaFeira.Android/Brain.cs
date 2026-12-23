@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Storage;
@@ -16,13 +17,19 @@ namespace SextaFeira.Android;
 public sealed class Brain : IDisposable
 {
     // Timer e lembrete precisam tocar com o aplicativo fechado, e isso ainda não existe aqui: prometer seria mentira.
-    private static readonly HashSet<string> NotYet = ["set_timer", "set_reminder", "list_reminders", "cancel_reminder"];
+    private static readonly HashSet<string> NotYet = ["set_timer", "set_reminder", "list_reminders", "cancel_reminder", "background_search"];
 
     private readonly IHttpClientFactory _http = Clients();
-    private readonly LlamaServerProcess _server;
+    private readonly LlamaServerProcess _server, _vectors;
+    private readonly string _build;
+    private readonly LocalEmbedder _embedder;
+    private readonly HouseRulesStore _rules;
     private ConversationAgent? _agent;
 
-    public LightEar Ear { get; } = new();
+    public PhoneEar Ear { get; } = new();
+    /// <summary>O mesmo aprendizado da web: treina neste aparelho, com o que a pessoa fala com ele.</summary>
+    public Learner Learner { get; }
+    public ExperienceMemory Experience { get; }
     public ErinomeVoice Voice { get; }
 
     public static ModelFile Model => ModelFile.Lfm3Brazilian;
@@ -45,7 +52,14 @@ public sealed class Brain : IDisposable
         Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance);
         Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
         Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance);
-        _server = new LlamaServerProcess(Path.Combine(nativeLibraries, "libllama_server_exec.so"), ModelDownloader.PathOf(Model, models), Cores);
+        var executable = Path.Combine(nativeLibraries, "libllama_server_exec.so");
+        _build = $"{new FileInfo(executable) switch { { Exists: true } f => f.Length, _ => 0 }}"; // outro motor, outro formato de leitura guardada
+        _server = new LlamaServerProcess(executable, ModelDownloader.PathOf(Model, models), Cores, readings: DataPaths.Readings);
+        _vectors = new LlamaServerProcess(executable, ModelDownloader.PathOf(ModelFile.EmbeddingGemma, DataPaths.Models), Cores, ServerRole.Vectors);
+        _embedder = new LocalEmbedder((texts, ct) => LocalEmbedder.FromServerAsync(_http, _vectors, texts, ct), NullLogger<LocalEmbedder>.Instance, new VectorCache(DataPaths.Vectors, () => ModelFile.EmbeddingGemma.Name));
+        _rules = new HouseRulesStore();
+        Learner = new Learner(_embedder, new FileLearningStore(), NullLogger<Learner>.Instance);
+        Experience = new ExperienceMemory(_embedder, new FileExperienceStore(), NullLogger<ExperienceMemory>.Instance);
     }
 
     public Task DownloadAsync(IProgress<long> progress, CancellationToken ct) => new ModelDownloader(_http).EnsureAsync(Model, ModelFolder, progress, ct);
@@ -53,12 +67,13 @@ public sealed class Brain : IDisposable
     public async Task StartAsync(CancellationToken ct)
     {
         await _server.StartAsync(_http, ct);
-        var engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey);
+        var engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey, new Readings(DataPaths.Readings, _build));
         engine.Measured += s => Measured?.Invoke(s);
-        var memory = new FileMemoryStore(null, NullLogger<FileMemoryStore>.Instance);
+        var memory = new FileMemoryStore((texts, ct) => LocalEmbedder.FromServerAsync(_http, _vectors, texts, ct), NullLogger<FileMemoryStore>.Instance);
         var tools = BuiltinTools.Create(_http, memory, Settings)
-            .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()).Where(t => !NotYet.Contains(t.Spec.Name))).ToList();
-        _agent = new ConversationAgent(new EngineRouter([engine], Settings), new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance);
+            .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))
+            .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).ToList();
+        _agent = new ConversationAgent(new EngineRouter([engine], Settings), new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
     }
 
     public ConversationAgent Agent => _agent ?? throw new InvalidOperationException("O modelo ainda não carregou.");
@@ -75,6 +90,30 @@ public sealed class Brain : IDisposable
         var ear = LightEar.Files.Sum(f => f.Size);
         await downloader.EnsureAllAsync(LightEar.Files, LightEar.Folder, new Report(done), ct); // o menor primeiro
         await downloader.EnsureAllAsync(ErinomeVoice.Files, ErinomeVoice.Folder, new Report(d => done(ear + d)), ct);
+    }
+
+    // ── O que a web tem a mais: ouvido grande e aprendizado ───
+
+    public static long ExtraSize => ModelFile.EmbeddingGemma.Size + Parakeet.Size;
+    public static long ExtraDone => ModelDownloader.Downloaded(ModelFile.EmbeddingGemma, DataPaths.Models) + Parakeet.Downloaded;
+    public static bool BestEarDownloaded => Parakeet.Downloaded == Parakeet.Size;
+    public static bool LearningDownloaded => ModelDownloader.IsReady(ModelFile.EmbeddingGemma, DataPaths.Models);
+    public int? VectorsProcess => _vectors.ProcessId;
+
+    /// <param name="learningReady">Chamado quando o aprendizado, que vem primeiro, já dá para usar.</param>
+    public async Task DownloadExtraAsync(Action<long> done, Action learningReady, CancellationToken ct)
+    {
+        var downloader = new ModelDownloader(_http);
+        await downloader.EnsureAsync(ModelFile.EmbeddingGemma, DataPaths.Models, new Report(done), ct);
+        learningReady();
+        if (!BestEarDownloaded) await downloader.EnsureAllAsync(Parakeet.Files, Parakeet.Folder, new Report(d => done(ModelFile.EmbeddingGemma.Size + d)), ct);
+    }
+
+    /// <summary>Liga os vetores, se preciso, e prepara o que ela já aprendeu. Falso se ainda não deu.</summary>
+    public async Task<bool> PrepareLearningAsync(CancellationToken ct)
+    {
+        if (_vectors.ProcessId == null) { await _vectors.StartAsync(_http, ct); _embedder.Retry(); }
+        return await Learner.PrepareAsync(ct) && await Experience.PrepareAsync(ct);
     }
 
     /// <summary>Avisa na hora e na ordem; o Progress do .NET pode entregar fora de ordem.</summary>
@@ -101,5 +140,5 @@ public sealed class Brain : IDisposable
         return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
     }
 
-    public void Dispose() { _server.Dispose(); Voice.Dispose(); Ear.Dispose(); }
+    public void Dispose() { _server.Dispose(); _vectors.Dispose(); Voice.Dispose(); Ear.Dispose(); }
 }

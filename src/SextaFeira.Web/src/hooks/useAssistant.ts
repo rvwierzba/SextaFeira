@@ -62,6 +62,8 @@ export function useAssistant() {
   const [settingsVersion, setSettingsVersion] = useState(0);
   const [appModel, setAppModel] = useState<AppDownload | null>(null);    // só no aplicativo
   const [appVoice, setAppVoice] = useState<AppDownload | null>(null);
+  const [appExtra, setAppExtra] = useState<AppDownload | null>(null); // o ouvido grande e o aprendizado da web
+  const [askExtra, setAskExtra] = useState(isApp);
   const [askVoice, setAskVoice] = useState(isApp); // mostrar o pedido de baixar a voz
   const voiceRef = useRef<AppDownload | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
@@ -205,6 +207,7 @@ export function useAssistant() {
       voiceRef.current = v;
       setAppVoice(v);
     });
+    hub.on('appExtra', (v: AppDownload) => setAppExtra(v));
     hub.on('appModel', (m: AppDownload) => {
       setAppModel(m);
       if ((m.phase === 'reading' || m.phase === 'ready') && m.message && !busyRef.current) setStatusText(m.message);
@@ -287,10 +290,14 @@ export function useAssistant() {
           const hub = hubRef.current;
           if (hub?.state === CONNECTED) hub.send('SendPartial', pcmToBase64(pcm)).catch(() => {});
         },
-        onUtterance: (pcm, _ms, overSpeaker) => {
+        onPause: pcm => {
+          const hub = hubRef.current;
+          if (hub?.state === CONNECTED) hub.send('SendPause', pcmToBase64(pcm)).catch(() => {});
+        },
+        onUtterance: (pcm, _ms, overSpeaker, paused) => {
           const hub = hubRef.current;
           if (hub?.state !== CONNECTED) return;
-          hub.invoke('SendUtterance', pcmToBase64(pcm), overSpeaker).catch(err => pushLog({ kind: 'notice', text: `Falha ao enviar áudio: ${err}` }));
+          (paused ? hub.invoke('SendPausedUtterance', pcmToBase64(pcm)) : hub.invoke('SendUtterance', pcmToBase64(pcm), overSpeaker)).catch(err => pushLog({ kind: 'notice', text: `Falha ao enviar áudio: ${err}` }));
         },
       });
     }
@@ -298,7 +305,7 @@ export function useAssistant() {
       await micRef.current.start();
       setMicOn(true);
       setAgentState('LISTENING');
-      setStatusText('Ouvindo. Diga "Sexta-Feira" para chamar.');
+      setStatusText('Ouvindo. Pode falar.');
       hubRef.current?.invoke('SetMicState', true).catch(() => {});
     } catch (e: any) {
       const msg = e?.name === 'NotAllowedError' ? isApp ? 'O microfone está bloqueado. Libere em Configurações do Android, Aplicativos, Sexta-feira, Permissões.' : 'Permissão do microfone negada.' : (e?.message ?? String(e));
@@ -356,6 +363,6 @@ export function useAssistant() {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
-    appModel, appVoice, askVoice, setAskVoice, appUpdate, setAppUpdate, callApp,
+    appModel, appVoice, askVoice, setAskVoice, appExtra, askExtra, setAskExtra, appUpdate, setAppUpdate, callApp,
   };
 }

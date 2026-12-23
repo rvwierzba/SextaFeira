@@ -11,6 +11,11 @@ public sealed record ModelFile(string Name, string FileName, string Url, long Si
     public static readonly ModelFile Lfm3Brazilian = new("lfm3-br:q4", "lfm3-1.7b-br-q4_k_m.gguf",
         "https://huggingface.co/bartowski/fabriciocarraro_LFM3-1.7B-BR-GGUF/resolve/e2a494a9adc4e91c90327f7004e8946dc8e0ed2c/fabriciocarraro_LFM3-1.7B-BR-Q4_K_M.gguf",
         1115637248, "2e86af586d6b5a93eb243bcab697db062d586084c08d9cff2181eeef51b5f9a6");
+
+    /// <summary>Vetores de frases, para o aprendizado. Licença Gemma: https://ai.google.dev/gemma/terms.</summary>
+    public static readonly ModelFile EmbeddingGemma = new("embeddinggemma:q4", "embeddinggemma-300M-qat-Q4_0.gguf",
+        "https://huggingface.co/ggml-org/embeddinggemma-300M-qat-q4_0-GGUF/resolve/8dd0ca2a66a8f14470acb0e2a71f801afbc5fb73/embeddinggemma-300M-qat-Q4_0.gguf",
+        277852192, "50d28e22432a148f6f8a86eab3700f92add5d1f54baf7790675a2a4dadbccf26");
 }
 
 /// <summary>Baixa um modelo grande numa internet de celular: continua de onde parou e só entrega o arquivo conferido.</summary>

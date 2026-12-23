@@ -10,6 +10,8 @@ public static class WakeWord
     private static readonly string[] Fillers = ["ei", "hey", "ok", "oi", "ola", "olá", "e ai", "e aí", "fala", "oye", "hi"];
     private static readonly HashSet<string> FillerTokens = ["ei", "hey", "ok", "okay", "oi", "ola", "e", "ai", "fala", "oye", "hi", "alo", "opa", "eai", "ae"];
 
+    private static readonly Regex Greeting = new("^(?:bom dia|boa tarde|boa noite|tudo bem|tudo bom|muito obrigad[oa]) ", RegexOptions.CultureInvariant);
+
     public static string Normalize(string text)
     {
         var decomposed = text.ToLowerInvariant().Normalize(NormalizationForm.FormD);
@@ -31,6 +33,15 @@ public static class WakeWord
         command = transcript.Trim();
         var normalized = Normalize(transcript);
         if (normalized.Length == 0) return false;
+
+        // "Bom dia, Sexta-feira, tudo bem?": o cumprimento faz parte do que foi dito a ela.
+        if (Greeting.Match(normalized) is { Success: true } hello && TryStrip(DropLeadingWords(transcript, 2), wakeWords, out var after)
+            && Normalize(DropLeadingWords(transcript, 2)) != Normalize(after) && !after.EndsWith(transcript.Trim(), StringComparison.Ordinal))
+        {
+            var said = Regex.Match(transcript, @"[\p{L}\p{N}]+[^\p{L}\p{N}]+[\p{L}\p{N}]+").Value;
+            command = after.Length == 0 ? said + "." : $"{said}, {char.ToLowerInvariant(after[0])}{after[1..]}";
+            return true;
+        }
 
         // Ordena das mais longas para as mais curtas ("sexta feira" antes de "sexta").
         var candidates = wakeWords.Select(Normalize).Where(w => w.Length > 0).Distinct()

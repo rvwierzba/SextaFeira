@@ -101,6 +101,18 @@ public sealed class AppSessionTests : IDisposable
     }
 
     [Fact]
+    public void Ouvido_grande_so_e_deixado_de_lado_na_segunda_queda_e_a_versao_nova_tenta_de_novo()
+    {
+        AppSession.BestEarFell("0.4.0");
+        Assert.False(AppSession.OnlyLight("0.4.0")); // a pessoa pode ter fechado
+        AppSession.BestEarFell("0.4.0");
+        Assert.True(AppSession.OnlyLight("0.4.0"));
+        Assert.False(AppSession.OnlyLight("0.4.1"));
+        AppSession.BestEarFell("0.4.1");
+        Assert.False(AppSession.OnlyLight("0.4.1"));
+    }
+
+    [Fact]
     public async Task Fala_sem_modelo_avisa_em_vez_de_sumir()
     {
         await Ask(1, "SendUtterance", Convert.ToBase64String(new byte[32000]), false);

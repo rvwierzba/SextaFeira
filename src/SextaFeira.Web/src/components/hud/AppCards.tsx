@@ -2,8 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { frameReport } from '../../lib/frames';
 
-/** Algo que o celular baixa uma vez e carrega: o modelo ou a voz. */
-export interface AppDownload { phase: 'missing' | 'downloading' | 'checking' | 'loading' | 'reading' | 'ready' | 'error'; done: number; total: number; speed: number; message?: string | null; }
+/** Algo que o celular baixa uma vez e carrega: o modelo, a voz ou o ouvido grande. */
+export interface AppDownload { phase: 'none' | 'missing' | 'downloading' | 'checking' | 'loading' | 'reading' | 'ready' | 'error'; done: number; total: number; speed: number; message?: string | null; }
 /** Versão nova do aplicativo. */
 export interface AppUpdate { phase: 'none' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'; version: string; size: number; done: number; notes?: string | null; message?: string | null; }
 
@@ -54,6 +54,24 @@ export const AppVoiceCard: React.FC<{ voice: AppDownload; call: Call; onClose: (
   );
 };
 
+/** O ouvido e o aprendizado da versão web. Opcional: sem eles, ela conversa com o ouvido leve. */
+export const AppExtraCard: React.FC<{ extra: AppDownload; call: Call; onClose: () => void }> = ({ extra, call, onClose }) => {
+  if (extra.phase !== 'missing' && extra.phase !== 'downloading') return null;
+  return (
+    <section className="hud-panel hud-setup-card" aria-labelledby="extra-title">
+      <h2 id="extra-title">{extra.phase === 'missing' ? 'Quer que eu entenda melhor?' : 'Baixando o ouvido e o aprendizado'}</h2>
+      {extra.phase === 'missing' && <p>Posso usar aqui o mesmo ouvido e o mesmo aprendizado da versão do computador. É um download só, de {mb(extra.total - extra.done)}. Prefira o Wi-Fi.</p>}
+      {extra.phase === 'downloading' && <p>{mb(extra.done)} de {mb(extra.total)}{extra.speed > 0 && `, ${(extra.speed / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB/s`}. Pode conversar normalmente enquanto isso.</p>}
+      {extra.message && <p role="alert" className="hud-setup-error">{extra.message}</p>}
+      {extra.phase === 'downloading' && <progress className="hud-progress" max={extra.total} value={extra.done} aria-label="Download do ouvido e do aprendizado" />}
+      <div className="hud-approval-actions">
+        <button type="button" className="hud-approval-no" onClick={onClose}>{extra.phase === 'downloading' ? 'Esconder' : 'Agora não'}</button>
+        {extra.phase === 'missing' && <button type="button" onClick={() => void call('DownloadExtra')}>{extra.done > 0 ? 'Continuar' : 'Baixar'}</button>}
+      </div>
+    </section>
+  );
+};
+
 /** Versão nova: uma faixa no alto, sem parar a conversa. */
 export const AppUpdateBar: React.FC<{ update: AppUpdate; call: Call; onClose: () => void }> = ({ update, call, onClose }) => {
   if (update.phase === 'none') return null;
@@ -95,13 +113,13 @@ export const AppSettings: React.FC<{ call: Call; onClose: () => void }> = ({ cal
             <input id="app-name" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} />
             <button type="submit">Salvar</button>
           </form>
-          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, rodando neste celular. O microfone só funciona com o aplicativo aberto. Aprendizado, lembretes e serviços ainda não chegaram aqui.</p>
+          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, rodando neste celular. O microfone só funciona com o aplicativo aberto. Lembretes e serviços, como o Gmail, ainda não chegaram aqui.</p>
           <div className="hud-approval-actions">
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CopyReport', frameReport()))}>Copiar medidas</button>
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CheckUpdate'))}>Buscar atualização</button>
           </div>
           <p className="hud-setup-note">
-            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT). Ouvido <a href="https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc" target="_blank" rel="noopener noreferrer">FastConformer</a>, da NVIDIA (CC BY-NC 4.0, uso não comercial). Voz <a href="https://huggingface.co/marcosremar2/pocket-tts-erinome-pt" target="_blank" rel="noopener noreferrer">Erinome</a>.
+            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT). Ouvido <a href="https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx" target="_blank" rel="noopener noreferrer">Parakeet TAGARELA</a>. Ouvido leve <a href="https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc" target="_blank" rel="noopener noreferrer">FastConformer</a>, da NVIDIA (CC BY-NC 4.0, uso não comercial). Aprendizado <a href="https://ai.google.dev/gemma/docs/embeddinggemma" target="_blank" rel="noopener noreferrer">EmbeddingGemma</a>, do Google (<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">termos da Gemma</a>). Voz <a href="https://huggingface.co/marcosremar2/pocket-tts-erinome-pt" target="_blank" rel="noopener noreferrer">Erinome</a>.
           </p>
         </>
       )}

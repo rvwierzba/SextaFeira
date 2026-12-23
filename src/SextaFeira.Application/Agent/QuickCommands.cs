@@ -14,6 +14,8 @@ public static partial class QuickCommands
     {
         /// <summary>O modelo conta o resultado; sem isso, a saída da ferramenta já é a resposta.</summary>
         public bool Tell { get; init; }
+        /// <summary>Monta a resposta com o resultado, sem o modelo. Nulo se não sabe: aí o modelo conta.</summary>
+        public Func<string, string?>? Say { get; init; }
         /// <summary>O que dizer quando a busca volta vazia: assim ninguém inventa um resultado.</summary>
         public string? Empty { get; init; }
         /// <summary>Ferramenta que abre o primeiro resultado ("lê o e-mail da Marina").</summary>

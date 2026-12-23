@@ -1,9 +1,8 @@
-using System.Text.RegularExpressions;
 using SherpaOnnx;
 
 namespace SextaFeira.Infrastructure.Voice;
 
-/// <summary>Reconhecedor NeMo no formato do sherpa-onnx: o grande da web e o leve do celular usam o mesmo caminho.</summary>
+/// <summary>Reconhecedor NeMo no formato do sherpa-onnx: é o caminho do ouvido leve.</summary>
 internal static class TransducerEar
 {
     internal static OfflineRecognizer Load(string dir, int? threads = null)
@@ -25,15 +24,6 @@ internal static class TransducerEar
         using var stream = recognizer.CreateStream();
         stream.AcceptWaveform(16000, samples);
         recognizer.Decode(stream);
-        return Clean(stream.Result.Text.Trim());
+        return Parakeet.Clean(stream.Result.Text.Trim());
     }
-
-    private const string Cyrillic = "абвгдезийклмнопрстуфхыэіј";
-    private const string Latin = "abvgdeziiklmnoprstufhieij";
-
-    /// <summary>O modelo conhece 25 línguas e às vezes escreve em letra russa o som que ouviu: "Но Google" era "no Google".</summary>
-    internal static string Clean(string text) => InLatin(Regex.Replace(Regex.Replace(text, @"(?<=\p{L})<unk>(?=\p{L})", "-"), @"\s*<unk>", "")).Trim();
-
-    internal static string InLatin(string text) => string.Concat(text.Select(c =>
-        Cyrillic.IndexOf(char.ToLowerInvariant(c)) is >= 0 and var i ? char.IsUpper(c) ? char.ToUpperInvariant(Latin[i]) : Latin[i] : c));
 }

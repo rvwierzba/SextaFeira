@@ -16,9 +16,10 @@ Console.OutputEncoding = System.Text.Encoding.UTF8;
 string? Option(string name) => Array.IndexOf(args, name) is >= 0 and var i && i + 1 < args.Length ? args[i + 1] : null;
 var filter = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "";
 
+if (Option("--say") is { } say) return EarReport.Say(say, Option("--voice")!, Option("--folder")!);
 if (Option("--ears") is { } ears) return await EarReport.RunAsync(ears.Split(','), Option("--folder") ?? "data/ouvido", args.Contains("--record"), args.Contains("--cut"));
 
-if (Option("--app") is { } port) return await AppBench.RunAsync(int.Parse(port), Option("--screen")!, Option("--engine")!, Option("--models")!, Option("--app-version") ?? "9.0.0", Option("--speech"), Option("--clips"));
+if (Option("--app") is { } port) return await AppBench.RunAsync(int.Parse(port), Option("--screen")!, Option("--engine")!, Option("--models")!, Option("--app-version") ?? "9.0.0", Option("--speech"), Option("--clips"), Option("--data"));
 
 var settings = new FixedSettings(new AssistantSettings
 {
@@ -28,6 +29,7 @@ var settings = new FixedSettings(new AssistantSettings
 });
 var ollama = new OllamaEngine(new PlainHttp(), settings, NullLogger<OllamaEngine>.Instance);
 // --llama http://...: conversa pelo motor do aplicativo Android; os vetores continuam no Ollama.
+// --vectors arquivo: com --server, os vetores também saem do motor do aplicativo. --part 1/2: só essa parte da bateria.
 // --server exe --gguf arquivo: liga o motor como o aplicativo faz. --plain: sem o modelo de vetores, como no primeiro APK.
 using var server = Option("--server") is { } exe ? new LlamaServerProcess(exe, Option("--gguf")!, FastCores.Detect()) : null;
 if (server != null)
@@ -39,8 +41,11 @@ IChatEngine engine = server != null ? new LlamaServerEngine(new PlainHttp(), set
     : Option("--llama") is { } llama ? new LlamaServerEngine(new PlainHttp(), settings.Current.Ollama.Model, llama) : ollama;
 if (engine.Id != "ollama") settings.Current.ActiveEngine = engine.Id;
 
-var learner = new Learner(new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), new MemoryLearning(), NullLogger<Learner>.Instance);
-if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
+using var vectors = Option("--vectors") is { } gguf ? new LlamaServerProcess(Option("--server")!, gguf, FastCores.Detect(), ServerRole.Vectors) : null;
+if (vectors != null) await vectors.StartAsync(new PlainHttp());
+var embedder = vectors == null ? new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance) : new LocalEmbedder((texts, ct) => LocalEmbedder.FromServerAsync(new PlainHttp(), vectors, texts, ct), NullLogger<LocalEmbedder>.Instance);
+var learner = new Learner(embedder, new MemoryLearning(), NullLogger<Learner>.Instance);
+if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, embedder, Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
 if (args.Contains("--learner")) return await LearnerReport.RunAsync(learner);
 
 var plain = args.Contains("--plain");
@@ -55,10 +60,10 @@ Console.WriteLine($"leitura inicial: {warm.Elapsed.TotalSeconds:0.0}s\n");
 
 int passed = 0, total = 0;
 var firstWord = new List<double>();
-foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase))))
+foreach (var c in Cases.All.Where(c => filter.Split(',').Any(f => c.Name.StartsWith(f, StringComparison.OrdinalIgnoreCase))).Where((_, i) => Option("--part")?.Split('/') is not [var part, var parts] || i % int.Parse(parts) == int.Parse(part) - 1))
 {
     var world = new FakeWorld();
-    var experience = new ExperienceMemory(new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance), new MemoryExperiences(), NullLogger<ExperienceMemory>.Instance);
+    var experience = new ExperienceMemory(embedder, new MemoryExperiences(), NullLogger<ExperienceMemory>.Instance);
     if (!plain) await experience.PrepareAsync();
     var agent = new ConversationAgent(new EngineRouter([engine], settings), new ToolRegistry(world.Tools, [], settings), world, settings, NullLogger<ConversationAgent>.Instance, plain ? null : learner, world.Rules, plain ? null : experience);
     var conversation = new Conversation(c.Name, c.Before);

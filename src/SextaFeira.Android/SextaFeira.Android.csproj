@@ -11,8 +11,8 @@
     <RootNamespace>SextaFeira.Android</RootNamespace>
     <ApplicationId>br.com.sextafeira.app</ApplicationId>
     <ApplicationTitle>Sexta-feira</ApplicationTitle>
-    <ApplicationVersion>300</ApplicationVersion>
-    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
+    <ApplicationVersion>400</ApplicationVersion>
+    <ApplicationDisplayVersion>0.4.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Mudar a versão aqui e enviar para a main publica o aplicativo (.github/workflows/publicar-app.yml). ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
@@ -32,10 +32,10 @@
 
   <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz o Whisper e o que só o servidor usa. -->
   <ItemGroup>
-    <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\AppReleases.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs" LinkBase="Comum\Engines" />
-    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
-    <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
-    <Compile Include="..\SextaFeira.Infrastructure\Voice\ErinomeVoice.cs;..\SextaFeira.Infrastructure\Voice\PocketTts.cs;..\SextaFeira.Infrastructure\Voice\SpokenCache.cs;..\SextaFeira.Infrastructure\Voice\Pcm.cs;..\SextaFeira.Infrastructure\Voice\Percent.cs;..\SextaFeira.Infrastructure\Voice\TransducerEar.cs;..\SextaFeira.Infrastructure\Voice\LightEar.cs" LinkBase="Comum\Voice" />
+    <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\AppReleases.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs;..\SextaFeira.Infrastructure\Engines\LocalEmbedder.cs;..\SextaFeira.Infrastructure\Engines\VectorCache.cs" LinkBase="Comum\Engines" />
+    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\LearningStores.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
+    <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\HouseRulesTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
+    <Compile Include="..\SextaFeira.Infrastructure\Voice\ErinomeVoice.cs;..\SextaFeira.Infrastructure\Voice\PocketTts.cs;..\SextaFeira.Infrastructure\Voice\SpokenCache.cs;..\SextaFeira.Infrastructure\Voice\Pcm.cs;..\SextaFeira.Infrastructure\Voice\Percent.cs;..\SextaFeira.Infrastructure\Voice\TransducerEar.cs;..\SextaFeira.Infrastructure\Voice\LightEar.cs;..\SextaFeira.Infrastructure\Voice\PhoneEar.cs;..\SextaFeira.Infrastructure\Voice\Parakeet.cs;..\SextaFeira.Infrastructure\Voice\MappedModel.cs;..\SextaFeira.Infrastructure\Voice\MelSpectrogram.cs;..\SextaFeira.Infrastructure\Voice\TransducerSplit.cs" LinkBase="Comum\Voice" />
     <Compile Include="..\SextaFeira.Infrastructure\Realtime\AssistantSessionService.cs" LinkBase="Comum\Realtime" />
   </ItemGroup>
 

@@ -6,23 +6,23 @@ using SextaFeira.Infrastructure.Engines;
 namespace SextaFeira.Infrastructure.Storage;
 
 /// <summary>
-/// Memória de longo prazo em arquivo (data/memory.json) com busca semântica por embeddings locais do Ollama.
+/// Memória de longo prazo em arquivo (data/memory.json) com busca semântica pelo modelo de vetores do aparelho.
 /// Sem banco de dados: funciona em qualquer máquina. Se o modelo de embedding não existir, cai para busca por palavras.
 /// </summary>
 public sealed class FileMemoryStore : IMemoryStore
 {
     private sealed record Entry(string Id, string Text, DateTime CreatedAt, float[]? Vector);
 
-    private readonly OllamaEngine? _ollama;
+    private readonly Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<float[]>>> _embed;
     private readonly ILogger<FileMemoryStore> _logger;
     private readonly SemaphoreSlim _lock = new(1, 1);
     private List<Entry>? _entries;
     private DateTime _embedRetryAt = DateTime.MinValue;
 
-    /// <param name="ollama">Quem mede o sentido das frases. Sem ele, a busca é por palavras.</param>
-    public FileMemoryStore(OllamaEngine? ollama, ILogger<FileMemoryStore> logger)
+    /// <param name="embed">Quem mede o sentido das frases. Se falhar, a busca é por palavras.</param>
+    public FileMemoryStore(Func<IReadOnlyList<string>, CancellationToken, Task<IReadOnlyList<float[]>>> embed, ILogger<FileMemoryStore> logger)
     {
-        _ollama = ollama;
+        _embed = embed;
         _logger = logger;
     }
 
@@ -90,11 +90,11 @@ public sealed class FileMemoryStore : IMemoryStore
 
     private async Task<float[]?> TryEmbedAsync(string text, CancellationToken ct)
     {
-        if (_ollama == null || DateTime.UtcNow < _embedRetryAt) return null;
-        try { return (await _ollama.EmbedAsync([text], ct))[0]; }
+        if (DateTime.UtcNow < _embedRetryAt) return null;
+        try { return (await _embed([text], ct))[0]; }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _embedRetryAt = DateTime.UtcNow.AddMinutes(2); // sem Ollama, não atrasa cada fala tentando conectar
+            _embedRetryAt = DateTime.UtcNow.AddMinutes(2); // sem o modelo, não atrasa cada fala tentando conectar
             _logger.LogDebug(ex, "Embedding indisponível; usando busca por palavras.");
             return null;
         }

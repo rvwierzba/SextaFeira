@@ -5,6 +5,7 @@ const MAX_UTTERANCE_MS = 28000; // o Whisper trabalha com janelas de até 30 s
 const PARTIAL_EVERY_FRAMES = 16; // ~0,5 s
 const PARTIAL_MAX_FRAMES = 312;  // a legenda provisória usa só os últimos ~10 s
 const PRE_ROLL_FRAMES = 13;      // ~400 ms
+const PAUSE_FRAMES = 6;          // ~200 ms sem voz: já vale entender o que foi dito
 const FRAME_MS = 32; // 512 amostras a 16 kHz
 
 /**
@@ -17,7 +18,9 @@ export class VoiceCapture {
   private fallback: MicCapture | null = null;
   private framesInSpeech = 0;
   private inSpeech = false;
-  private heard: Float32Array[] = []; // áudio recente, para a legenda provisória
+  private heard: Float32Array[] = []; // áudio da fala, para a legenda provisória e para a pausa
+  private quiet = 0; // quadros seguidos sem voz
+  private paused = false; // o que foi dito até a pausa já foi enviado, e depois só veio silêncio
   private overSpeaker = false;
   private strict = false;
   private starting = false;
@@ -71,12 +74,13 @@ export class VoiceCapture {
       minSpeechMs: 250,
       submitUserSpeechOnPause: true,
       onFrameProcessed: (p, frame) => { this.onFrame(frame); this.collectPartial(frame, p.isSpeech > 0.35); },
-      onSpeechStart: () => { this.inSpeech = true; this.overSpeaker = this.opts.isAssistantSpeaking?.() ?? false; this.framesInSpeech = 0; },
+      onSpeechStart: () => { this.inSpeech = true; this.overSpeaker = this.opts.isAssistantSpeaking?.() ?? false; this.framesInSpeech = 0; this.quiet = 0; this.paused = false; },
       onSpeechRealStart: () => this.opts.onSpeechStart?.(1),
       onVADMisfire: () => { this.inSpeech = false; },
       onSpeechEnd: audio => {
         this.inSpeech = false;
-        this.opts.onUtterance(toPcm16([audio]), audio.length / 16, this.overSpeaker);
+        this.opts.onUtterance(toPcm16([audio]), audio.length / 16, this.overSpeaker, this.paused);
+        this.paused = false;
       },
     });
     await this.vad.start();
@@ -103,11 +107,15 @@ export class VoiceCapture {
 
   private collectPartial(frame: Float32Array, voiced: boolean) {
     this.heard.push(frame.slice());
-    const max = this.inSpeech ? PARTIAL_MAX_FRAMES : PRE_ROLL_FRAMES;
+    const max = this.inSpeech ? MAX_UTTERANCE_MS / FRAME_MS + PRE_ROLL_FRAMES : PRE_ROLL_FRAMES;
     if (this.heard.length > max) this.heard.splice(0, this.heard.length - max);
     // Na pausa não envia: a transcrição final já vem e não pode ficar esperando a provisória.
     if (this.inSpeech && voiced && !this.overSpeaker && this.framesInSpeech > 0 && this.framesInSpeech % PARTIAL_EVERY_FRAMES === 0)
-      this.opts.onPartial?.(toPcm16(this.heard));
+      this.opts.onPartial?.(toPcm16(this.heard.slice(-PARTIAL_MAX_FRAMES)));
+    if (!this.inSpeech) return;
+    this.quiet = voiced ? 0 : this.quiet + 1;
+    if (voiced) this.paused = false;
+    if (this.quiet === PAUSE_FRAMES && !this.overSpeaker && this.framesInSpeech * FRAME_MS > 400) { this.paused = true; this.opts.onPause?.(toPcm16(this.heard)); }
   }
 
   stop() {

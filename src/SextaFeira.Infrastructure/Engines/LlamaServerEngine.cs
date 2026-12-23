@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -11,11 +12,14 @@ namespace SextaFeira.Infrastructure.Engines;
 /// <summary>Velocidade medida pelo próprio motor na última resposta.</summary>
 public sealed record EngineSpeed(int ReadTokens, double ReadPerSecond, int WrittenTokens, double WrittenPerSecond);
 
+/// <summary>Onde o motor guarda o que já leu. Outra versão do motor não entende o arquivo: por isso a etiqueta.</summary>
+public sealed record Readings(string Folder, string Version);
+
 /// <summary>
 /// O llama.cpp direto, sem o Ollama: é o motor do aplicativo Android, que roda como um processo dentro dele.
 /// No computador, serve para testar o mesmo cérebro antes de ir para o celular.
 /// </summary>
-public sealed class LlamaServerEngine(IHttpClientFactory http, string model, string baseUrl, string? apiKey = null) : IChatEngine
+public sealed class LlamaServerEngine(IHttpClientFactory http, string model, string baseUrl, string? apiKey = null, Readings? readings = null) : IChatEngine
 {
     public string Id => "llama";
     public string DisplayName => "llama.cpp (neste aparelho)";
@@ -99,6 +103,68 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
         }
         if (found.Count > 0) yield return new ToolCallsRequested(found);
         yield return new ChatCompleted(speed?.ReadTokens ?? 0, speed?.WrittenTokens ?? 0);
+    }
+
+    private const int KeptReadings = 3; // por modo; cada uma tem uns 45 MB
+
+    /// <summary>
+    /// Ler as instruções e as ferramentas leva perto de meio minuto. Lê uma vez, guarda o estado no disco e, nas próximas
+    /// aberturas, só o carrega: centésimos de segundo. O arquivo tem só o começo fixo, nada da conversa.
+    /// </summary>
+    public async Task<bool> AnchorAsync(ChatRequest request, CancellationToken ct = default)
+    {
+        if (readings == null) return false;
+        try
+        {
+            var body = Body(request, model);
+            var slot = body["id_slot"]!.GetValue<int>();
+            var start = await StartOfAsync(body, ct);
+            if (start.Length < 200) return false;
+            var key = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes($"{model}\n{readings.Version}\n{start}")))[..24];
+            var file = new FileInfo(Path.Combine(readings.Folder, $"{slot}-{key}.bin"));
+            if (file.Exists)
+            {
+                try
+                {
+                    await PostAsync($"/slots/{slot}?action=restore", new JsonObject { ["filename"] = file.Name }, ct);
+                    file.LastWriteTimeUtc = DateTime.UtcNow; // a usada por último é a última a sair
+                    return true;
+                }
+                catch (HttpRequestException) { file.Delete(); } // incompleto ou de outra versão: lê de novo
+            }
+            var read = await PostAsync("/completion", new JsonObject { ["prompt"] = start, ["n_predict"] = 0, ["id_slot"] = slot, ["cache_prompt"] = true }, ct);
+            if (read.TryGetProperty("timings", out var t)) Measured?.Invoke(Speed(t));
+            foreach (var old in new DirectoryInfo(readings.Folder).GetFiles($"{slot}-*.bin").OrderByDescending(f => f.LastWriteTimeUtc).Skip(KeptReadings - 1)) old.Delete();
+            await PostAsync($"/slots/{slot}?action=save", new JsonObject { ["filename"] = file.Name }, ct);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or IOException or UnauthorizedAccessException or JsonException) { return false; }
+    }
+
+    /// <summary>O texto que o modelo lê antes da fala da pessoa: o que há em comum entre dois pedidos que só diferem nela.</summary>
+    private async Task<string> StartOfAsync(JsonObject body, CancellationToken ct)
+    {
+        async Task<string> With(string said)
+        {
+            var copy = (JsonObject)body.DeepClone();
+            copy["messages"]!.AsArray()[^1]!["content"] = said;
+            return (await PostAsync("/apply-template", copy, ct)).GetProperty("prompt").GetString()!;
+        }
+        var (a, b) = (await With("0"), await With("x"));
+        var same = a.AsSpan().CommonPrefixLength(b);
+        // Termina numa marca do modelo ("<|im_start|>"): cortar no meio de uma palavra mudaria a divisão dela.
+        return a[..(a.LastIndexOf('>', Math.Max(0, same - 1)) + 1)];
+    }
+
+    private async Task<JsonElement> PostAsync(string path, JsonObject body, CancellationToken ct)
+    {
+        using var client = http.CreateClient("llm");
+        using var message = new HttpRequestMessage(HttpMethod.Post, baseUrl + path) { Content = new StringContent(body.ToJsonString(), Encoding.UTF8, "application/json") };
+        if (apiKey != null) message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+        using var response = await client.SendAsync(message, ct);
+        response.EnsureSuccessStatusCode();
+        using var doc = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+        return doc.RootElement.Clone();
     }
 
     private static EngineSpeed Speed(JsonElement t)

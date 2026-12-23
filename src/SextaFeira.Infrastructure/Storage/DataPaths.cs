@@ -21,6 +21,8 @@ public static class DataPaths
     public static string Lists => Path.Combine(Root, "lists.json");
     public static string Learning => Path.Combine(Root, "learning.json");
     public static string Experiences => Path.Combine(Root, "experiences.json");
+    public static string Vectors => Path.Combine(Root, "vectors.bin");
+    public static string Readings => Path.Combine(Root, "readings");
     public static string Place => Path.Combine(Root, "place.json");
     public static string Rules => Path.Combine(Root, "rules.json");
     public static string Tasks => Path.Combine(Root, "tasks.json");

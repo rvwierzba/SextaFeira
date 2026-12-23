@@ -27,11 +27,8 @@ public class SpokenPiecesTests
     [InlineData("Ler os meus últimos e<unk>mails.", "Ler os meus últimos e-mails.")]
     [InlineData("Oi <unk>.", "Oi.")]
     [InlineData("<unk>", "")]
-    public void Simbolo_desconhecido_nao_aparece(string heard, string expected) => Assert.Equal(expected, TransducerEar.Clean(heard));
+    public void Simbolo_desconhecido_nao_aparece(string heard, string expected) => Assert.Equal(expected, Parakeet.Clean(heard));
 
     [Fact]
     public void Modelo_de_outro_formato_e_recusado() => Assert.Throws<InvalidDataException>(() => TransducerSplit.Split([0x3A, 0x00]));
-
-    [Fact]
-    public void Etiquetas_dizem_que_e_tdt() => Assert.Contains("parakeet-tdt", System.Text.Encoding.UTF8.GetString(TransducerSplit.EncoderTags()));
 }
