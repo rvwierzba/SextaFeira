@@ -66,4 +66,8 @@ jobs:
           V: ${{ steps.versao.outputs.numero }}
         run: |
           awk -v v="$V" '/^## /{achou = index($0, "Android " v) > 0; next} achou' .agents/CHANGELOG.md > "$RUNNER_TEMP/novidades.md"
-          gh release create "android-v$V" "$RUNNER_TEMP/apk/SextaFeira.apk" --target "$GITHUB_SHA" --title "Sexta-feira para Android $V" --notes-file "$RUNNER_TEMP/novidades.md"
+          # A ficha que o aplicativo lê sem passar pela API do GitHub, que tem limite por rede.
+          APK="$RUNNER_TEMP/apk/SextaFeira.apk"
+          jq -n --arg v "$V" --argjson s "$(stat -c %s "$APK")" --arg h "$(sha256sum "$APK" | cut -d' ' -f1)" --rawfile n "$RUNNER_TEMP/novidades.md" \
+            '{version: $v, size: $s, sha256: $h, notes: $n}' > "$RUNNER_TEMP/versao.json"
+          gh release create "android-v$V" "$APK" "$RUNNER_TEMP/versao.json" --target "$GITHUB_SHA" --title "Sexta-feira para Android $V" --notes-file "$RUNNER_TEMP/novidades.md"

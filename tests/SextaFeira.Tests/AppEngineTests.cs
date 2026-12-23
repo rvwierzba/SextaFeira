@@ -153,6 +153,28 @@ public sealed class AppEngineTests : IDisposable
         Assert.Null(Newest("0.10.0", Release("android-v0.10.0"), Release("android-v0.9.0"))); // nunca volta atrás
     }
 
+    [Theory]
+    [InlineData("0.4.1", 52000000, 64, true)]
+    [InlineData("nova", 52000000, 64, false)]
+    [InlineData("0.4.1", 0, 64, false)]
+    [InlineData("0.4.1", 900000000, 64, false)]
+    [InlineData("0.4.1", 52000000, 10, false)]
+    public void Ficha_da_versao_e_conferida_e_nao_escolhe_o_endereco(string version, long size, int sha, bool ok)
+    {
+        var card = JsonSerializer.SerializeToElement(new { version, size, sha256 = new string('a', sha), notes = "n", url = "https://exemplo.test/x.apk" });
+        var found = AppReleases.FromCard(card);
+        Assert.Equal(ok, found != null);
+        if (ok) Assert.Equal("https://github.com/rvwierzba/SextaFeira/releases/download/android-v0.4.1/SextaFeira.apk", found!.Package.Url);
+    }
+
+    [Fact]
+    public void Falha_ao_procurar_atualizacao_diz_o_motivo()
+    {
+        Assert.Contains("limitou", AppReleases.Why(new HttpRequestException("", null, System.Net.HttpStatusCode.Forbidden)));
+        Assert.Contains("internet", AppReleases.Why(new HttpRequestException()));
+        Assert.Contains("demorou", AppReleases.Why(new TaskCanceledException()));
+    }
+
     [Fact]
     public void Recusa_versao_de_outro_endereco_sem_conferencia_ou_rascunho()
     {

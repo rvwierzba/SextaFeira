@@ -156,7 +156,7 @@ O LFM3 do celular usa instruções curtas, pouca variação (0,1) e nenhum exemp
 - **Ouvido grande no celular:** `Parakeet` lê os pesos direto do arquivo, então o Android pode soltar essa memória quando falta. Só carrega com 900 MB livres. Se ele demora demais, ou se o aplicativo fechou duas vezes seguidas enquanto carregava, fica o leve até a próxima versão.
 - As bibliotecas nativas da voz vêm dos pacotes do NuGet para android-arm64. Se o aparelho gera a voz mais devagar do que ela fala, `FramesBeforePlaying` junta mais som antes de começar, para não engasgar.
 - **Microfone:** só com a permissão do Android e com o aplicativo aberto. Sair dele desliga; voltar liga de novo.
-- **Atualização:** `AppReleases` lê as versões `android-v*` do GitHub e `ModelDownloader` baixa e confere. No Wi-Fi baixa sozinho; nos dados móveis, pergunta. Quem instala é o Android.
+- **Atualização:** `AppReleases` lê a ficha `versao.json` da última versão e, se ela falhar, a API do GitHub (60 consultas por hora de cada rede); `ModelDownloader` baixa e confere. No Wi-Fi baixa sozinho; nos dados móveis, pergunta. Quem instala é o Android.
 - **Publicar:** mude `ApplicationDisplayVersion` e `ApplicationVersion` (0.2.0 vira 200), escreva a versão no CHANGELOG e envie para a `main`. O GitHub gera, assina com o segredo `CHAVE_DO_APP`, confere se é a chave de sempre e publica.
 - **Testar sem celular:** `tests/SextaFeira.Evals --app 8090 --screen src/SextaFeira.WebApi/wwwroot --engine pasta-do-llama --models pasta-do-modelo`. Com `--speech` (pasta com voz e ouvido) e `--clips` (gravações `0.wav`, `1.wav`...), `dizer(0)` no console toca a gravação no microfone. Só a casca (`MainActivity`) fica de fora.
 

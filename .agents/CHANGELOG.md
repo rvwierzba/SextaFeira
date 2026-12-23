@@ -1,5 +1,13 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.4.1] - 2026-12-23
+
+**Correção**
+- A busca de atualização dependia de um endereço do GitHub com limite de consultas por rede. Agora há um segundo caminho, sem esse limite.
+- Se a busca falhar, ela diz o motivo e o que fazer. O motivo também vai em "Copiar medidas".
+
+**Na web:** nada muda.
+
 ## [Android 0.4.0] - 2026-12-23
 
 **Novo**

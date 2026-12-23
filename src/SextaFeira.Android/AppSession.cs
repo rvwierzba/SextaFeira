@@ -427,9 +427,10 @@ public sealed class AppSession : IScreens, IDisposable
             else Update("available");
             return $"Tem a versão {_release.Version}.";
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex) when (!_life.IsCancellationRequested) // demora também cai aqui
         {
-            if (!quiet) return "Não consegui falar com o GitHub agora.";
+            Note("procurar atualização", ex);
+            if (!quiet) return AppReleases.Why(ex);
             _checkedUpdateUtc = default; // tenta de novo na próxima vez que o aplicativo abrir
             return "";
         }
