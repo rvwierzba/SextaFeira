@@ -28,6 +28,23 @@ public sealed class ModelDownloader(IHttpClientFactory http)
     public static long Downloaded(ModelFile model, string folder) =>
         IsReady(model, folder) ? model.Size : new FileInfo(PathOf(model, folder) + ".part") is { Exists: true } f ? f.Length : 0;
 
+    public static bool AllReady(IEnumerable<ModelFile> files, string folder) => files.All(f => IsReady(f, folder));
+
+    /// <summary>Um modelo em vários arquivos; o progresso é a soma de todos.</summary>
+    public async Task EnsureAllAsync(IReadOnlyList<ModelFile> files, string folder, IProgress<long>? progress = null, CancellationToken ct = default)
+    {
+        var before = 0L;
+        foreach (var file in files)
+        {
+            var done = before;
+            await EnsureAsync(file, folder, new Offset(progress, done), ct);
+            before += file.Size;
+        }
+        progress?.Report(before);
+    }
+
+    private sealed class Offset(IProgress<long>? to, long from) : IProgress<long> { public void Report(long value) => to?.Report(from + value); }
+
     public async Task<string> EnsureAsync(ModelFile model, string folder, IProgress<long>? progress = null, CancellationToken ct = default)
     {
         var path = PathOf(model, folder);

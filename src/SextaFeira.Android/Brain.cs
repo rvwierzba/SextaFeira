@@ -5,6 +5,7 @@ using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.Infrastructure.Tools;
+using SextaFeira.Infrastructure.Voice;
 
 namespace SextaFeira.Android;
 
@@ -20,6 +21,9 @@ public sealed class Brain : IDisposable
     private readonly IHttpClientFactory _http = Clients();
     private readonly LlamaServerProcess _server;
     private ConversationAgent? _agent;
+
+    public LightEar Ear { get; } = new();
+    public ErinomeVoice Voice { get; }
 
     public static ModelFile Model => ModelFile.Lfm3Brazilian;
     public string ModelFolder { get; }
@@ -40,6 +44,7 @@ public sealed class Brain : IDisposable
         DataPaths.Initialize(data);
         Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance);
         Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
+        Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance);
         _server = new LlamaServerProcess(Path.Combine(nativeLibraries, "libllama_server_exec.so"), ModelDownloader.PathOf(Model, models), Cores);
     }
 
@@ -56,11 +61,24 @@ public sealed class Brain : IDisposable
         _agent = new ConversationAgent(new EngineRouter([engine], Settings), new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance);
     }
 
-    /// <summary>Lê as instruções antes da primeira pergunta, para ela não pagar essa espera.</summary>
-    public Task ReadAheadAsync(Conversation conversation, CancellationToken ct) => _agent!.PrefetchAsync(conversation, ct);
+    public ConversationAgent Agent => _agent ?? throw new InvalidOperationException("O modelo ainda não carregou.");
 
-    public IAsyncEnumerable<AgentEvent> AskAsync(Conversation conversation, string text, CancellationToken ct) =>
-        _agent!.RunTurnAsync(conversation, text, new ToolContext(conversation.Id, null), addressed: true, ct: ct);
+    // ── Voz e ouvido: um download só ──────────────────────────
+
+    public static long SpeechSize => ErinomeVoice.Files.Concat(LightEar.Files).Sum(f => f.Size);
+    public static bool SpeechDownloaded => ModelDownloader.AllReady(ErinomeVoice.Files, ErinomeVoice.Folder) && ModelDownloader.AllReady(LightEar.Files, LightEar.Folder);
+    public static long SpeechDone => LightEar.Files.Sum(f => ModelDownloader.Downloaded(f, LightEar.Folder)) + ErinomeVoice.Files.Sum(f => ModelDownloader.Downloaded(f, ErinomeVoice.Folder));
+
+    public async Task DownloadSpeechAsync(Action<long> done, CancellationToken ct)
+    {
+        var downloader = new ModelDownloader(_http);
+        var ear = LightEar.Files.Sum(f => f.Size);
+        await downloader.EnsureAllAsync(LightEar.Files, LightEar.Folder, new Report(done), ct); // o menor primeiro
+        await downloader.EnsureAllAsync(ErinomeVoice.Files, ErinomeVoice.Folder, new Report(d => done(ear + d)), ct);
+    }
+
+    /// <summary>Avisa na hora e na ordem; o Progress do .NET pode entregar fora de ordem.</summary>
+    private sealed class Report(Action<long> to) : IProgress<long> { void IProgress<long>.Report(long value) => to(value); }
 
     /// <summary>As mesmas regras de rede do servidor. SocketsHttpHandler evita o bloqueio do Android a http://127.0.0.1.</summary>
     private static IHttpClientFactory Clients()
@@ -83,5 +101,5 @@ public sealed class Brain : IDisposable
         return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
     }
 
-    public void Dispose() => _server.Dispose();
+    public void Dispose() { _server.Dispose(); Voice.Dispose(); Ear.Dispose(); }
 }

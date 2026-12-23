@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.SignalR;
 using SextaFeira.Domain.Agent;
+using SextaFeira.Infrastructure.Realtime;
 
 namespace SextaFeira.WebApi.Realtime;
 

@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import { frameReport } from '../../lib/frames';
 
-/** Como está o modelo neste celular. */
-export interface AppModel { phase: 'missing' | 'downloading' | 'checking' | 'loading' | 'reading' | 'ready' | 'error'; done: number; total: number; speed: number; message?: string | null; }
+/** Algo que o celular baixa uma vez e carrega: o modelo ou a voz. */
+export interface AppDownload { phase: 'missing' | 'downloading' | 'checking' | 'loading' | 'reading' | 'ready' | 'error'; done: number; total: number; speed: number; message?: string | null; }
 /** Versão nova do aplicativo. */
 export interface AppUpdate { phase: 'none' | 'available' | 'downloading' | 'ready' | 'installing' | 'error'; version: string; size: number; done: number; notes?: string | null; message?: string | null; }
 
@@ -11,7 +12,7 @@ const gb = (bytes: number) => `${(bytes / 1e9).toLocaleString('pt-BR', { maximum
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 /** Baixar e carregar o modelo na primeira vez. */
-export const AppModelCard: React.FC<{ model: AppModel; call: Call }> = ({ model, call }) => {
+export const AppModelCard: React.FC<{ model: AppDownload; call: Call }> = ({ model, call }) => {
   if (model.phase === 'ready' || model.phase === 'reading') return null;
   const left = model.total - model.done;
   return (
@@ -30,6 +31,25 @@ export const AppModelCard: React.FC<{ model: AppModel; call: Call }> = ({ model,
           <button type="button" onClick={() => void call('LoadModel')}>Tentar de novo</button>
         </div>
       )}
+    </section>
+  );
+};
+
+/** Voz e ouvido. Dá para deixar para depois e conversar por texto. */
+export const AppVoiceCard: React.FC<{ voice: AppDownload; call: Call; onClose: () => void }> = ({ voice, call, onClose }) => {
+  if (voice.phase === 'ready' || voice.phase === 'loading') return null;
+  return (
+    <section className="hud-panel hud-setup-card" aria-labelledby="voice-title">
+      <h2 id="voice-title">{voice.phase === 'error' ? 'A voz não carregou' : voice.phase === 'missing' ? 'Quer conversar por voz?' : 'Baixando a voz'}</h2>
+      {voice.phase === 'missing' && <p>Para ouvir e falar sem internet, preciso baixar a voz e o ouvido uma vez: {mb(voice.total - voice.done)}. Prefira o Wi-Fi.</p>}
+      {voice.phase === 'downloading' && <p>{mb(voice.done)} de {mb(voice.total)}{voice.speed > 0 && `, ${(voice.speed / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB/s`}. Pode conversar por texto enquanto isso.</p>}
+      {voice.message && <p role="alert" className="hud-setup-error">{voice.message}</p>}
+      {voice.phase === 'downloading' && <progress className="hud-progress" max={voice.total} value={voice.done} aria-label="Download da voz" />}
+      <div className="hud-approval-actions">
+        <button type="button" className="hud-approval-no" onClick={onClose}>{voice.phase === 'downloading' ? 'Esconder' : 'Agora não'}</button>
+        {voice.phase === 'missing' && <button type="button" onClick={() => void call('DownloadVoice')}>{voice.done > 0 ? 'Continuar' : 'Baixar'}</button>}
+        {voice.phase === 'error' && <button type="button" onClick={() => void call('LoadVoice')}>Tentar de novo</button>}
+      </div>
     </section>
   );
 };
@@ -75,13 +95,13 @@ export const AppSettings: React.FC<{ call: Call; onClose: () => void }> = ({ cal
             <input id="app-name" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} />
             <button type="submit">Salvar</button>
           </form>
-          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, rodando neste celular. Voz, aprendizado e serviços ainda não chegaram ao aplicativo.</p>
+          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, rodando neste celular. O microfone só funciona com o aplicativo aberto. Aprendizado, lembretes e serviços ainda não chegaram aqui.</p>
           <div className="hud-approval-actions">
-            <button type="button" className="hud-approval-no" onClick={() => void run(call('CopyReport'))}>Copiar medidas</button>
+            <button type="button" className="hud-approval-no" onClick={() => void run(call('CopyReport', frameReport()))}>Copiar medidas</button>
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CheckUpdate'))}>Buscar atualização</button>
           </div>
           <p className="hud-setup-note">
-            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT).
+            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT). Ouvido <a href="https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc" target="_blank" rel="noopener noreferrer">FastConformer</a>, da NVIDIA (CC BY-NC 4.0, uso não comercial). Voz <a href="https://huggingface.co/marcosremar2/pocket-tts-erinome-pt" target="_blank" rel="noopener noreferrer">Erinome</a>.
           </p>
         </>
       )}

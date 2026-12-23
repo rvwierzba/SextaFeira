@@ -62,7 +62,7 @@ export const HolographicSubtitles: React.FC<HolographicSubtitlesProps> = ({
         }}
       >
         <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#00f0ff', boxShadow: '0 0 8px #00f0ff' }} />
-        {isApp ? 'Escreva uma mensagem para começar'
+        {isApp ? 'Toque no microfone ou escreva para começar'
           : <>Diga <strong style={{ color: '#00f0ff', margin: '0 4px' }}>"Sexta-Feira"</strong> ou envie uma mensagem para iniciar</>}
       </div>
     );

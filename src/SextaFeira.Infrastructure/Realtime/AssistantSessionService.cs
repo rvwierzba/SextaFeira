@@ -1,13 +1,19 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
-using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Logging;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
-using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.Infrastructure.Voice;
 
-namespace SextaFeira.WebApi.Realtime;
+namespace SextaFeira.Infrastructure.Realtime;
+
+/// <summary>Leva os eventos às telas: SignalR na web, uma porta de mensagens no aplicativo.</summary>
+public interface IScreens
+{
+    Task AllAsync(string name, object? data = null, CancellationToken ct = default);
+    Task OneAsync(string connectionId, string name, object? data = null, CancellationToken ct = default);
+}
 
 public sealed class DeviceInfo
 {
@@ -38,13 +44,14 @@ public sealed class DeviceInfo
 /// <summary>
 /// Coordena a conversa entre todos os dispositivos: recebe fala/texto, decide se é para a assistente
 /// (palavra de ativação / janela de continuação), roda o agente e devolve texto + áudio frase a frase.
+/// É a mesma na web e no aplicativo: o que muda de um para o outro entra pelo construtor.
 /// </summary>
 public sealed class AssistantSessionService
 {
     private const int MinUtteranceBytes = 16000 * 2 * 3 / 10; // 300 ms
 
-    private readonly IHubContext<AssistantHub> _hub;
-    private readonly IServiceScopeFactory _scopes;
+    private readonly IScreens _screens;
+    private readonly Func<ConversationAgent> _agent;
     private readonly ISpeechToText _stt;
     private readonly ITextToSpeech _tts;
     private readonly ISettingsStore _settings;
@@ -52,7 +59,8 @@ public sealed class AssistantSessionService
     private readonly ConcurrentDictionary<string, DeviceInfo> _devices = new();
     private readonly object _turnLock = new();
     private readonly FileConversationStore _conversations;
-    private readonly CloudTranscriber _cloud;
+    private readonly Func<byte[], Task<string?>>? _secondEar;
+    private readonly Func<DeviceInfo, AgentShow, Task<bool>>? _open;
     private Turn? _activeTurn;
     private Task _lastTurnTask = Task.CompletedTask;
 
@@ -73,25 +81,17 @@ public sealed class AssistantSessionService
         public int Mark { get; set; } = -1;
     }
 
-    private readonly IComputerBridge _computer;
     public Conversation Conversation { get; private set; }
 
-    public AssistantSessionService(IHubContext<AssistantHub> hub, IServiceScopeFactory scopes, ISpeechToText stt,
-        ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations, CloudTranscriber cloud, ConnectionService connections, IComputerBridge computer, ILogger<AssistantSessionService> logger)
+    /// <param name="secondEar">Segunda transcrição, só de falas dirigidas a ela. Nulo: não há.</param>
+    /// <param name="open">Abre a página no aparelho. Falso, ou sem isto: a própria tela tenta.</param>
+    /// <param name="resumeLast">Volta para a última conversa ao ligar; no celular começa outra, que abre mais rápido.</param>
+    public AssistantSessionService(IScreens screens, Func<ConversationAgent> agent, ISpeechToText stt, ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations,
+        ILogger<AssistantSessionService> logger, Func<byte[], Task<string?>>? secondEar = null, Func<DeviceInfo, AgentShow, Task<bool>>? open = null, bool resumeLast = true)
     {
-        _hub = hub;
-        _scopes = scopes;
-        _stt = stt;
-        _tts = tts;
-        _settings = settings;
-        _logger = logger;
-        _conversations = conversations;
-        _cloud = cloud;
-        _computer = computer;
-        settings.Changed += _ => _hub.Clients.All.SendAsync("settingsChanged");
-        connections.SetupRequested += id => _hub.Clients.All.SendAsync("connectService", id);
-        // Retoma a última conversa depois de um reinício.
-        Conversation = (conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
+        (_screens, _agent, _stt, _tts, _settings, _logger) = (screens, agent, stt, tts, settings, logger);
+        (_conversations, _secondEar, _open) = (conversations, secondEar, open);
+        Conversation = (resumeLast && conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
     }
 
     public IReadOnlyList<DeviceInfo> Devices => _devices.Values.OrderBy(d => d.ConnectedAtUtc).ToList();
@@ -101,7 +101,7 @@ public sealed class AssistantSessionService
     public async Task RegisterAsync(string connectionId, string deviceId, string name, string kind)
     {
         _devices[connectionId] = new DeviceInfo { ConnectionId = connectionId, DeviceId = deviceId, Name = name, Kind = kind };
-        await _hub.Clients.Client(connectionId).SendAsync("conversation", ConversationPayload(Conversation));
+        await _screens.OneAsync(connectionId, "conversation", ConversationPayload(Conversation));
         await BroadcastDevicesAsync();
     }
 
@@ -129,7 +129,7 @@ public sealed class AssistantSessionService
     }
 
     private Task BroadcastDevicesAsync() =>
-        _hub.Clients.All.SendAsync("devices", Devices.Select(d => new { d.DeviceId, d.Name, d.Kind, d.MicActive }));
+        _screens.AllAsync("devices", Devices.Select(d => new { d.DeviceId, d.Name, d.Kind, d.MicActive }));
 
     // ── Entrada ──────────────────────────────────────────────────────────────
 
@@ -152,7 +152,8 @@ public sealed class AssistantSessionService
     private CancellationTokenSource? _prefetch;
 
     /// <summary>A última leitura foi interrompida ou falhou; o aquecimento tenta de novo quando ninguém estiver falando.</summary>
-    public bool PrefetchPending { get; private set; }
+    public bool PrefetchPending { get { lock (_prefetchLock) return _unread && _prefetch == null; } }
+    private bool _unread;
 
     private void CancelPrefetch() { lock (_prefetchLock) _prefetch?.Cancel(); }
 
@@ -180,14 +181,13 @@ public sealed class AssistantSessionService
     {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(stop);
         cts.CancelAfter(TimeSpan.FromMinutes(5));
-        lock (_prefetchLock) { _prefetch?.Cancel(); _prefetch = cts; PrefetchPending = true; }
+        lock (_prefetchLock) { _prefetch?.Cancel(); _prefetch = cts; _unread = true; }
         try
         {
             // Depois de publicar: um turno que comece a partir daqui cancela esta leitura.
             if (IsTurnActive || _devices.Values.Any(d => d.IsTalking)) return false;
-            using var scope = _scopes.CreateScope();
-            await scope.ServiceProvider.GetRequiredService<ConversationAgent>().PrefetchAsync(Conversation, cts.Token);
-            lock (_prefetchLock) if (_prefetch == cts) PrefetchPending = false;
+            await _agent().PrefetchAsync(Conversation, cts.Token);
+            lock (_prefetchLock) if (_prefetch == cts) _unread = false;
             return true;
         }
         catch (Exception ex) when (!stop.IsCancellationRequested)
@@ -230,7 +230,7 @@ public sealed class AssistantSessionService
         try
         {
             var text = (await _stt.TranscribeAsync(pcm16)).Text.Trim();
-            if (text.Length > 0) await _hub.Clients.Client(connectionId).SendAsync("partial", text);
+            if (text.Length > 0) await _screens.OneAsync(connectionId, "partial", text);
         }
         catch (Exception ex) { _logger.LogDebug(ex, "Falha na legenda provisória"); }
         finally { Volatile.Write(ref _partialBusy, 0); }
@@ -279,18 +279,18 @@ public sealed class AssistantSessionService
 
         if (!_stt.IsReady)
         {
-            await _hub.Clients.Client(connectionId).SendAsync("notice", $"Reconhecimento de voz ainda não está pronto: {_stt.Status}");
+            await _screens.OneAsync(connectionId, "notice", $"Reconhecimento de voz ainda não está pronto: {_stt.Status}");
             return;
         }
 
-        await _hub.Clients.Client(connectionId).SendAsync("state", new { state = "TRANSCRIBING", detail = "Entendendo...", deviceId = device.DeviceId });
+        await _screens.OneAsync(connectionId, "state", new { state = "TRANSCRIBING", detail = "Entendendo...", deviceId = device.DeviceId });
 
         TranscriptionResult tr;
         try { tr = await _stt.TranscribeAsync(pcm16); }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Falha no STT");
-            await _hub.Clients.Client(connectionId).SendAsync("notice", "Falha ao transcrever o áudio.");
+            await _screens.OneAsync(connectionId, "notice", "Falha ao transcrever o áudio.");
             return;
         }
 
@@ -344,7 +344,7 @@ public sealed class AssistantSessionService
 
         // Só daqui para baixo a fala é com ela; só então o áudio pode ir para a transcrição na nuvem (se ativada).
         var finalText = decision.Text;
-        if (await _cloud.TranscribeAsync(pcm16) is { Length: > 0 } better)
+        if (_secondEar != null && await _secondEar(pcm16) is { Length: > 0 } better)
         {
             WakeWord.TryStrip(better, voice.WakeWords, out var command);
             if (command.Length > 0) finalText = command;
@@ -372,7 +372,7 @@ public sealed class AssistantSessionService
     {
         CancelActiveTurn();
         foreach (var d in _devices.Values) d.StopSpeaking();
-        await _hub.Clients.All.SendAsync("stopAudio");
+        await _screens.AllAsync("stopAudio");
     }
 
     // ── Conversas ────────────────────────────────────────────────────────────
@@ -394,7 +394,7 @@ public sealed class AssistantSessionService
         await InterruptAsync();
         Conversation = c;
         _openedUtc = DateTime.UtcNow;
-        await _hub.Clients.All.SendAsync("conversation", ConversationPayload(c));
+        await _screens.AllAsync("conversation", ConversationPayload(c));
         _ = PrefetchAsync();
     }
 
@@ -426,7 +426,7 @@ public sealed class AssistantSessionService
         if (!IsTurnActive && IsStale) Conversation = FileConversationStore.CreateNew();
 
         foreach (var d in _devices.Values) d.StopSpeaking();
-        await _hub.Clients.All.SendAsync("stopAudio");
+        await _screens.AllAsync("stopAudio");
 
         lock (_turnLock)
         {
@@ -478,8 +478,7 @@ public sealed class AssistantSessionService
 
         try
         {
-            using var scope = _scopes.CreateScope();
-            var agent = scope.ServiceProvider.GetRequiredService<ConversationAgent>();
+            var agent = _agent();
             var context = new ToolContext(conversation.Id, device.DeviceId, CompanionKey: device.CompanionKey);
 
             ct.ThrowIfCancellationRequested();
@@ -487,7 +486,7 @@ public sealed class AssistantSessionService
             if (turn.Spoken)
             {
                 var unfinished = EndOfTurn.LooksUnfinished(turn.Text);
-                if (unfinished) await _hub.Clients.All.SendAsync("state", new { state = "THINKING", detail = "Pode continuar...", deviceId = device.DeviceId }, ct);
+                if (unfinished) await _screens.AllAsync("state", new { state = "THINKING", detail = "Pode continuar...", deviceId = device.DeviceId }, ct);
                 await WaitWhileTalkingAsync(device, ct, unfinished ? TimeSpan.FromSeconds(2.2) : default);
             }
             // Silêncio longo parece travamento. Só avisa se nada foi dito até lá.
@@ -507,36 +506,36 @@ public sealed class AssistantSessionService
                 switch (evt)
                 {
                     case AgentStatus s:
-                        await _hub.Clients.All.SendAsync("state", new { state = s.State, detail = s.Detail, deviceId = device.DeviceId }, ct);
+                        await _screens.AllAsync("state", new { state = s.State, detail = s.Detail, deviceId = device.DeviceId }, ct);
                         break;
                     case AgentTextDelta d:
-                        await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text = d.Text }, ct);
+                        await _screens.AllAsync("assistantDelta", new { turnId, text = d.Text }, ct);
                         break;
                     case AgentSentence sentence:
                         audioQueue.Writer.TryWrite((Interlocked.Increment(ref seq) - 1, sentence.Text, _tts.Speak(sentence.Text, ct)));
                         break;
                     case AgentToolStarted t:
-                        await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
+                        await _screens.AllAsync("tool", new { turnId, name = t.Name, phase = "start", args = t.Arguments }, ct);
                         break;
                     case AgentShow page:
                         _ = ShowAsync(device, page);
                         break;
                     case AgentToolFinished t:
-                        await _hub.Clients.All.SendAsync("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
+                        await _screens.AllAsync("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = (int)t.ElapsedMs }, ct);
                         break;
                     case AgentApprovalRequested a:
-                        await _hub.Clients.All.SendAsync("approval", new { a.Request.Action, a.Request.Details, choices = a.Request.Choice?.Options.Select(o => o.Label), question = a.Request.Choice?.Question }, ct);
+                        await _screens.AllAsync("approval", new { a.Request.Action, a.Request.Details, choices = a.Request.Choice?.Options.Select(o => o.Label), question = a.Request.Choice?.Question }, ct);
                         break;
                     case AgentIgnored:
                         _logger.LogInformation("[{Device}] o modelo entendeu que não era com ela.", device.Name);
-                        await _hub.Clients.All.SendAsync("notForMe", new { turnId, text = turn.Text, targetDeviceId = device.DeviceId }, ct);
+                        await _screens.AllAsync("notForMe", new { turnId, text = turn.Text, targetDeviceId = device.DeviceId }, ct);
                         break;
                     case AgentTurnCompleted done:
                         Interlocked.CompareExchange(ref seq, -1, 0); // resposta sem voz: o aviso não entra mais
                         audioQueue.Writer.TryComplete();
                         await audioSender;
                         OpenFollowUp(device);
-                        await _hub.Clients.All.SendAsync("assistantDone", new
+                        await _screens.AllAsync("assistantDone", new
                         {
                             turnId, text = done.Text, engine = done.Engine, model = done.Model,
                             ttftMs = done.TimeToFirstTokenMs, totalMs = done.TotalMs,
@@ -548,13 +547,13 @@ public sealed class AssistantSessionService
         }
         catch (OperationCanceledException)
         {
-            await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text = "", cancelled = true, targetDeviceId = device.DeviceId, audioCount = 0 });
+            await _screens.AllAsync("assistantDone", new { turnId, text = "", cancelled = true, targetDeviceId = device.DeviceId, audioCount = 0 });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Erro no turno");
-            await _hub.Clients.All.SendAsync("notice", $"Erro: {ex.Message}");
-            await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text = "", cancelled = true, targetDeviceId = device.DeviceId, audioCount = 0 });
+            await _screens.AllAsync("notice", $"Erro: {ex.Message}");
+            await _screens.AllAsync("assistantDone", new { turnId, text = "", cancelled = true, targetDeviceId = device.DeviceId, audioCount = 0 });
         }
         finally
         {
@@ -598,7 +597,7 @@ public sealed class AssistantSessionService
     }
 
     private Task SendAudioAsync(DeviceInfo device, string turnId, int seq, byte[] wav, CancellationToken ct) =>
-        _hub.Clients.All.SendAsync("assistantAudio", new { turnId, seq, targetDeviceId = device.DeviceId, audio = Convert.ToBase64String(wav) }, ct);
+        _screens.AllAsync("assistantAudio", new { turnId, seq, targetDeviceId = device.DeviceId, audio = Convert.ToBase64String(wav) }, ct);
 
     private async Task SpeakAsync(DeviceInfo device, string text)
     {
@@ -606,29 +605,26 @@ public sealed class AssistantSessionService
         OpenFollowUp(device);
         var turnId = Guid.NewGuid().ToString("N")[..8];
         var sent = 0;
-        await _hub.Clients.All.SendAsync("assistantDelta", new { turnId, text });
+        await _screens.AllAsync("assistantDelta", new { turnId, text });
         await foreach (var wav in _tts.Speak(text).ReadAllAsync()) await SendAudioAsync(device, turnId, sent++, wav, CancellationToken.None);
-        await _hub.Clients.All.SendAsync("assistantDone", new { turnId, text, targetDeviceId = device.DeviceId, audioCount = sent, engine = "local", model = "" });
+        await _screens.AllAsync("assistantDone", new { turnId, text, targetDeviceId = device.DeviceId, audioCount = sent, engine = "local", model = "" });
     }
 
-    /// <summary>
-    /// Abre a página para quem pediu. No computador com o ajudante, ele abre o navegador (sem clique, um site não pode abrir janela);
-    /// nos outros aparelhos, a própria tela tenta e, se for bloqueada, mostra um botão.
-    /// </summary>
+    /// <summary>Abre a página para quem pediu. Se o aparelho não conseguir, a própria tela tenta e, se for bloqueada, mostra um botão.</summary>
     private async Task ShowAsync(DeviceInfo device, AgentShow page)
     {
         var opened = false;
-        try { opened = device.Kind == "desktop" && _computer.RefuseComputer(device.CompanionKey) == null && (await _computer.ComputerAsync(device.CompanionKey, new(ComputerActions.Open, page.Url), CancellationToken.None)).Ok; }
-        catch (Exception ex) { _logger.LogWarning(ex, "O ajudante não abriu a página; a tela tenta."); }
-        await _hub.Clients.Client(device.ConnectionId).SendAsync("page", new { url = page.Url, title = page.Title, opened });
+        try { opened = _open != null && await _open(device, page); }
+        catch (Exception ex) { _logger.LogWarning(ex, "A página não abriu; a tela tenta."); }
+        await _screens.OneAsync(device.ConnectionId, "page", new { url = page.Url, title = page.Title, opened });
     }
 
     private static readonly string[] Acks = ["Oi! Tô aqui.", "Pode falar.", "Sim?", "Tô ouvindo.", "Fala comigo."];
     private static string PickAcknowledgement() => Acks[Random.Shared.Next(Acks.Length)];
 
     private Task SendTranscriptAsync(DeviceInfo device, string text, bool accepted, string? reason, bool continues = false) =>
-        _hub.Clients.All.SendAsync("transcript", new { deviceId = device.DeviceId, deviceName = device.Name, text, accepted, reason, continues });
+        _screens.AllAsync("transcript", new { deviceId = device.DeviceId, deviceName = device.Name, text, accepted, reason, continues });
 
     private Task SendIdleIfNoTurnAsync(string connectionId, DeviceInfo device) =>
-        IsTurnActive ? Task.CompletedTask : _hub.Clients.Client(connectionId).SendAsync("state", new { state = "IDLE", detail = "", deviceId = device.DeviceId });
+        IsTurnActive ? Task.CompletedTask : _screens.OneAsync(connectionId, "state", new { state = "IDLE", detail = "", deviceId = device.DeviceId });
 }

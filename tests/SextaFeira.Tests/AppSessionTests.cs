@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using SextaFeira.Android;
 using SextaFeira.Infrastructure.Storage;
+using SextaFeira.Infrastructure.Voice;
 using Xunit;
 
 namespace SextaFeira.Tests;
@@ -84,6 +85,26 @@ public sealed class AppSessionTests : IDisposable
         Assert.Equal(40, Reply(3).GetProperty("data").GetProperty("userName").GetString()!.Length);
         Assert.Contains("0.2.0", _phone.Copied);
         Assert.DoesNotContain("segredo meu", _phone.Copied);
+    }
+
+    [Fact]
+    public void Se_o_aplicativo_fechou_carregando_a_voz_espera_a_pessoa_pedir()
+    {
+        foreach (var (folder, files) in new[] { (ErinomeVoice.Folder, ErinomeVoice.Files), (LightEar.Folder, LightEar.Files) })
+        {
+            Directory.CreateDirectory(folder);
+            foreach (var f in files) { using var empty = File.Create(Path.Combine(folder, f.FileName)); empty.SetLength(f.Size); }
+        }
+        File.WriteAllText(Path.Combine(DataPaths.Root, "carregando-voz"), "");
+        _session.Start();
+        Assert.Equal("error", Events("appVoice").Single().GetProperty("phase").GetString()); // não tentou carregar sozinho
+    }
+
+    [Fact]
+    public async Task Fala_sem_modelo_avisa_em_vez_de_sumir()
+    {
+        await Ask(1, "SendUtterance", Convert.ToBase64String(new byte[32000]), false);
+        Assert.Contains("não está pronto", Events("notice").Single().GetString());
     }
 
     public void Dispose()

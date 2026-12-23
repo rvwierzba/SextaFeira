@@ -1,5 +1,27 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.3.0] - 2026-12-23
+
+**Novo**
+- Ela ouve e fala no aplicativo, com a mesma voz da web e sem mandar o som para fora do celular. Na primeira vez, pede para baixar a voz e o ouvido (538 MB) e a permissão do microfone.
+- Legenda enquanto você fala, continuação sem repetir "Sexta-feira" e falar por cima para interromper, como na web.
+- "Copiar medidas" inclui o tempo até o primeiro som, a memória da voz e os quadros por segundo da esfera.
+
+**Mudança**
+- Esfera fluida. A lentidão era um limite nosso: 12 quadros por segundo enquanto ela pensava. Agora acompanha a tela do celular e muda de ritmo e cor aos poucos.
+- O microfone desliga quando você sai do aplicativo e volta quando você retorna.
+
+**Limitações:** o ouvido do celular é menor que o da web e erra mais nomes próprios. É só para uso não comercial, pela licença. Ainda faltam aprendizado, proibições, timers, lembretes e serviços conectados.
+
+**Na web**
+- A mesma esfera, com menos trabalho para o processador.
+- Correção: numa instalação nova, a conferência do ouvido brasileiro falhava e ela ficava com o Whisper. Quem já tinha o modelo não foi afetado.
+
+**Por dentro**
+- `AssistantSessionService` passou para a parte comum: web e aplicativo usam a mesma conversa por voz, agora com testes.
+- Todos os modelos de voz usam o `ModelDownloader`; `ModelPackage` e a dependência `SharpCompress` saíram.
+- O APK não fica mais na pasta do projeto: a versão oficial é a do GitHub.
+
 ## [Android 0.2.0] - 2026-12-22
 
 **Novo**

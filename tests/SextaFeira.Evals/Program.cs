@@ -18,7 +18,7 @@ var filter = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : "";
 
 if (Option("--ears") is { } ears) return await EarReport.RunAsync(ears.Split(','), Option("--folder") ?? "data/ouvido", args.Contains("--record"), args.Contains("--cut"));
 
-if (Option("--app") is { } port) return await AppBench.RunAsync(int.Parse(port), Option("--screen")!, Option("--engine")!, Option("--models")!, Option("--app-version") ?? "9.0.0");
+if (Option("--app") is { } port) return await AppBench.RunAsync(int.Parse(port), Option("--screen")!, Option("--engine")!, Option("--models")!, Option("--app-version") ?? "9.0.0", Option("--speech"), Option("--clips"));
 
 var settings = new FixedSettings(new AssistantSettings
 {

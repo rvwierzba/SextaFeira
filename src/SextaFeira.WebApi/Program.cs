@@ -4,6 +4,7 @@ using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Mcp;
+using SextaFeira.Infrastructure.Realtime;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.Infrastructure.Tools;
 using SextaFeira.Infrastructure.Voice;
@@ -121,7 +122,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<ErinomeVoice>());
 // ── Tempo real ────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<BrowserLocator>();
 builder.Services.AddSingleton<ILocator>(sp => sp.GetRequiredService<BrowserLocator>());
-builder.Services.AddSingleton<AssistantSessionService>();
+builder.Services.AddSingleton<IScreens, SignalRScreens>();
+builder.Services.AddSingleton(WebSession.Create);
 builder.Services.AddHostedService<ReminderWorker>();
 builder.Services.AddHostedService<BackgroundTaskWorker>();
 builder.Services.AddHostedService<ProgrammerAnnouncer>();

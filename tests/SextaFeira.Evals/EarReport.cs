@@ -19,8 +19,8 @@ internal static class EarReport
     public static async Task<int> RunAsync(string[] ears, string folder, bool record, bool cut)
     {
         var phrases = (await File.ReadAllLinesAsync(Path.Combine(folder, "frases.txt"))).Where(l => l.Trim().Length > 0).ToArray();
-        var models = ears.Select(e => (Name: Path.GetFileName(e.TrimEnd('/', '\\')), Ear: ParakeetSpeechToText.Load(e))).ToList();
-        if (record) await RecordAsync(phrases, folder, clip => models.Select(m => ParakeetSpeechToText.Decode(m.Ear, clip)).ToArray());
+        var models = ears.Select(e => (Name: Path.GetFileName(e.TrimEnd('/', '\\')), Ear: TransducerEar.Load(e))).ToList();
+        if (record) await RecordAsync(phrases, folder, clip => models.Select(m => TransducerEar.Decode(m.Ear, clip)).ToArray());
 
         var clips = Enumerable.Range(0, phrases.Length).Select(i => (Said: phrases[i], File: Path.Combine(folder, $"{i}.wav"))).Where(c => File.Exists(c.File)).ToList();
         var heard = new List<string[]>();
@@ -32,7 +32,7 @@ internal static class EarReport
             {
                 var samples = ReadWav(await File.ReadAllBytesAsync(file));
                 var sw = Stopwatch.StartNew();
-                texts.Add(cut ? string.Join(' ', Halves(samples).Select(h => ParakeetSpeechToText.Decode(ear, h))) : ParakeetSpeechToText.Decode(ear, samples));
+                texts.Add(cut ? string.Join(' ', Halves(samples).Select(h => TransducerEar.Decode(ear, h))) : TransducerEar.Decode(ear, samples));
                 seconds += sw.Elapsed.TotalSeconds;
                 audio += samples.Length / 16000.0;
                 var errors = Errors(said, texts[^1]);

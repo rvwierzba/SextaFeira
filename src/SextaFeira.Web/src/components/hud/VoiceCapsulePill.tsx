@@ -1,10 +1,10 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Mic, MicOff, Volume2 } from 'lucide-react';
 import { AgentVisualState } from '../3d/HologramCoreCanvas';
 
 interface VoiceCapsulePillProps {
   isListening: boolean;
-  audioLevel: number;
+  level: { readonly current: number };
   agentState: AgentVisualState;
   onToggleVoice: () => void;
   interimTranscript?: string;
@@ -12,7 +12,7 @@ interface VoiceCapsulePillProps {
 
 export const VoiceCapsulePill: React.FC<VoiceCapsulePillProps> = ({
   isListening,
-  audioLevel,
+  level,
   agentState,
   onToggleVoice,
   interimTranscript
@@ -20,6 +20,16 @@ export const VoiceCapsulePill: React.FC<VoiceCapsulePillProps> = ({
   const barCount = 18;
   const isSpeaking = agentState === 'SPEAKING';
   const isThinking = agentState === 'THINKING' || agentState === 'EXECUTING';
+  const moving = isListening || isSpeaking || isThinking;
+
+  // Só esta cápsula se redesenha com o volume; antes, era a tela inteira 16 vezes por segundo.
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [, setTick] = useState(0);
+  useEffect(() => {
+    if (!moving) { setAudioLevel(0); return; }
+    const t = window.setInterval(() => { setAudioLevel(level.current); setTick(n => n + 1); }, 80);
+    return () => clearInterval(t);
+  }, [moving, level]);
 
   return (
     <div

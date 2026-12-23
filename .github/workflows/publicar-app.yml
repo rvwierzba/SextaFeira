@@ -43,7 +43,7 @@ jobs:
       - name: Montar a tela
         if: steps.versao.outputs.nova == 'sim'
         working-directory: src/SextaFeira.Web
-        run: npm ci && npm run build -- --outDir "$GITHUB_WORKSPACE/data/apk/tela"
+        run: npm ci && npm run build -- --outDir "$RUNNER_TEMP/apk/tela"
 
       - name: Montar o ambiente
         if: steps.versao.outputs.nova == 'sim'
@@ -56,7 +56,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/cache" && printf '%s' "$CHAVE_DO_APP" | base64 -d > "$RUNNER_TEMP/cache/teste.keystore"
           docker run --rm -e CHAVE_ESPERADA=65c939f6ba9b79cbd6099378a64b421aa8a87ad00a294c0b45819bc3a158d0fa \
-            -v "$PWD:/repo:ro" -v "$PWD/data/apk/tela:/tela:ro" -v "$PWD/data/apk:/saida" -v "$ANDROID_HOME:/sdk" -v "$RUNNER_TEMP/cache:/cache" \
+            -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/apk/tela:/tela:ro" -v "$RUNNER_TEMP/apk:/saida" -v "$ANDROID_HOME:/sdk" -v "$RUNNER_TEMP/cache:/cache" \
             sexta-android bash /repo/src/SextaFeira.Android/ferramentas/gerar-apk.sh
 
       - name: Publicar
@@ -66,4 +66,4 @@ jobs:
           V: ${{ steps.versao.outputs.numero }}
         run: |
           awk -v v="$V" '/^## /{achou = index($0, "Android " v) > 0; next} achou' .agents/CHANGELOG.md > "$RUNNER_TEMP/novidades.md"
-          gh release create "android-v$V" data/apk/SextaFeira.apk --target "$GITHUB_SHA" --title "Sexta-feira para Android $V" --notes-file "$RUNNER_TEMP/novidades.md"
+          gh release create "android-v$V" "$RUNNER_TEMP/apk/SextaFeira.apk" --target "$GITHUB_SHA" --title "Sexta-feira para Android $V" --notes-file "$RUNNER_TEMP/novidades.md"

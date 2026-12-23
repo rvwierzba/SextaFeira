@@ -80,7 +80,7 @@ public class LocationTests
     [Theory]
     [InlineData("Но Google.", "No Google.")]
     [InlineData("Você está aí?", "Você está aí?")]
-    public void Letra_russa_vira_o_som_que_a_pessoa_disse(string heard, string text) => Assert.Equal(text, SextaFeira.Infrastructure.Voice.ParakeetSpeechToText.InLatin(heard));
+    public void Letra_russa_vira_o_som_que_a_pessoa_disse(string heard, string text) => Assert.Equal(text, SextaFeira.Infrastructure.Voice.TransducerEar.InLatin(heard));
 
     [Fact]
     public void O_aviso_da_pesquisa_nao_repete_a_fala_inteira() =>

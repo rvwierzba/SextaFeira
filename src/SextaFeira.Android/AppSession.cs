@@ -2,9 +2,10 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
-using SextaFeira.Application.Agent;
+using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
+using SextaFeira.Infrastructure.Realtime;
 using SextaFeira.Infrastructure.Storage;
 
 namespace SextaFeira.Android;
@@ -28,30 +29,32 @@ public interface IPhone
 /// <summary>
 /// Atende a tela no lugar do servidor da web: mesmos nomes de eventos e de pedidos, com o cérebro no próprio aparelho.
 /// </summary>
-public sealed class AppSession : IDisposable
+public sealed class AppSession : IScreens, IDisposable
 {
     private static readonly CultureInfo Br = new("pt-BR");
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-    private const string Device = "este-celular";
+    private const string Screen = "tela"; // só existe uma
 
-    /// <summary>O que a página pode carregar: só ela mesma e as fontes.</summary>
-    public const string PagePolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'";
+    /// <summary>O que a página pode carregar: só ela mesma e as fontes. O detector de voz é WebAssembly.</summary>
+    public const string PagePolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'";
 
     private readonly Brain _brain;
     private readonly IPhone _phone;
     private readonly Action<string> _send;
     private readonly CancellationTokenSource _life = new();
-    private readonly SemaphoreSlim _oneTurn = new(1, 1);
+    private readonly AssistantSessionService _talk;
     private readonly StringBuilder _report = new();
     private readonly List<EngineSpeed> _speeds = [];
-    private Conversation _conversation = FileConversationStore.CreateNew();
-    private CancellationTokenSource? _turn;
-    private Task _ahead = Task.CompletedTask;
+    private readonly List<string> _used = [];
+    private long _asked;
+    private TimeSpan? _spoke; // da fala entendida ao primeiro som da resposta
+    private AppModelState _speech = new("missing", 0, Brain.SpeechSize, 0, null);
     private AppModelState _model = new("loading", 0, Brain.Model.Size, 0, null);
     private AppUpdateState _update = new("none", "", 0, 0, null, null);
     private AppRelease? _release;
     private DateTime _checkedUpdateUtc;
-    private int _busyModel, _busyUpdate;
+    private int _busyModel, _busyUpdate, _busySpeech, _downloads;
+    private bool _mic;
 
     private sealed record AppModelState(string Phase, long Done, long Total, double Speed, string? Message);
     private sealed record AppUpdateState(string Phase, string Version, long Size, long Done, string? Notes, string? Message);
@@ -60,6 +63,8 @@ public sealed class AppSession : IDisposable
     public AppSession(Brain brain, IPhone phone, Action<string> send)
     {
         (_brain, _phone, _send) = (brain, phone, send);
+        _talk = new(this, () => brain.Agent, brain.Ear, brain.Voice, brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
+            open: (_, page) => { phone.Open(page.Url); return Task.FromResult(true); }, resumeLast: false);
         _brain.Measured += s => { lock (_speeds) _speeds.Add(s); };
         _report.AppendLine($"Sexta-feira {phone.Version}, {phone.Name}; núcleos: {brain.Cores.Threads} (máscara {brain.Cores.Mask}); modelo {Brain.Model.Name}");
     }
@@ -68,6 +73,10 @@ public sealed class AppSession : IDisposable
     {
         if (_brain.ModelReady) _ = LoadAsync();
         else AskToDownload(null);
+        if (!Brain.SpeechDownloaded) Speech("missing");
+        else if (File.Exists(LoadingSpeech)) Speech("error", "Da última vez, o aplicativo fechou enquanto carregava a voz. Pode ter faltado memória: feche outros aplicativos antes de tentar.");
+        else _ = LoadSpeechAsync();
+        _ = KeepReadAsync();
         _ = CheckUpdateAsync(quiet: true);
     }
 
@@ -86,7 +95,7 @@ public sealed class AppSession : IDisposable
         try
         {
             // Copia os textos já: a resposta roda depois, quando o pedido original não existe mais.
-            var args = doc.RootElement.GetProperty("args").EnumerateArray().Select(a => a.ValueKind == JsonValueKind.String ? a.GetString()! : "").ToArray();
+            var args = doc.RootElement.GetProperty("args").EnumerateArray().Select(a => a.ToString()).ToArray();
             var data = await HandleAsync(doc.RootElement.GetProperty("method").GetString()!, i => i < args.Length ? args[i] : "");
             _send(JsonSerializer.Serialize(new { id, data }, Json));
         }
@@ -98,25 +107,31 @@ public sealed class AppSession : IDisposable
         switch (method)
         {
             case "Register":
-                ShowConversation();
-                Emit("devices", new[] { new { deviceId = Device, name = _phone.Name, kind = "phone", micActive = false } });
+                await _talk.RegisterAsync(Screen, arg(0), arg(1), "phone");
                 Emit("appModel", _model);
+                Emit("appVoice", _speech);
                 Emit("appUpdate", _update);
                 return null;
-            case "SendText": _ = Task.Run(() => TurnAsync(arg(0))); return null;
-            case "Interrupt": _turn?.Cancel(); return null;
-            case "NewConversation": _turn?.Cancel(); Switch(FileConversationStore.CreateNew()); return null;
-            case "OpenConversation":
-                if (_brain.Conversations.Load(arg(0)) is not { } saved) return false;
-                _turn?.Cancel();
-                Switch(saved);
-                return true;
+            case "SendText": if (CanAnswer()) await _talk.HandleTextAsync(Screen, arg(0)); return null;
+            case "SpeechStarted": _talk.SpeechStarted(Screen); return null;
+            case "SendPartial": _ = Task.Run(() => _talk.HandlePartialAsync(Screen, Convert.FromBase64String(arg(0)))); return null;
+            case "SendUtterance": if (CanAnswer()) _ = Task.Run(() => _talk.HandleUtteranceAsync(Screen, Convert.FromBase64String(arg(0)), arg(1) == "True")); return null;
+            case "PlaybackFinished": _talk.PlaybackFinished(Screen); return null;
+            case "SetMicState":
+                Awake(mic: arg(0) == "True"); // com o microfone ligado, a tela apagando cortaria a conversa
+                await _talk.SetMicStateAsync(Screen, arg(0) == "True");
+                return null;
+            case "Interrupt": await _talk.InterruptAsync(); return null;
+            case "NewConversation": await _talk.NewConversationAsync(); return null;
+            case "OpenConversation": return await _talk.OpenConversationAsync(arg(0));
+            case "DownloadVoice": _ = Task.Run(DownloadSpeechAsync); return null;
+            case "LoadVoice": _ = Task.Run(LoadSpeechAsync); return null;
             case "DownloadModel": _ = Task.Run(DownloadModelAsync); return null;
             case "LoadModel": _ = Task.Run(LoadAsync); return null;
             case "CheckUpdate": return await CheckUpdateAsync(quiet: false);
             case "DownloadUpdate": _ = Task.Run(DownloadUpdateAsync); return null;
             case "InstallUpdate": InstallUpdate(); return null;
-            case "CopyReport": _phone.Copy(Report()); return "Medidas copiadas. As conversas não vão junto.";
+            case "CopyReport": _phone.Copy($"{Report()}{(arg(0) is { Length: > 0 and < 300 } screen ? $"tela: {screen}\n" : "")}"); return "Medidas copiadas. As conversas não vão junto.";
             case "AppInfo": return new { version = _phone.Version, model = Brain.Model.Name, userName = _brain.Settings.Current.UserName };
             case "SaveName":
                 var settings = JsonSettingsStore.Clone(_brain.Settings.Current);
@@ -124,7 +139,7 @@ public sealed class AppSession : IDisposable
                 await _brain.Settings.SaveAsync(settings, _life.Token);
                 return "Salvo.";
             case "Api": return Api(arg(0), arg(1));
-            default: return null; // o que é só da web: microfone, ajudante, localização do navegador
+            default: return null; // o que é só da web: ajudante, localização do navegador
         }
     }
 
@@ -134,80 +149,107 @@ public sealed class AppSession : IDisposable
         _ => new { status = 404, body = (object)new { error = "Isto ainda não existe no aplicativo." } },
     };
 
-    // ── Conversa ──────────────────────────────────────────────
+    // ── Conversa: a mesma da web (AssistantSessionService) ────
 
-    private void Switch(Conversation conversation) { _conversation = conversation; ShowConversation(); }
-
-    private void ShowConversation() => Emit("conversation", new
+    private bool CanAnswer()
     {
-        id = _conversation.Id, title = _conversation.Title,
-        messages = _conversation.All().Where(m => m.Role is Roles.User or Roles.Assistant && m.Content.Length > 0).Select(m => new { role = m.Role, text = m.Content }),
-    });
+        if (_model.Phase is "ready" or "reading") return true;
+        Emit("notice", "O modelo ainda não está pronto.");
+        return false;
+    }
 
-    private async Task TurnAsync(string text)
+    Task IScreens.OneAsync(string connectionId, string name, object? data, CancellationToken ct) => ((IScreens)this).AllAsync(name, data, ct);
+
+    Task IScreens.AllAsync(string name, object? data, CancellationToken ct)
     {
-        text = text.Trim();
-        if (text.Length == 0) return;
-        if (_model.Phase is not ("ready" or "reading")) { Emit("notice", "O modelo ainda não está pronto."); return; }
+        ct.ThrowIfCancellationRequested();
+        var json = JsonSerializer.SerializeToElement(data, Json);
+        Emit(name, json);
+        if (name == "tool" && json.GetProperty("phase").GetString() == "end") lock (_speeds) _used.Add(json.GetProperty("name").GetString()!);
+        if (name == "transcript" && json.GetProperty("accepted").GetBoolean()) lock (_speeds) { _speeds.Clear(); _used.Clear(); _asked = Stopwatch.GetTimestamp(); _spoke = null; }
+        if (name == "assistantAudio") lock (_speeds) _spoke ??= Stopwatch.GetElapsedTime(_asked);
+        if (name == "assistantDone")
+        {
+            if (json.TryGetProperty("totalMs", out var total)) Measure(json.GetProperty("ttftMs").GetDouble() / 1000, TimeSpan.FromMilliseconds(total.GetDouble()));
+            if (_brain.ServerProcess == null && _model.Phase is "ready" or "reading") // o Android fecha o motor quando falta memória
+            {
+                _report.AppendLine("o motor fechou").AppendLine(_brain.ServerLog);
+                Emit("notice", "O motor fechou, talvez por falta de memória. Vou carregar de novo.");
+                _ = Task.Run(LoadAsync);
+            }
+        }
+        return Task.CompletedTask;
+    }
 
-        _turn?.Cancel(); // uma fala nova toma o lugar da resposta em andamento
-        await _oneTurn.WaitAsync(_life.Token);
-        var turnId = Guid.NewGuid().ToString("N")[..8];
-        var conversation = _conversation;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
-        _turn = cts;
-        var used = new List<string>();
+    /// <summary>Lê adiantado de novo quando a última leitura foi interrompida por uma fala.</summary>
+    private async Task KeepReadAsync()
+    {
         try
         {
-            Emit("transcript", new { deviceId = Device, deviceName = "", text, accepted = true });
-            Emit("state", new { state = "THINKING", detail = _model.Phase == "reading" ? "Terminando de ler as instruções..." : "Pensando...", deviceId = Device });
-            try { await _ahead.WaitAsync(cts.Token); } catch (Exception) when (!cts.IsCancellationRequested) { }
-            lock (_speeds) _speeds.Clear();
-            var watch = Stopwatch.StartNew();
-            var first = -1.0;
-            await foreach (var e in _brain.AskAsync(conversation, text, cts.Token))
-                switch (e)
-                {
-                    case AgentStatus s: Emit("state", new { state = s.State, detail = s.Detail, deviceId = Device }); break;
-                    case AgentTextDelta d:
-                        if (first < 0) first = watch.Elapsed.TotalSeconds;
-                        Emit("assistantDelta", new { turnId, text = d.Text });
-                        break;
-                    case AgentToolStarted t: used.Add(t.Name); break;
-                    case AgentToolFinished t:
-                        Emit("tool", new { turnId, name = t.Name, label = ConversationAgent.Working(t.Name).TrimEnd('.'), phase = "end", ok = t.Success, preview = t.Preview, ms = t.ElapsedMs });
-                        break;
-                    case AgentApprovalRequested a:
-                        Emit("approval", new { a.Request.Action, a.Request.Details, choices = a.Request.Choice?.Options.Select(o => o.Label) });
-                        break;
-                    case AgentShow show:
-                        _phone.Open(show.Url);
-                        Emit("page", new { url = show.Url, title = show.Title, opened = true });
-                        break;
-                    case AgentIgnored: Emit("notForMe", new { turnId, text, targetDeviceId = Device }); break;
-                    case AgentTurnCompleted done:
-                        Emit("assistantDone", new { turnId, text = done.Text, engine = "celular", model = done.Model, ttftMs = done.TimeToFirstTokenMs, totalMs = Math.Round(watch.Elapsed.TotalMilliseconds), targetDeviceId = Device, audioCount = 0 });
-                        break;
-                }
-            _brain.Conversations.Save(conversation);
-            Measure(first, watch.Elapsed, used);
-            _ahead = Task.Run(async () => { try { await _brain.ReadAheadAsync(conversation, _life.Token); } catch (Exception) { } });
-        }
-        catch (Exception ex)
-        {
-            if (ex is not OperationCanceledException)
+            while (true)
             {
-                Note("responder", ex);
-                Emit("notice", _brain.ServerProcess == null ? "O motor fechou, talvez por falta de memória. Vou carregar de novo." : "Deu um erro ao responder. Tente outra vez.");
-                if (_brain.ServerProcess == null) _ = Task.Run(LoadAsync);
+                await Task.Delay(TimeSpan.FromSeconds(3), _life.Token);
+                if (_model.Phase == "ready" && _talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
             }
-            Emit("assistantDone", new { turnId, text = "", cancelled = true, targetDeviceId = Device, audioCount = 0 });
         }
-        finally
+        catch (OperationCanceledException) { }
+    }
+
+    // ── Voz e ouvido ──────────────────────────────────────────
+
+    private void Speech(string phase, string? message = null, long? done = null, double speed = 0) =>
+        Emit("appVoice", _speech = new(phase, done ?? Brain.SpeechDone, Brain.SpeechSize, speed, message));
+
+    private async Task DownloadSpeechAsync()
+    {
+        if (Interlocked.Exchange(ref _busySpeech, 1) == 1) return;
+        try
         {
-            if (_turn == cts) _turn = null;
-            _oneTurn.Release();
+            var missing = Brain.SpeechSize - Brain.SpeechDone;
+            if (_phone.FreeDisk < missing + 300_000_000) { Speech("missing", $"Falta espaço: libere {(missing + 300_000_000 - _phone.FreeDisk) / 1e9:0.0} GB."); return; }
+            Awake(download: +1);
+            try
+            {
+                Speech("downloading");
+                var (watch, first) = (Stopwatch.StartNew(), -1L);
+                await _brain.DownloadSpeechAsync(done =>
+                {
+                    if (first < 0) first = done;
+                    Speech("downloading", done: done, speed: (done - first) / Math.Max(1, watch.Elapsed.TotalSeconds));
+                }, _life.Token);
+            }
+            finally { Awake(download: -1); }
         }
+        catch (OperationCanceledException) { return; }
+        catch (Exception ex) { Note("baixar a voz", ex); Speech("missing", Plain(ex)); return; }
+        finally { _busySpeech = 0; }
+        await LoadSpeechAsync();
+    }
+
+    private async Task LoadSpeechAsync()
+    {
+        if (Interlocked.Exchange(ref _busySpeech, 1) == 1) return;
+        try
+        {
+            Speech("loading");
+            await File.WriteAllTextAsync(LoadingSpeech, "");
+            var (watch, before) = (Stopwatch.StartNew(), _phone.FreeMemoryMb);
+            await Task.Run(_brain.Ear.Load);
+            var ear = watch.Elapsed;
+            await Task.Run(_brain.Voice.Load);
+            _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
+            Speech("ready");
+        }
+        catch (Exception ex) { Note("carregar a voz", ex); Speech("error", "Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo."); }
+        finally { File.Delete(LoadingSpeech); _busySpeech = 0; }
+    }
+
+    /// <summary>Existe só durante o carregamento. Se sobrou, o Android fechou o aplicativo no meio: carregar sozinho de novo viraria um ciclo.</summary>
+    private static string LoadingSpeech => Path.Combine(DataPaths.Root, "carregando-voz");
+
+    private void Awake(int download = 0, bool? mic = null)
+    {
+        lock (_report) { _downloads += download; _mic = mic ?? _mic; _phone.KeepAwake(_downloads > 0 || _mic); }
     }
 
     // ── Modelo ────────────────────────────────────────────────
@@ -220,11 +262,13 @@ public sealed class AppSession : IDisposable
     private async Task DownloadModelAsync()
     {
         if (Interlocked.Exchange(ref _busyModel, 1) == 1) return;
+        var awake = false;
         try
         {
             var missing = Brain.Model.Size - ModelDownloader.Downloaded(Brain.Model, _brain.ModelFolder);
             if (_phone.FreeDisk < missing + 300_000_000) { AskToDownload($"Falta espaço: libere {(missing + 300_000_000 - _phone.FreeDisk) / 1e9:0.0} GB."); return; }
-            _phone.KeepAwake(true);
+            Awake(download: +1);
+            awake = true;
             Model("downloading");
             var (watch, first) = (Stopwatch.StartNew(), -1L);
             await _brain.DownloadAsync(new Direct(done =>
@@ -235,7 +279,7 @@ public sealed class AppSession : IDisposable
         }
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { Note("baixar o modelo", ex); AskToDownload(Plain(ex)); return; }
-        finally { _phone.KeepAwake(false); _busyModel = 0; }
+        finally { if (awake) Awake(download: -1); _busyModel = 0; }
         await LoadAsync();
     }
 
@@ -249,8 +293,11 @@ public sealed class AppSession : IDisposable
             await _brain.StartAsync(_life.Token);
             _report.AppendLine($"carregar: {Seconds(_brain.LoadTime)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; motor {_phone.MemoryOfMb(_brain.ServerProcess)} MB");
             Model("reading", "Lendo as instruções. É só na abertura; já pode escrever.");
-            _ahead = _brain.ReadAheadAsync(_conversation, _life.Token);
-            await _ahead;
+            while (!await _talk.PrefetchAsync(_life.Token)) // quem fala tem a vez; a leitura continua depois
+            {
+                if (_brain.ServerProcess == null) throw new InvalidOperationException("O motor fechou enquanto lia as instruções.");
+                await Task.Delay(500, _life.Token);
+            }
             _report.AppendLine($"ler as instruções: {Seconds(watch.Elapsed - _brain.LoadTime)}");
             Model("ready", "Pronta. O modelo roda neste celular.");
         }
@@ -325,12 +372,17 @@ public sealed class AppSession : IDisposable
 
     // ── Medidas: nunca o que foi dito ─────────────────────────
 
-    private void Measure(double first, TimeSpan total, List<string> used)
+    private void Measure(double first, TimeSpan total)
     {
-        string speeds;
-        lock (_speeds) speeds = string.Join(" + ", _speeds.Select(s => $"leu {s.ReadTokens} a {s.ReadPerSecond.ToString("0", Br)}/s, escreveu {s.WrittenTokens} a {s.WrittenPerSecond.ToString("0.0", Br)}/s"));
-        _report.AppendLine($"1ª palavra {first.ToString("0.0", Br)} s, tudo {Seconds(total)}; {(speeds.Length > 0 ? speeds : "sem o modelo")}; motor {_phone.MemoryOfMb(_brain.ServerProcess)} MB, livre {_phone.FreeMemoryMb} MB"
-            + (used.Count > 0 ? $" [{string.Join(", ", used)}]" : ""));
+        string speeds, used;
+        TimeSpan? spoke;
+        lock (_speeds)
+        {
+            speeds = string.Join(" + ", _speeds.Select(s => $"leu {s.ReadTokens} a {s.ReadPerSecond.ToString("0", Br)}/s, escreveu {s.WrittenTokens} a {s.WrittenPerSecond.ToString("0.0", Br)}/s"));
+            (used, spoke) = (string.Join(", ", _used), _spoke);
+        }
+        _report.AppendLine($"1ª palavra {first.ToString("0.0", Br)} s, {(spoke is { } s ? $"1º som {Seconds(s)}, " : "")}tudo {Seconds(total)}; {(speeds.Length > 0 ? speeds : "sem o modelo")}; motor {_phone.MemoryOfMb(_brain.ServerProcess)} MB, livre {_phone.FreeMemoryMb} MB"
+            + (used.Length > 0 ? $" [{used}]" : ""));
     }
 
     private void Note(string where, Exception ex) => _report.AppendLine($"erro ao {where}: {ex.GetType().Name}: {ex.Message}").AppendLine(_brain.ServerLog);

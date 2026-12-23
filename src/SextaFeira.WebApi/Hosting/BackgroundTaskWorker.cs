@@ -1,6 +1,7 @@
 using SextaFeira.Application.Agent;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.WebApi.Realtime;
+using SextaFeira.Infrastructure.Realtime;
 
 namespace SextaFeira.WebApi.Hosting;
 

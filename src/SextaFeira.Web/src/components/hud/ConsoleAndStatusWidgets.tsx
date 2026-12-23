@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { Mic, MicOff, Send, Square, Wrench, EarOff, AlertTriangle, User, Sparkles } from 'lucide-react';
 import { AgentVisualState } from '../3d/HologramCoreCanvas';
-import { isApp } from '../../lib/core';
 import type { ConversationInfo, LogEntry } from '../../hooks/useAssistant';
 
 interface ConversationLogProps {
@@ -138,14 +137,14 @@ export const HudStatusBar: React.FC<HudStatusBarProps> = ({
       </div>
 
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        {!isApp && <button onClick={onToggleVoice} title={micOn ? 'Desligar microfone' : 'Ligar microfone'} style={{
+        <button onClick={onToggleVoice} aria-pressed={micOn} title={micOn ? 'Desligar microfone' : 'Ligar microfone'} style={{
           background: micOn ? 'rgba(0, 255, 136, 0.2)' : 'rgba(0, 240, 255, 0.1)',
           border: `1px solid ${micOn ? 'var(--hud-green)' : 'var(--hud-cyan)'}`, color: '#fff', padding: '8px 12px', borderRadius: 4,
           cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 6, fontFamily: 'var(--hud-font-orbitron)', fontSize: '0.7rem', whiteSpace: 'nowrap',
         }}>
           {micOn ? <Mic size={16} color="#00ff88" className="hud-pulse-glow" /> : <MicOff size={16} color="#00f0ff" />}
           <span className="hud-hide-mobile">{micOn ? 'MICROFONE LIGADO' : 'LIGAR MICROFONE'}</span>
-        </button>}
+        </button>
 
         {busy && (
           <button onClick={onInterrupt} title="Parar" style={{

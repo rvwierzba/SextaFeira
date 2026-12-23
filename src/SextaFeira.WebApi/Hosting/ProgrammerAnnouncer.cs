@@ -3,6 +3,7 @@ using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Tools;
 using SextaFeira.WebApi.Realtime;
+using SextaFeira.Infrastructure.Realtime;
 
 namespace SextaFeira.WebApi.Hosting;
 

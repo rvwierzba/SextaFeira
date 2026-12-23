@@ -5,7 +5,7 @@ import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
 import { getDevice } from '../lib/device';
 import { CONNECTED, connectCore, isApp, type Hub } from '../lib/core';
-import type { AppModel, AppUpdate } from '../components/hud/AppCards';
+import type { AppDownload, AppUpdate } from '../components/hud/AppCards';
 import { takeCompanionKey } from '../lib/companionKey';
 import type { ApprovalInfo } from '../components/hud/ApprovalCard';
 import type { ProgrammerView } from '../components/hud/ProgrammerCard';
@@ -43,7 +43,6 @@ export function useAssistant() {
   const [statusText, setStatusText] = useState('Conectando ao núcleo...');
   const [micOn, setMicOn] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
-  const [level, setLevel] = useState(0);
   const [lastUser, setLastUser] = useState('');
   const [partial, setPartial] = useState(''); // o que está sendo dito agora
   const [assistantText, setAssistantText] = useState('');
@@ -61,7 +60,10 @@ export function useAssistant() {
   const [programmerOpen, setProgrammerOpen] = useState(false);
   const seenCode = useRef<string | null>(null); // o que o cartão já mostrou, para abrir só com novidade
   const [settingsVersion, setSettingsVersion] = useState(0);
-  const [appModel, setAppModel] = useState<AppModel | null>(null);    // só no aplicativo
+  const [appModel, setAppModel] = useState<AppDownload | null>(null);    // só no aplicativo
+  const [appVoice, setAppVoice] = useState<AppDownload | null>(null);
+  const [askVoice, setAskVoice] = useState(isApp); // mostrar o pedido de baixar a voz
+  const voiceRef = useRef<AppDownload | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
 
@@ -72,6 +74,7 @@ export function useAssistant() {
   const currentTurnRef = useRef<string | null>(null);
   const micLevelRef = useRef(0);
   const speakLevelRef = useRef(0);
+  const level = useRef({ get current() { return Math.max(micLevelRef.current, speakLevelRef.current); } }).current; // microfone ou fala, para a esfera
 
   const pushLog = useCallback((e: Omit<LogEntry, 'id'>) => {
     setLog(prev => [...prev.slice(-80), { ...e, id: uid() }]);
@@ -94,12 +97,6 @@ export function useAssistant() {
       },
     });
   }
-
-  // Nível combinado (microfone ou fala) para animar a esfera, sem re-render a cada frame de áudio.
-  useEffect(() => {
-    const t = window.setInterval(() => setLevel(Math.max(micLevelRef.current, speakLevelRef.current)), 60);
-    return () => clearInterval(t);
-  }, []);
 
   const refreshBrain = useCallback(async () => {
     try {
@@ -203,7 +200,12 @@ export function useAssistant() {
       if (v.setup || (before !== null && news !== before && news !== '')) setProgrammerOpen(true);
     });
     hub.on('connectService', (id: string) => setConnecting(id));
-    hub.on('appModel', (m: AppModel) => {
+    hub.on('appVoice', (v: AppDownload) => {
+      if (v.phase === 'ready' && voiceRef.current && voiceRef.current.phase !== 'ready' && !busyRef.current && !micRef.current?.active) setStatusText('Voz pronta. Toque no microfone para conversar.');
+      voiceRef.current = v;
+      setAppVoice(v);
+    });
+    hub.on('appModel', (m: AppDownload) => {
       setAppModel(m);
       if ((m.phase === 'reading' || m.phase === 'ready') && m.message && !busyRef.current) setStatusText(m.message);
     });
@@ -265,6 +267,11 @@ export function useAssistant() {
   // ── Microfone ───────────────────────────────────────────────────────────
   const startMic = useCallback(async () => {
     setMicError(null);
+    if (isApp && voiceRef.current?.phase !== 'ready') {
+      setAskVoice(true); // falta baixar, ou está baixando: o cartão mostra
+      if (voiceRef.current?.phase === 'loading') setStatusText('Carregando a voz. Só um instante...');
+      return;
+    }
     speakerRef.current?.unlock();
     if (!micRef.current) {
       micRef.current = new VoiceCapture({
@@ -294,7 +301,7 @@ export function useAssistant() {
       setStatusText('Ouvindo. Diga "Sexta-Feira" para chamar.');
       hubRef.current?.invoke('SetMicState', true).catch(() => {});
     } catch (e: any) {
-      const msg = e?.name === 'NotAllowedError' ? 'Permissão do microfone negada.' : (e?.message ?? String(e));
+      const msg = e?.name === 'NotAllowedError' ? isApp ? 'O microfone está bloqueado. Libere em Configurações do Android, Aplicativos, Sexta-feira, Permissões.' : 'Permissão do microfone negada.' : (e?.message ?? String(e));
       setMicError(msg);
       setStatusText(msg);
     }
@@ -308,6 +315,18 @@ export function useAssistant() {
     setStatusText('Microfone desligado.');
     hubRef.current?.invoke('SetMicState', false).catch(() => {});
   }, []);
+
+  // No celular, sair do aplicativo desliga o microfone; voltar liga de novo, se estava ligado. Ela termina de falar: "pesquisa X" abre o Google por cima.
+  useEffect(() => {
+    if (!isApp) return;
+    let resume = false;
+    const change = () => {
+      if (document.hidden) { resume = micRef.current?.active ?? false; if (resume) stopMic(); }
+      else if (resume) { resume = false; void startMic(); }
+    };
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
+  }, [startMic, stopMic]);
 
   const toggleMic = useCallback(() => (micRef.current?.active ? stopMic() : startMic()), [startMic, stopMic]);
 
@@ -337,6 +356,6 @@ export function useAssistant() {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
-    appModel, appUpdate, setAppUpdate, callApp,
+    appModel, appVoice, askVoice, setAskVoice, appUpdate, setAppUpdate, callApp,
   };
 }

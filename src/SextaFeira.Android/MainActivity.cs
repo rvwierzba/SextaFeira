@@ -67,8 +67,10 @@ public sealed class MainActivity : Activity, IPhone
         s.AllowFileAccess = false;
         s.AllowContentAccess = false;
         s.SetGeolocationEnabled(false);
+        s.MediaPlaybackRequiresUserGesture = false; // ela responde por voz sem precisar de um toque a cada vez
         s.UserAgentString += $" SextaFeiraApp/{Version}";
         _web.SetWebViewClient(new ScreenFiles(this));
+        _web.SetWebChromeClient(new Microphone(this));
         _root.AddView(_web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         _web.LoadUrl(Origin + "/index.html");
     }
@@ -97,13 +99,14 @@ public sealed class MainActivity : Activity, IPhone
             if (request?.Url is not { } url || url.Host != Host) return null;
             var path = (url.Path ?? "").TrimStart('/');
             var headers = new Dictionary<string, string> { ["Content-Security-Policy"] = AppSession.PagePolicy, ["Cache-Control"] = "no-store" };
-            try { return new WebResourceResponse(TypeOf(path), "utf-8", 200, "OK", headers, activity.Assets!.Open("tela/" + path)); }
+            var type = TypeOf(path);
+            try { return new WebResourceResponse(type, type.StartsWith("text/", StringComparison.Ordinal) ? "utf-8" : null, 200, "OK", headers, activity.Assets!.Open("tela/" + path)); }
             catch (Java.IO.IOException) { return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new MemoryStream()); }
         }
 
         private static string TypeOf(string path) => System.IO.Path.GetExtension(path) switch
         {
-            ".html" => "text/html", ".js" or ".mjs" => "text/javascript", ".css" => "text/css", ".svg" => "image/svg+xml", ".png" => "image/png", _ => "application/octet-stream",
+            ".html" => "text/html", ".js" or ".mjs" => "text/javascript", ".css" => "text/css", ".svg" => "image/svg+xml", ".png" => "image/png", ".wasm" => "application/wasm", _ => "application/octet-stream",
         };
 
         public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
@@ -123,6 +126,33 @@ public sealed class MainActivity : Activity, IPhone
             activity.ShowScreen();
             return true;
         }
+    }
+
+    // ── Microfone ─────────────────────────────────────────────
+
+    private const int AskMicrophone = 1;
+    private PermissionRequest? _waitingMicrophone;
+
+    /// <summary>A página só recebe o microfone, só ela, e só com a permissão que a pessoa deu ao aplicativo no Android.</summary>
+    private sealed class Microphone(MainActivity activity) : WebChromeClient
+    {
+        public override void OnPermissionRequest(PermissionRequest? request) => activity.RunOnUiThread(() =>
+        {
+            if (request == null) return;
+            if (request.Origin?.Host != ScreenFiles.Host || request.GetResources() is not [PermissionRequest.ResourceAudioCapture]) { request.Deny(); return; }
+            if (activity.CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) == Permission.Granted) { request.Grant([PermissionRequest.ResourceAudioCapture]); return; }
+            activity._waitingMicrophone?.Deny();
+            activity._waitingMicrophone = request;
+            activity.RequestPermissions([global::Android.Manifest.Permission.RecordAudio], AskMicrophone);
+        });
+    }
+
+    public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
+    {
+        base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != AskMicrophone || _waitingMicrophone is not { } request) return;
+        _waitingMicrophone = null;
+        if (grantResults is [Permission.Granted]) request.Grant([PermissionRequest.ResourceAudioCapture]); else request.Deny();
     }
 
     /// <summary>A partir do Android 15 a tela vai até as bordas: sem isto, o teclado cobriria o campo de texto.</summary>

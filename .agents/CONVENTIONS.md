@@ -2,7 +2,7 @@
 
 ## Uma mudança, todas as versões
 
-Regra do usuário (22/12/2026), para pessoas e agentes: **toda implementação vale para todos os clientes**. Hoje existe a versão web/servidor (computador, tablet e navegador do celular); o aplicativo de celular está planejado (Etapa 8 do [ROADMAP.md](ROADMAP.md)).
+Regra do usuário (22/12/2026), para pessoas e agentes: **toda implementação vale para todos os clientes**. Hoje existem a versão web/servidor (computador, tablet e navegador do celular) e o aplicativo Android (Etapa 8 do [ROADMAP.md](ROADMAP.md)).
 
 - O que ela sabe fazer fica em `Domain` e `Application`, sem depender de Docker, servidor, Windows ou navegador. O que muda de aparelho para aparelho fica atrás de uma interface de `Domain` (`IChatEngine`, `ISpeechToText`, `ITextToSpeech`, `IComputerBridge`...).
 - A tela é uma só (`SextaFeira.Web`), feita primeiro para o celular. Não crie uma segunda tela para o mesmo recurso.

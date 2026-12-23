@@ -472,6 +472,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 /* ── Aplicativo Android ── */
 /* O desfoque atrás dos painéis é refeito a cada quadro da esfera: caro demais num celular que também roda o modelo. */
 .in-app * { backdrop-filter: none !important; }
+.in-app .hud-pulse-glow { animation: none; }
+.in-app .hud-setup-card { background: #040e1e; } /* sem o desfoque, o texto de trás aparecia */
 .hud-progress { width: 100%; height: 10px; accent-color: #00f0ff; margin: 4px 0 12px; }
 .hud-update-bar {
   position: absolute; top: 64px; left: 12px; right: 12px; z-index: 45; padding: 10px 12px;

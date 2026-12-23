@@ -27,7 +27,7 @@ public class SpokenPiecesTests
     [InlineData("Ler os meus últimos e<unk>mails.", "Ler os meus últimos e-mails.")]
     [InlineData("Oi <unk>.", "Oi.")]
     [InlineData("<unk>", "")]
-    public void Simbolo_desconhecido_nao_aparece(string heard, string expected) => Assert.Equal(expected, ParakeetSpeechToText.Clean(heard));
+    public void Simbolo_desconhecido_nao_aparece(string heard, string expected) => Assert.Equal(expected, TransducerEar.Clean(heard));
 
     [Fact]
     public void Modelo_de_outro_formato_e_recusado() => Assert.Throws<InvalidDataException>(() => TransducerSplit.Split([0x3A, 0x00]));

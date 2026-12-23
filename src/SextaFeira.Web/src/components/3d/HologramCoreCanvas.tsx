@@ -1,26 +1,22 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { isApp } from '../../lib/core';
+import { countFrame } from '../../lib/frames';
 
 export type AgentVisualState = 'IDLE' | 'LISTENING' | 'THINKING' | 'SPEAKING' | 'EXECUTING';
 
 interface HologramCoreCanvasProps {
   state: AgentVisualState;
-  audioLevel?: number; // 0.0 to 1.0 from microphone or TTS
+  level: { readonly current: number }; // 0 a 1, do microfone ou da fala. Lido a cada quadro, sem redesenhar a tela
 }
 
-export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, audioLevel = 0 }) => {
+export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, level }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const stateRef = useRef(state);
-  const audioLevelRef = useRef(audioLevel);
 
   useEffect(() => {
     stateRef.current = state;
   }, [state]);
-
-  useEffect(() => {
-    audioLevelRef.current = audioLevel;
-  }, [audioLevel]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -42,35 +38,20 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
     const numPoints = 1600;
     const baseRadius = 1.65;
     const positions = new Float32Array(numPoints * 3);
-    const originalPositions = new Float32Array(numPoints * 3);
-    const pointPhis = new Float32Array(numPoints);
-    const pointThetas = new Float32Array(numPoints);
-
+    const angles = new Float32Array(numPoints * 2);
     const goldenRatio = (1 + Math.sqrt(5)) / 2;
 
     for (let i = 0; i < numPoints; i++) {
       // Golden Spiral / Fibonacci sphere distribution
-      const theta = 2 * Math.PI * i / goldenRatio;
+      const theta = (2 * Math.PI * i / goldenRatio) % (2 * Math.PI);
       const phi = Math.acos(1 - 2 * (i + 0.5) / numPoints);
-
-      const x = baseRadius * Math.sin(phi) * Math.cos(theta);
-      const y = baseRadius * Math.sin(phi) * Math.sin(theta);
-      const z = baseRadius * Math.cos(phi);
-
-      positions[i * 3] = x;
-      positions[i * 3 + 1] = y;
-      positions[i * 3 + 2] = z;
-
-      originalPositions[i * 3] = x;
-      originalPositions[i * 3 + 1] = y;
-      originalPositions[i * 3 + 2] = z;
-
-      pointPhis[i] = phi;
-      pointThetas[i] = theta;
+      positions.set([baseRadius * Math.sin(phi) * Math.cos(theta), baseRadius * Math.sin(phi) * Math.sin(theta), baseRadius * Math.cos(phi)], i * 3);
+      angles.set([theta, phi], i * 2);
     }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('angles', new THREE.BufferAttribute(angles, 2));
 
     // Create crisp round circular texture for points
     const canvas = document.createElement('canvas');
@@ -98,6 +79,13 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
       blending: THREE.AdditiveBlending,
       depthWrite: false
     });
+    // A onda é calculada pela placa de vídeo: o processador fica livre para o modelo, e a esfera não disputa com ele.
+    const motion = { uSize: { value: 0.015 }, uTurn: { value: 0 }, uRise: { value: 0 } };
+    material.onBeforeCompile = shader => {
+      Object.assign(shader.uniforms, motion);
+      shader.vertexShader = 'attribute vec2 angles;\nuniform float uSize, uTurn, uRise;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+        'vec3 transformed = position * (1.0 + sin(angles.x * 4.0 + uTurn) * cos(angles.y * 3.0 - uRise) * uSize);');
+    };
 
     const pointCloud = new THREE.Points(geometry, material);
     scene.add(pointCloud);
@@ -141,84 +129,58 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
     };
     window.addEventListener('mousemove', handleMouseMove);
 
-    // Animation Loop
-    let animationFrameId: number;
-    let clock = new THREE.Clock();
-    let last = 0;
+    // ── Animação ──
+    // Ritmo, tamanho da onda e cor vão aos poucos de um estado para o outro. Trocar de uma vez dava um tranco.
+    const now = { wave: 0.015, pace: 1.5, spin: 0.08, audio: 0, color: new THREE.Color(0xf0faff) };
+    const goal = new THREE.Color();
+    let animationFrameId = 0;
+    let last = performance.now();
+    let time = 0;
+    let slow = 0;
 
-    const animate = () => {
+    const animate = (at: number) => {
       animationFrameId = requestAnimationFrame(animate);
+      const passed = (at - last) / 1000;
+      if (isApp && passed < 0.0105) return; // telas de 120 Hz: a metade já é fluida e gasta menos bateria
+      last = at;
       const currentState = stateRef.current;
-      const elapsedTime = clock.getElapsedTime();
-      const passed = elapsedTime - last;
-      // No celular, o modelo e a esfera dividem o mesmo processador: enquanto ela pensa, a esfera anda mais devagar.
-      if (isApp && passed < (currentState === 'THINKING' || currentState === 'EXECUTING' ? 0.08 : 0.03)) return;
-      last = elapsedTime;
-      const currentAudio = audioLevelRef.current;
+      countFrame(currentState, passed);
+      const dt = Math.min(Math.max(passed, 0), 0.05); // depois de uma parada, continua de onde estava em vez de saltar
+      time += dt;
 
-      // Base rotation: Calm, slow, and hypnotic (does NOT spin wildly when user is silent)
-      let rotationSpeedY = 0.08;
-      let rotationSpeedX = 0.04;
-      let waveAmplitude = 0.015; // very subtle breathing when IDLE
-      let waveFrequency = 1.5;
-
-      if (currentState === 'LISTENING') {
-        rotationSpeedY = 0.12;
-        waveAmplitude = 0.03 + (currentAudio * 0.38);
-        waveFrequency = 3.5;
-        material.color.setHex(0xe8fcff); // brighter pure white-cyan
-      } else if (currentState === 'THINKING' || currentState === 'EXECUTING') {
-        rotationSpeedY = 0.25;
-        waveAmplitude = 0.06 + Math.sin(elapsedTime * 6) * 0.03;
-        waveFrequency = 5.0;
-        material.color.setHex(0xffea9f); // gold-white pulse
-      } else if (currentState === 'SPEAKING') {
-        rotationSpeedY = 0.14;
-        waveAmplitude = 0.04 + (currentAudio * 0.45);
-        waveFrequency = 4.0;
-        material.color.setHex(0xffffff); // pure crisp white
-      } else {
-        // IDLE: peaceful and minimal
-        material.color.setHex(0xf0faff);
+      // Celular sem folga: diminui a resolução da esfera, nunca a fluidez.
+      if (isApp && passed < 0.5) {
+        slow = slow * 0.97 + passed * 0.03;
+        if (slow > 0.021 && time > 3 && renderer.getPixelRatio() > 1) { renderer.setPixelRatio(renderer.getPixelRatio() - 0.25); slow = 0; }
       }
 
-      // Rotate point cloud gently
-      pointCloud.rotation.y += rotationSpeedY * Math.min(passed, 0.1);
-      pointCloud.rotation.x = Math.sin(elapsedTime * 0.2) * 0.08;
+      const busy = currentState === 'THINKING' || currentState === 'EXECUTING';
+      const heard = currentState === 'LISTENING' || currentState === 'SPEAKING' ? level.current : 0;
+      const ease = 1 - Math.exp(-dt * 5);
+      now.audio += (heard - now.audio) * (1 - Math.exp(-dt * 14));
+      const [spin, wave, pace, color] = busy ? [0.25, 0.06, 5, 0xffea9f]
+        : currentState === 'LISTENING' ? [0.12, 0.03, 3.5, 0xe8fcff]
+        : currentState === 'SPEAKING' ? [0.14, 0.04, 4, 0xffffff] : [0.08, 0.015, 1.5, 0xf0faff];
+      now.spin += (spin - now.spin) * ease;
+      now.wave += (wave + (busy ? Math.sin(time * 6) * 0.03 : 0) - now.wave) * ease;
+      now.pace += (pace - now.pace) * ease;
+      now.color.lerp(goal.setHex(color), ease);
+      material.color.copy(now.color);
 
-      // Deform points organically
-      const posAttr = geometry.attributes.position;
-      const posArray = posAttr.array as Float32Array;
+      motion.uSize.value = now.wave + now.audio * 0.42;
+      motion.uTurn.value = (motion.uTurn.value + now.pace * dt) % (Math.PI * 2);
+      motion.uRise.value = (motion.uRise.value + now.pace * 0.8 * dt) % (Math.PI * 2);
+      pointCloud.rotation.y += now.spin * dt;
+      pointCloud.rotation.x = Math.sin(time * 0.2) * 0.08;
 
-      for (let i = 0; i < numPoints; i++) {
-        const phi = pointPhis[i];
-        const theta = pointThetas[i];
-
-        const ox = originalPositions[i * 3];
-        const oy = originalPositions[i * 3 + 1];
-        const oz = originalPositions[i * 3 + 2];
-
-        // Harmonic spherical soundwave deformation
-        const harmonicWave = Math.sin(theta * 4 + elapsedTime * waveFrequency) *
-          Math.cos(phi * 3 - elapsedTime * (waveFrequency * 0.8));
-
-        const displacement = 1.0 + (harmonicWave * waveAmplitude);
-
-        posArray[i * 3] = ox * displacement;
-        posArray[i * 3 + 1] = oy * displacement;
-        posArray[i * 3 + 2] = oz * displacement;
-      }
-      posAttr.needsUpdate = true;
-
-      // Soft camera parallax lerp
-      camera.position.x = THREE.MathUtils.lerp(camera.position.x, mouseX, 0.05);
-      camera.position.y = THREE.MathUtils.lerp(camera.position.y, -mouseY, 0.05);
+      const follow = 1 - Math.exp(-dt * 3);
+      camera.position.x = THREE.MathUtils.lerp(camera.position.x, mouseX, follow);
+      camera.position.y = THREE.MathUtils.lerp(camera.position.y, -mouseY, follow);
       camera.lookAt(0, 0, 0);
 
       renderer.render(scene, camera);
     };
-
-    animate();
+    animationFrameId = requestAnimationFrame(animate);
 
     return () => {
       cancelAnimationFrame(animationFrameId);

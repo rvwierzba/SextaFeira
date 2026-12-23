@@ -11,8 +11,8 @@
     <RootNamespace>SextaFeira.Android</RootNamespace>
     <ApplicationId>br.com.sextafeira.app</ApplicationId>
     <ApplicationTitle>Sexta-feira</ApplicationTitle>
-    <ApplicationVersion>200</ApplicationVersion>
-    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
+    <ApplicationVersion>300</ApplicationVersion>
+    <ApplicationDisplayVersion>0.3.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Mudar a versão aqui e enviar para a main publica o aplicativo (.github/workflows/publicar-app.yml). ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
@@ -23,16 +23,23 @@
   <ItemGroup>
     <ProjectReference Include="..\SextaFeira.Application\SextaFeira.Application.csproj" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.*" />
+    <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.28.0" />
+    <!-- O .NET aceita bibliotecas do Linux no Android, mas estas não funcionam lá: valem só as do pacote android-arm64. -->
+    <PackageReference Include="org.k2fsa.sherpa.onnx.runtime.linux-arm64" Version="1.13.8" ExcludeAssets="all" />
   </ItemGroup>
 
-  <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz bibliotecas de voz do computador. -->
+  <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz o Whisper e o que só o servidor usa. -->
   <ItemGroup>
     <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\AppReleases.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs" LinkBase="Comum\Engines" />
     <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
     <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
+    <Compile Include="..\SextaFeira.Infrastructure\Voice\ErinomeVoice.cs;..\SextaFeira.Infrastructure\Voice\PocketTts.cs;..\SextaFeira.Infrastructure\Voice\SpokenCache.cs;..\SextaFeira.Infrastructure\Voice\Pcm.cs;..\SextaFeira.Infrastructure\Voice\Percent.cs;..\SextaFeira.Infrastructure\Voice\TransducerEar.cs;..\SextaFeira.Infrastructure\Voice\LightEar.cs" LinkBase="Comum\Voice" />
+    <Compile Include="..\SextaFeira.Infrastructure\Realtime\AssistantSessionService.cs" LinkBase="Comum\Realtime" />
   </ItemGroup>
 
-  <!-- A mesma tela da web (npm run build). O detector de voz, de 17 MB, só entra quando o aplicativo ouvir. -->
+  <!-- A mesma tela da web (npm run build), com o detector de voz. -->
   <ItemGroup>
     <AndroidAsset Include="tela\**\*" LogicalName="tela/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>

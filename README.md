@@ -307,7 +307,7 @@ data/                          (fora do git) configurações, chaves, memória, 
 
 ## Desenvolvimento
 
-Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo Android roda sozinho, com o modelo no próprio celular. Ainda está em teste e só conversa por texto: [baixar](https://github.com/rvwierzba/SextaFeira/releases), [plano](.agents/ROADMAP.md) e [como gerar e publicar](.agents/ARCHITECTURE.md).
+Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo Android roda sozinho, com o modelo no próprio celular. Ainda está em teste. Conversa por texto e, depois de baixar a voz (538 MB), pelo microfone: [baixar](https://github.com/rvwierzba/SextaFeira/releases), [plano](.agents/ROADMAP.md) e [como gerar e publicar](.agents/ARCHITECTURE.md).
 
 ```powershell
 dotnet test -c Release                        # testes (sem Release, o treino do classificador leva minutos)
