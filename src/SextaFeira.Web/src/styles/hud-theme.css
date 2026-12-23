@@ -468,3 +468,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .hud-setup-card .hud-services-back { display: inline-flex; align-items: center; gap: 6px; padding: 6px 0; margin-bottom: 6px; border: 0; background: none; color: #00f0ff; }
 .hud-setup-card input[type='file'] { color: #d8f4ff; font-size: 0.95rem; max-width: 100%; }
 @media (max-width: 420px) { .hud-services li { flex-wrap: wrap; } .hud-services-actions { width: 100%; justify-content: flex-end; } }
+
+/* ── Aplicativo Android ── */
+/* O desfoque atrás dos painéis é refeito a cada quadro da esfera: caro demais num celular que também roda o modelo. */
+.in-app * { backdrop-filter: none !important; }
+.hud-progress { width: 100%; height: 10px; accent-color: #00f0ff; margin: 4px 0 12px; }
+.hud-update-bar {
+  position: absolute; top: 64px; left: 12px; right: 12px; z-index: 45; padding: 10px 12px;
+  display: flex; align-items: center; gap: 10px; font-size: 0.95rem;
+}
+.hud-update-bar span { flex: 1; min-width: 0; }
+.hud-update-bar button { padding: 9px 14px; border-radius: 4px; border: 1px solid #00f0ff; background: rgba(0, 240, 255, 0.2); color: #fff; font: inherit; cursor: pointer; }
+.hud-update-bar .hud-update-close { padding: 9px; border-color: transparent; background: none; line-height: 0; }

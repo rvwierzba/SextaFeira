@@ -1,0 +1,69 @@
+# Publica o aplicativo Android quando a versão dele muda na main. Os celulares buscam a atualização daqui.
+name: Publicar o aplicativo
+
+on:
+  push:
+    branches: [main]
+    paths: [src/SextaFeira.Android/SextaFeira.Android.csproj]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: publicar-app
+
+jobs:
+  publicar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Ver se esta versão já saiu
+        id: versao
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TEM_CHAVE: ${{ secrets.CHAVE_DO_APP != '' }}
+        run: |
+          [ "$TEM_CHAVE" = true ] || { echo "::error::Falta o segredo CHAVE_DO_APP (Settings, Secrets and variables, Actions)."; exit 1; }
+          V=$(sed -n 's:.*<ApplicationDisplayVersion>\(.*\)</.*:\1:p' src/SextaFeira.Android/SextaFeira.Android.csproj)
+          [[ $V =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Versão inválida: $V"; exit 1; }
+          IFS=. read -r A B C <<< "$V"
+          grep -q "<ApplicationVersion>$((A * 10000 + B * 100 + C))<" src/SextaFeira.Android/SextaFeira.Android.csproj || { echo "ApplicationVersion não combina com $V"; exit 1; }
+          echo "numero=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "android-v$V" > /dev/null 2>&1; then echo "nova=nao" >> "$GITHUB_OUTPUT"; else echo "nova=sim" >> "$GITHUB_OUTPUT"; fi
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        if: steps.versao.outputs.nova == 'sim'
+        with:
+          node-version: 22
+
+      - name: Montar a tela
+        if: steps.versao.outputs.nova == 'sim'
+        working-directory: src/SextaFeira.Web
+        run: npm ci && npm run build -- --outDir "$GITHUB_WORKSPACE/data/apk/tela"
+
+      - name: Montar o ambiente
+        if: steps.versao.outputs.nova == 'sim'
+        run: docker build -t sexta-android src/SextaFeira.Android/ferramentas
+
+      - name: Gerar e assinar o APK
+        if: steps.versao.outputs.nova == 'sim'
+        env:
+          CHAVE_DO_APP: ${{ secrets.CHAVE_DO_APP }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/cache" && printf '%s' "$CHAVE_DO_APP" | base64 -d > "$RUNNER_TEMP/cache/teste.keystore"
+          docker run --rm -e CHAVE_ESPERADA=65c939f6ba9b79cbd6099378a64b421aa8a87ad00a294c0b45819bc3a158d0fa \
+            -v "$PWD:/repo:ro" -v "$PWD/data/apk/tela:/tela:ro" -v "$PWD/data/apk:/saida" -v "$ANDROID_HOME:/sdk" -v "$RUNNER_TEMP/cache:/cache" \
+            sexta-android bash /repo/src/SextaFeira.Android/ferramentas/gerar-apk.sh
+
+      - name: Publicar
+        if: steps.versao.outputs.nova == 'sim'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ steps.versao.outputs.numero }}
+        run: |
+          awk -v v="$V" '/^## /{achou = index($0, "Android " v) > 0; next} achou' .agents/CHANGELOG.md > "$RUNNER_TEMP/novidades.md"
+          gh release create "android-v$V" data/apk/SextaFeira.apk --target "$GITHUB_SHA" --title "Sexta-feira para Android $V" --notes-file "$RUNNER_TEMP/novidades.md"

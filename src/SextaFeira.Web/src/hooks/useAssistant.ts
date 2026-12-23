@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import * as signalR from '@microsoft/signalr';
 import { AgentVisualState } from '../components/3d/HologramCoreCanvas';
 import { pcmToBase64 } from '../lib/micCapture';
 import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
 import { getDevice } from '../lib/device';
+import { CONNECTED, connectCore, isApp, type Hub } from '../lib/core';
+import type { AppModel, AppUpdate } from '../components/hud/AppCards';
 import { takeCompanionKey } from '../lib/companionKey';
 import type { ApprovalInfo } from '../components/hud/ApprovalCard';
 import type { ProgrammerView } from '../components/hud/ProgrammerCard';
@@ -30,7 +31,7 @@ type ConnState = 'connecting' | 'online' | 'offline';
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 /** Só roda com a permissão já dada, ou no clique que a pede. */
-const sendPosition = (hub: signalR.HubConnection) => new Promise<number>((resolve, reject) => navigator.geolocation.getCurrentPosition(
+const sendPosition = (hub: Hub) => new Promise<number>((resolve, reject) => navigator.geolocation.getCurrentPosition(
   p => hub.send('Position', p.coords.latitude, p.coords.longitude, p.coords.accuracy).then(() => resolve(p.coords.accuracy), reject),
   e => { hub.send('Position', null, null, null).catch(() => {}); reject(e); },
   { enableHighAccuracy: true, timeout: 6000, maximumAge: 120000 }));
@@ -60,9 +61,11 @@ export function useAssistant() {
   const [programmerOpen, setProgrammerOpen] = useState(false);
   const seenCode = useRef<string | null>(null); // o que o cartão já mostrou, para abrir só com novidade
   const [settingsVersion, setSettingsVersion] = useState(0);
+  const [appModel, setAppModel] = useState<AppModel | null>(null);    // só no aplicativo
+  const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
 
-  const hubRef = useRef<signalR.HubConnection | null>(null);
+  const hubRef = useRef<Hub | null>(null);
   const micRef = useRef<VoiceCapture | null>(null);
   const speakerRef = useRef<Speaker | null>(null);
   const busyRef = useRef(false); // há um turno em andamento
@@ -106,16 +109,12 @@ export function useAssistant() {
   }, []);
 
   useEffect(() => {
-    if (connection === 'online') refreshBrain();
+    if (connection === 'online' && !isApp) refreshBrain();
   }, [connection, refreshBrain]);
 
   // ── Conexão ─────────────────────────────────────────────────────────────
   useEffect(() => {
-    const hub = new signalR.HubConnectionBuilder()
-      .withUrl('/hubs/assistant')
-      .withAutomaticReconnect([0, 1000, 2000, 5000, 10000, 10000, 30000])
-      .configureLogging(signalR.LogLevel.Warning)
-      .build();
+    const hub = connectCore();
     hubRef.current = hub;
 
     const register = () => hub.invoke('Register', device.id, device.name, device.kind)
@@ -204,6 +203,11 @@ export function useAssistant() {
       if (v.setup || (before !== null && news !== before && news !== '')) setProgrammerOpen(true);
     });
     hub.on('connectService', (id: string) => setConnecting(id));
+    hub.on('appModel', (m: AppModel) => {
+      setAppModel(m);
+      if ((m.phase === 'reading' || m.phase === 'ready') && m.message && !busyRef.current) setStatusText(m.message);
+    });
+    hub.on('appUpdate', (u: AppUpdate) => setAppUpdate(u));
     hub.on('stopAudio', () => speakerRef.current?.stop());
     hub.on('notice', (msg: string) => { pushLog({ kind: 'notice', text: msg }); setStatusText(msg); });
     hub.on('devices', (list: DeviceSummary[]) => setDevices(list));
@@ -236,7 +240,7 @@ export function useAssistant() {
           await hub.start();
           await register();
           setConnection('online');
-          setStatusText('Pronta. Ative o microfone ou digite.');
+          if (!isApp) setStatusText('Pronta. Ative o microfone ou digite.'); // no aplicativo, quem diz é o modelo carregando
           return;
         } catch {
           setConnection('offline');
@@ -270,15 +274,15 @@ export function useAssistant() {
         // ("Sexta-Feira, ..." ou "para") e só então manda parar. Assim, conversa ao lado não a interrompe.
         onSpeechStart: () => {
           const hub = hubRef.current;
-          if (hub?.state === signalR.HubConnectionState.Connected && !speakerRef.current?.recentlySpoke) hub.send('SpeechStarted').catch(() => {});
+          if (hub?.state === CONNECTED && !speakerRef.current?.recentlySpoke) hub.send('SpeechStarted').catch(() => {});
           if (!busyRef.current && !speakerRef.current?.isSpeaking) setAgentState('LISTENING'); },
         onPartial: pcm => {
           const hub = hubRef.current;
-          if (hub?.state === signalR.HubConnectionState.Connected) hub.send('SendPartial', pcmToBase64(pcm)).catch(() => {});
+          if (hub?.state === CONNECTED) hub.send('SendPartial', pcmToBase64(pcm)).catch(() => {});
         },
         onUtterance: (pcm, _ms, overSpeaker) => {
           const hub = hubRef.current;
-          if (hub?.state !== signalR.HubConnectionState.Connected) return;
+          if (hub?.state !== CONNECTED) return;
           hub.invoke('SendUtterance', pcmToBase64(pcm), overSpeaker).catch(err => pushLog({ kind: 'notice', text: `Falha ao enviar áudio: ${err}` }));
         },
       });
@@ -323,6 +327,9 @@ export function useAssistant() {
     return hubRef.current.invoke('CodeAction', action);
   }, []);
 
+  const callApp = useCallback((method: string, ...args: unknown[]): Promise<any> =>
+    hubRef.current?.invoke(method, ...args) ?? Promise.reject(new Error('offline')), []);
+
   const newConversation = useCallback(() => { hubRef.current?.invoke('NewConversation').catch(() => {}); }, []);
   const openConversation = useCallback((id: string) => { hubRef.current?.invoke('OpenConversation', id).catch(() => {}); }, []);
 
@@ -330,5 +337,6 @@ export function useAssistant() {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
+    appModel, appUpdate, setAppUpdate, callApp,
   };
 }

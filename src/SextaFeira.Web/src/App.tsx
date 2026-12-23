@@ -10,7 +10,9 @@ import { ModelPicker } from './components/hud/ModelPicker';
 import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ServicesPanel } from './components/hud/ServicesPanel';
 import { ProgrammerCard } from './components/hud/ProgrammerCard';
+import { AppModelCard, AppSettings, AppUpdateBar } from './components/hud/AppCards';
 import { useAssistant } from './hooks/useAssistant';
+import { isApp } from './lib/core';
 
 export const App: React.FC = () => {
   const a = useAssistant();
@@ -25,17 +27,18 @@ export const App: React.FC = () => {
     <div className="hud-viewport">
       <HologramCoreCanvas state={a.agentState} audioLevel={a.level} />
 
-      <VoiceCapsulePill
+      {/* O aplicativo ainda não ouve nem fala: mostrar o microfone seria prometer o que não existe. */}
+      {!isApp && <VoiceCapsulePill
         isListening={a.micOn}
         audioLevel={a.level}
         agentState={a.agentState}
         onToggleVoice={a.toggleMic}
         interimTranscript={a.micError ?? undefined}
-      />
+      />}
 
       <div className="hud-top-actions">
-        <ModelPicker version={a.settingsVersion} online={a.connection === 'online'} />
-        <button className="hud-dock-toggle-btn" onClick={() => setLogOpen(o => !o)} style={{ borderRadius: 20, padding: '7px 14px' }}>
+        {!isApp && <ModelPicker version={a.settingsVersion} online={a.connection === 'online'} />}
+        <button className="hud-dock-toggle-btn" onClick={() => setLogOpen(o => !o)} aria-label="Conversa" aria-expanded={logOpen} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <MessagesSquare size={13} /> <span className="hud-hide-mobile">CONVERSA</span>
         </button>
         {a.programmer?.connected && (
@@ -43,10 +46,10 @@ export const App: React.FC = () => {
             <Code2 size={13} /> <span className="hud-hide-mobile">{a.programmer.phase ? 'PROGRAMANDO' : 'CÓDIGO'}</span>
           </button>
         )}
-        <button className="hud-dock-toggle-btn" onClick={() => a.setConnecting(a.connecting ? null : 'todos')} aria-label="Serviços" aria-expanded={!!a.connecting} style={{ borderRadius: 20, padding: '7px 14px' }}>
+        {!isApp && <button className="hud-dock-toggle-btn" onClick={() => a.setConnecting(a.connecting ? null : 'todos')} aria-label="Serviços" aria-expanded={!!a.connecting} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Plug size={13} /> <span className="hud-hide-mobile">SERVIÇOS</span>
-        </button>
-        <button className="hud-dock-toggle-btn" onClick={() => setSettingsOpen(true)} style={{ borderRadius: 20, padding: '7px 14px' }}>
+        </button>}
+        <button className="hud-dock-toggle-btn" onClick={() => setSettingsOpen(true)} aria-label="Configurações" style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Settings size={13} /> <span className="hud-hide-mobile">CONFIGURAÇÕES</span>
         </button>
       </div>
@@ -103,8 +106,10 @@ export const App: React.FC = () => {
         onInterrupt={a.interrupt}
       />
 
-      <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
-        onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />
+      {a.appModel && !settingsOpen && <AppModelCard model={a.appModel} call={a.callApp} />}
+      {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
+      {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
+        onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
     </div>
   );
 };

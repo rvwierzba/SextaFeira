@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
+import { isApp } from '../../lib/core';
 
 export type AgentVisualState = 'IDLE' | 'LISTENING' | 'THINKING' | 'SPEAKING' | 'EXECUTING';
 
@@ -31,11 +32,10 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
     // Scene, Camera, Renderer
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    camera.position.z = 5.2;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    const renderer = new THREE.WebGLRenderer({ antialias: !isApp, alpha: true, powerPreference: isApp ? 'low-power' : 'high-performance' });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, isApp ? 1.5 : 2));
     container.appendChild(renderer.domElement);
 
     // 1. Fibonacci Sphere Lattice of Delicate White Points (Matheus Tilli JARVIS Aesthetic)
@@ -113,12 +113,20 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
     const innerGlow = new THREE.Mesh(innerGlowGeo, innerGlowMat);
     scene.add(innerGlow);
 
+    // Em tela estreita (celular em pé), a câmera se afasta até a esfera caber inteira.
+    const frame = () => {
+      camera.position.z = Math.max(5.2, 4.7 / camera.aspect);
+      material.size = 0.042 * camera.position.z / 5.2;
+    };
+    frame();
+
     // Resize Handler
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth;
       const h = container.clientHeight;
       camera.aspect = w / h;
+      frame();
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
     };
@@ -136,11 +144,16 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
     // Animation Loop
     let animationFrameId: number;
     let clock = new THREE.Clock();
+    let last = 0;
 
     const animate = () => {
       animationFrameId = requestAnimationFrame(animate);
-      const elapsedTime = clock.getElapsedTime();
       const currentState = stateRef.current;
+      const elapsedTime = clock.getElapsedTime();
+      const passed = elapsedTime - last;
+      // No celular, o modelo e a esfera dividem o mesmo processador: enquanto ela pensa, a esfera anda mais devagar.
+      if (isApp && passed < (currentState === 'THINKING' || currentState === 'EXECUTING' ? 0.08 : 0.03)) return;
+      last = elapsedTime;
       const currentAudio = audioLevelRef.current;
 
       // Base rotation: Calm, slow, and hypnotic (does NOT spin wildly when user is silent)
@@ -170,7 +183,7 @@ export const HologramCoreCanvas: React.FC<HologramCoreCanvasProps> = ({ state, a
       }
 
       // Rotate point cloud gently
-      pointCloud.rotation.y += rotationSpeedY * 0.016;
+      pointCloud.rotation.y += rotationSpeedY * Math.min(passed, 0.1);
       pointCloud.rotation.x = Math.sin(elapsedTime * 0.2) * 0.08;
 
       // Deform points organically

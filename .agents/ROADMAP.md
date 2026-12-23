@@ -13,7 +13,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 5b | Computador por voz: sites, programas, pastas, documentos e imagens | pronta; falta testar em macOS |
 | 6 | LinkedIn (só publicar) | pronta; falta o login com a conta real |
 | 7 | Instalador e cópia de segurança | pronta |
-| 8 | Aplicativo de celular independente (Android; iOS só documentado) | primeiro APK gerado; falta medir no A37 |
+| 8 | Aplicativo de celular independente (Android; iOS só documentado) | 0.2.0 com a tela da web e atualização pelo GitHub; falta voz e aprendizado |
 | 9 | Agente autônomo: vários passos num pedido só | pedido pelo usuário; não começou |
 | 10 | Modelo escolhido conforme o aparelho | pedido pelo usuário; viável, não começou |
 | 11 | Conversar com outros aparelhos: Bluetooth, TV, som | pedido pelo usuário; viável em parte, não começou |
@@ -78,7 +78,9 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 
 **Motor escolhido pelo usuário:** [LFM3 1.7B BR](https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR), Q4_K_M, 1,12 GB, ajustado para português do Brasil. Licença LFM Open 1.0: livre, menos para uso comercial por empresas com receita acima de US$ 10 milhões. Reserva: SmolLM3 3B (1,92 GB).
 
-**Medido no computador** (Ryzen 5 5625U, sem placa de vídeo), contra o Gemma 4 E2B da web: escreve 28 tokens por segundo contra 14, e ocupa 1,2 GB contra 3,6 GB. Na bateria de conversas, saiu de 51 para 58 acertos em 58 só com mudanças em volta do modelo. Conhece menos fatos e às vezes conversa sem jeito. **Nada foi medido no celular ainda.**
+**Medido no computador** (Ryzen 5 5625U, sem placa de vídeo), contra o Gemma 4 E2B da web: escreve 28 tokens por segundo contra 14, e ocupa 1,2 GB contra 3,6 GB. Na bateria de conversas, saiu de 51 para 58 acertos em 58 só com mudanças em volta do modelo. Conhece menos fatos e às vezes conversa sem jeito.
+
+**Medido no A37** (0.1.0, uma mensagem): carrega em 4,2 s, lê as instruções em 25,5 s, primeira palavra em 1,0 s e resposta completa em 1,4 s, com quatro núcleos rápidos. O motor ocupou de 1,9 a 2,3 GB, mais que o 1,2 GB do computador, e sobraram 2,1 GB livres. Falta medir a velocidade de escrita, conversas longas e bateria. A melhorar: a leitura inicial (guardar pronta no disco) e a memória.
 
 **Desenho:** .NET no Android, com `Domain`, `Application` e a tela em React de hoje. Mudam as peças do aparelho:
 
@@ -103,7 +105,7 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
    - **Levar o aprendizado para o celular** é o passo seguinte. Medido com o mesmo motor e o mesmo modelo: com o modelo de vetores e o que ela aprende, 58 acertos em 58; sem isso, como no 0.1.0, 46 em 58. Ela esquece orientações e proibições, e cada fala fica mais lenta, porque leva todas as ferramentas. Falta caber: mais 239 MB para baixar e a memória dele.
 2. Separar de `Infrastructure` e `WebApi` o que o celular também usa.
 3. Ouvido e voz, depois clima, pesquisa, lembretes, listas e serviços.
-4. Com o aplicativo polido: publicar o APK e pôr o link para baixar no topo do README.
+4. **Atualização pelo GitHub:** pronta na 0.2.0. Com o aplicativo polido, pôr o link para baixar no topo do README.
 5. **Duas palmas** para começar, na web e no aplicativo. O microfone precisa ficar ligado: no celular, com aviso fixo e gasto de bateria; no computador, com a página fechada, quem escuta é o ajudante.
 
 **Gemini como cérebro, sem chave paga:** pesquisado e descartado. O aplicativo Gemini não oferece aos outros um jeito de perguntar e receber a resposta, e usar o login de assinante fora dos programas do Google [é proibido](https://antigravity.google/terms) e pode suspender a conta. O Gemini Nano do Android [não lista](https://developers.google.com/ml-kit/genai) nenhum Galaxy A. A chave gratuita existe, mas o Google [pode usar e ler](https://aistudio.google.com/docs/terms) o que for enviado: não serve para e-mail e agenda. O contrário é possível no futuro: o Gemini chamar ações do nosso aplicativo ([AppFunctions](https://developer.android.com/ai/appfunctions), em teste).

@@ -145,7 +145,11 @@ O LFM3 do celular usa instruções curtas, pouca variação (0,1) e nenhum exemp
 - **Núcleos:** `FastCores` lê a velocidade de cada um e usa só os rápidos (no A37, quatro).
 - **Memória do modelo:** dois espaços de 4.096 tokens, um para papo e outro para tarefa, para um não apagar a leitura do outro.
 - **Modelo:** `ModelDownloader` baixa de uma revisão fixa, continua de onde parou e só entrega o arquivo com o SHA-256 certo.
-- **Gerar:** `preparar.ps1` uma vez, depois `gerar-apk.ps1`. O APK sai em `data/apk`, assinado com uma chave de teste guardada no volume `sexta-android-cache`. Sem ela, o celular recusa a atualização e é preciso desinstalar antes. Para publicar, será outra chave.
+- **Gerar:** `preparar.ps1` uma vez, depois `gerar-apk.ps1`. O APK sai em `data/apk`, assinado com a chave guardada no volume `sexta-android-cache`. Sem ela, o celular recusa a atualização e é preciso desinstalar antes, o que apaga o modelo e as conversas. Guarde uma cópia fora do computador.
+- **Tela:** é a mesma da web, montada pelo Vite e guardada no APK. `lib/core.ts` escolhe o canal: SignalR no navegador, uma porta de mensagens (`WebMessagePort`) no aplicativo. `AppSession` atende com os mesmos nomes de eventos do `AssistantHub`. Evento novo na web precisa existir nos dois. O que o aplicativo ainda não tem fica escondido por `isApp`.
+- **Atualização:** `AppReleases` lê as versões `android-v*` do GitHub e `ModelDownloader` baixa e confere. No Wi-Fi baixa sozinho; nos dados móveis, pergunta. Quem instala é o Android.
+- **Publicar:** mude `ApplicationDisplayVersion` e `ApplicationVersion` (0.2.0 vira 200), escreva a versão no CHANGELOG e envie para a `main`. O GitHub gera, assina com o segredo `CHAVE_DO_APP`, confere se é a chave de sempre e publica.
+- **Testar sem celular:** `tests/SextaFeira.Evals --app 8090 --screen data/apk/tela --engine pasta-do-llama --models pasta-do-modelo`. Só a casca (`MainActivity`) fica de fora.
 
 ## Como estender
 

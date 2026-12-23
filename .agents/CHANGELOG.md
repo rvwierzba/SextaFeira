@@ -1,5 +1,22 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.2.0] - 2026-12-22
+
+**Novo**
+- A tela do aplicativo agora é a mesma da web: esfera, legendas, conversa, conversas anteriores e configurações.
+- O aplicativo se atualiza pelo GitHub: procura ao abrir, baixa sozinho no Wi-Fi e pede um toque para instalar.
+- As conversas ficam salvas no celular.
+- "Copiar medidas" mostra a velocidade de cada pedido ao modelo.
+
+**Ainda não tem no aplicativo:** voz, ouvido, aprendizado, proibições, timers, lembretes e serviços conectados.
+
+**Na web:** a esfera cabe inteira na tela em pé do celular. O resto não muda no uso.
+
+**Por dentro**
+- `lib/core.ts`: a tela fala com o servidor (SignalR) ou com o aplicativo pelo mesmo canal. `AppSession` responde no celular no lugar do servidor.
+- `.github/workflows/publicar-app.yml`: publica o APK quando a versão muda na `main`.
+- `tests/SextaFeira.Evals --app`: a tela, a sessão e o motor do aplicativo num navegador do computador.
+
 ## [Android 0.1.0] - 2026-12-22
 
 **Novo**

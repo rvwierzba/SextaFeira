@@ -1,320 +1,225 @@
-using System.Globalization;
-using System.Text;
-using System.Threading.Channels;
 using Android.Content;
 using Android.Content.PM;
 using Android.Graphics;
-using Android.Graphics.Drawables;
+using Android.Net;
 using Android.OS;
-using Android.Text;
 using Android.Views;
-using Android.Views.InputMethods;
+using Android.Webkit;
 using Android.Widget;
-using SextaFeira.Application.Agent;
-using Stopwatch = System.Diagnostics.Stopwatch;
+using Java.Interop;
 using ClipboardManager = Android.Content.ClipboardManager;
+using Uri = Android.Net.Uri;
 
 namespace SextaFeira.Android;
 
-/// <summary>Primeira versão: baixa o modelo, conversa por escrito e mostra a velocidade de verdade neste celular.</summary>
+/// <summary>A casca do aplicativo: mostra a mesma tela da web e liga ela ao cérebro que roda aqui.</summary>
 [Activity(Label = "Sexta-feira", MainLauncher = true, Exported = true, LaunchMode = LaunchMode.SingleTask, WindowSoftInputMode = SoftInput.AdjustResize,
-    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize)]
-public sealed class MainActivity : Activity
+    ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.KeyboardHidden | ConfigChanges.Keyboard | ConfigChanges.UiMode | ConfigChanges.ScreenLayout | ConfigChanges.SmallestScreenSize | ConfigChanges.Density)]
+public sealed class MainActivity : Activity, IPhone
 {
-    private static readonly CultureInfo Br = new("pt-BR");
-    private static readonly Color Background = Color.ParseColor("#040814"), Mine = Color.ParseColor("#0B3A5C"), Hers = Color.ParseColor("#101A2E"),
-        Text = Color.ParseColor("#E8F4FF"), Dim = Color.ParseColor("#9DB4CC"), Accent = Color.ParseColor("#00F0FF");
-
-    private readonly CancellationTokenSource _life = new();
-    private readonly StringBuilder _report = new();
-    private CancellationTokenSource? _turn;
-    private Brain _brain = null!;
-    private LinearLayout _messages = null!;
-    private ScrollView _scroll = null!;
-    private TextView _status = null!;
-    private ProgressBar _progress = null!;
-    private Button _main = null!, _send = null!;
-    private EditText _input = null!;
-    private Task _ahead = Task.CompletedTask;
+    private const string Origin = "https://" + ScreenFiles.Host; // domínio reservado pelo Google para isto; nada sai do aparelho
+    private const string InstallResult = "br.com.sextafeira.app.INSTALACAO";
+    private AppSession _session = null!;
+    private WebView? _web;
+    private WebMessagePort? _port;
+    private FrameLayout _root = null!;
+    private InstallAnswer _installAnswer = null!;
 
     protected override void OnCreate(Bundle? saved)
     {
         base.OnCreate(saved);
+        _root = new FrameLayout(this);
+        _root.SetBackgroundColor(Color.ParseColor("#040814"));
+        _root.SetOnApplyWindowInsetsListener(new Insets());
+        SetContentView(_root);
         var files = FilesDir!.AbsolutePath; // pasta interna: só o aplicativo lê, e o modelo carrega mais rápido
-        _brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), ApplicationInfo!.NativeLibraryDir!);
-        BuildScreen();
-        if (_brain.ModelReady) _ = LoadAsync();
-        else AskToDownload(null);
+        var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), ApplicationInfo!.NativeLibraryDir!);
+        _session = new AppSession(brain, this, text => RunOnUiThread(() => _port?.PostMessage(new WebMessage(text))));
+        _installAnswer = new InstallAnswer(this);
+        if (OperatingSystem.IsAndroidVersionAtLeast(33)) RegisterReceiver(_installAnswer, new IntentFilter(InstallResult), ReceiverFlags.NotExported);
+#pragma warning disable CA1416 // antes do Android 13 não existe essa opção; a permissão interna faz o mesmo papel
+        else RegisterReceiver(_installAnswer, new IntentFilter(InstallResult), PackageName + ".INTERNO", null);
+#pragma warning restore CA1416
+        ShowScreen();
+        _session.Start();
     }
+
+    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _session.Resumed(); }
+    protected override void OnPause() { _web?.OnPause(); base.OnPause(); }
 
     protected override void OnDestroy()
     {
-        _life.Cancel();
-        _brain.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
+        UnregisterReceiver(_installAnswer);
+        _session.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
+        _web?.Destroy();
         base.OnDestroy();
     }
 
-    // ── Modelo ────────────────────────────────────────────────
+    // ── Tela ──────────────────────────────────────────────────
 
-    private void AskToDownload(string? problem)
+    private void ShowScreen()
     {
-        var have = Infrastructure.Engines.ModelDownloader.Downloaded(Brain.Model, _brain.ModelFolder);
-        Status($"{(problem == null ? "" : problem + "\n\n")}Para funcionar sozinha neste celular, preciso baixar o modelo de linguagem uma vez: {Gb(Brain.Model.Size - have)}. Prefira o Wi-Fi.");
-        MainButton(have > 0 ? "Continuar o download" : "Baixar o modelo", () => _ = DownloadAsync());
+        _web = new WebView(this);
+        _web.SetBackgroundColor(Color.ParseColor("#040814"));
+        var s = _web.Settings;
+        s.JavaScriptEnabled = true;
+        s.DomStorageEnabled = true;
+        s.AllowFileAccess = false;
+        s.AllowContentAccess = false;
+        s.SetGeolocationEnabled(false);
+        s.UserAgentString += $" SextaFeiraApp/{Version}";
+        _web.SetWebViewClient(new ScreenFiles(this));
+        _root.AddView(_web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
+        _web.LoadUrl(Origin + "/index.html");
     }
 
-    private async Task DownloadAsync()
+    /// <summary>Entrega à página uma porta só dela: nenhum outro site consegue falar com o aplicativo.</summary>
+    private void Connect()
     {
-        _main.Visibility = ViewStates.Gone;
-        var missing = Brain.Model.Size - Infrastructure.Engines.ModelDownloader.Downloaded(Brain.Model, _brain.ModelFolder);
-        var free = new StatFs(FilesDir!.AbsolutePath).AvailableBytes;
-        if (free < missing + 300_000_000) { AskToDownload($"Falta espaço: tem {Gb(free)} livre."); return; }
+        var ports = _web!.CreateWebMessageChannel()!;
+        _port = ports[0];
+        _port.SetWebMessageCallback(new Messages(text => _ = Task.Run(() => _session.ReceiveAsync(text))));
+        _web.PostWebMessage(new WebMessage("sexta", [ports[1]]), Uri.Parse(Origin)!);
+    }
 
-        Window!.AddFlags(WindowManagerFlags.KeepScreenOn);
-        _progress.Visibility = ViewStates.Visible;
-        var watch = Stopwatch.StartNew();
-        long first = -1;
-        var progress = new Progress<long>(done =>
+    private sealed class Messages(Action<string> received) : WebMessagePort.WebMessageCallback
+    {
+        public override void OnMessage(WebMessagePort? port, WebMessage? message) { if (message?.Data is { } text) received(text); }
+    }
+
+    /// <summary>Serve a tela de dentro do APK. Qualquer outro endereço abre no navegador do celular.</summary>
+    private sealed class ScreenFiles(MainActivity activity) : WebViewClient
+    {
+        public const string Host = "appassets.androidplatform.net";
+
+        public override WebResourceResponse? ShouldInterceptRequest(WebView? view, IWebResourceRequest? request)
         {
-            if (first < 0) first = done;
-            var speed = (done - first) / Math.Max(1, watch.Elapsed.TotalSeconds);
-            _progress.Progress = (int)(done * 1000 / Brain.Model.Size);
-            Status(done >= Brain.Model.Size ? "Conferindo o arquivo..."
-                : $"Baixando o modelo: {Gb(done)} de {Gb(Brain.Model.Size)}{(speed > 0 ? $", {(speed / 1e6).ToString("0.0", Br)} MB/s" : "")}. Deixe o aplicativo aberto.");
-        });
-        try
-        {
-            await Task.Run(() => _brain.DownloadAsync(progress, _life.Token));
-            await LoadAsync();
+            if (request?.Url is not { } url || url.Host != Host) return null;
+            var path = (url.Path ?? "").TrimStart('/');
+            var headers = new Dictionary<string, string> { ["Content-Security-Policy"] = AppSession.PagePolicy, ["Cache-Control"] = "no-store" };
+            try { return new WebResourceResponse(TypeOf(path), "utf-8", 200, "OK", headers, activity.Assets!.Open("tela/" + path)); }
+            catch (Java.IO.IOException) { return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", headers, new MemoryStream()); }
         }
-        catch (System.OperationCanceledException) { }
-        catch (Exception ex) { Note("download", ex); AskToDownload(ex is IOException or InvalidDataException ? ex.Message : "Não consegui baixar."); }
-        finally { Window!.ClearFlags(WindowManagerFlags.KeepScreenOn); _progress.Visibility = ViewStates.Gone; }
-    }
 
-    private async Task LoadAsync()
-    {
-        _main.Visibility = ViewStates.Gone;
-        Status("Carregando o modelo...");
-        try
+        private static string TypeOf(string path) => System.IO.Path.GetExtension(path) switch
         {
-            var watch = Stopwatch.StartNew();
-            var before = FreeMemory();
-            await Task.Run(() => _brain.StartAsync(_life.Token));
-            _report.AppendLine($"Sexta-feira 0.1.0, {Build.Manufacturer} {Build.Model}, Android {Build.VERSION.Release}")
-                .AppendLine($"núcleos: {_brain.Cores.Threads} (máscara {_brain.Cores.Mask}); modelo {Brain.Model.Name}")
-                .AppendLine($"carregar: {Seconds(_brain.LoadTime)}")
-                .AppendLine($"memória livre: {before} MB antes, {FreeMemory()} MB depois; motor usando {ServerMemory()} MB");
-            _input.Enabled = _send.Enabled = true; // já dá para escrever; a resposta sai quando a leitura acabar
-            Status("Lendo as instruções. É só na abertura, e pode levar um minuto.");
-            _ahead = Task.Run(() => _brain.ReadAheadAsync(_life.Token));
-            await _ahead;
-            _report.AppendLine($"ler as instruções: {Seconds(watch.Elapsed - _brain.LoadTime)}");
-            Status($"Pronta em {Seconds(watch.Elapsed)}. O modelo roda neste celular.");
+            ".html" => "text/html", ".js" or ".mjs" => "text/javascript", ".css" => "text/css", ".svg" => "image/svg+xml", ".png" => "image/png", _ => "application/octet-stream",
+        };
+
+        public override bool ShouldOverrideUrlLoading(WebView? view, IWebResourceRequest? request)
+        {
+            if (request?.Url?.ToString() is { } url) activity.Open(url);
+            return true;
         }
-        catch (System.OperationCanceledException) { }
-        catch (Exception ex)
+
+        public override void OnPageFinished(WebView? view, string? url) { if (url?.StartsWith(Origin, StringComparison.Ordinal) == true) activity.Connect(); }
+
+        /// <summary>Faltou memória e o Android fechou a tela, não o cérebro: abre a tela de novo e a conversa continua.</summary>
+        public override bool OnRenderProcessGone(WebView? view, RenderProcessGoneDetail? detail)
         {
-            Note("carregar", ex);
-            Status("O modelo não carregou. Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo.");
-            MainButton("Tentar de novo", () => _ = LoadAsync());
+            activity._port = null;
+            activity._root.RemoveAllViews();
+            view?.Destroy();
+            activity.ShowScreen();
+            return true;
         }
     }
 
-    // ── Conversa ──────────────────────────────────────────────
-
-    private async Task SendAsync()
+    /// <summary>A partir do Android 15 a tela vai até as bordas: sem isto, o teclado cobriria o campo de texto.</summary>
+    private sealed class Insets : Java.Lang.Object, View.IOnApplyWindowInsetsListener
     {
-        if (_turn != null) { _turn.Cancel(); return; } // o botão vira "Parar" durante a resposta
-        var said = _input.Text?.Trim() ?? "";
-        if (said.Length == 0) return;
-        _input.Text = "";
-        Bubble(said, mine: true);
-        var answer = Bubble("…", mine: false);
-        _send.Text = "Parar";
-        _turn = CancellationTokenSource.CreateLinkedTokenSource(_life.Token);
-        var (watch, first, text, used) = (Stopwatch.StartNew(), -1.0, new StringBuilder(), new List<string>());
-        try
+        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
         {
-            var ct = _turn.Token;
-            await _ahead; // a leitura adiantada termina logo e deixa esta resposta mais rápida
-            // O cérebro trabalha fora da linha da tela, que só mostra o que chega.
-            var events = Channel.CreateUnbounded<AgentEvent>();
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await foreach (var e in _brain.AskAsync(said, ct)) events.Writer.TryWrite(e);
-                    events.Writer.Complete();
-                }
-                catch (Exception ex) { events.Writer.Complete(ex); }
-            });
-            await foreach (var e in events.Reader.ReadAllAsync())
-                switch (e)
-                {
-                    case AgentTextDelta d:
-                        if (first < 0) first = watch.Elapsed.TotalSeconds;
-                        text.Append(d.Text);
-                        answer.Text = text.ToString();
-                        ScrollDown();
-                        break;
-                    case AgentToolStarted t: used.Add(t.Name); break;
-                    case AgentStatus s when text.Length == 0: answer.Text = s.Detail; break;
-                    case AgentTurnCompleted done when text.Length == 0: answer.Text = done.Text; break;
-                    case AgentShow show: Open(show.Url); break;
-                }
-            Measure(first, watch.Elapsed, used);
-            _ahead = Task.Run(async () => { try { await _brain.ReadAheadAsync(_life.Token); } catch (Exception) { } });
+            var i = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.Ime() | WindowInsets.Type.DisplayCutout());
+            v.SetPadding(i.Left, i.Top, i.Right, i.Bottom);
+            return WindowInsets.Consumed!;
         }
-        catch (System.OperationCanceledException) { if (text.Length == 0) answer.Text = "Parei."; }
-        catch (Exception ex)
+    }
+
+    // ── O que a sessão pede ao aparelho ───────────────────────
+
+    public string Version => PackageManager!.GetPackageInfo(PackageName!, 0)!.VersionName!;
+    string IPhone.Name => $"{Build.Manufacturer} {Build.Model}, Android {Build.VERSION.Release}";
+    public string UpdateFolder => System.IO.Path.Combine(CacheDir!.AbsolutePath, "atualizacao");
+    public bool UnmeteredNetwork => GetSystemService(ConnectivityService) is ConnectivityManager { IsActiveNetworkMetered: false };
+    public long FreeDisk => new StatFs(FilesDir!.AbsolutePath).AvailableBytes;
+
+    public long FreeMemoryMb
+    {
+        get
         {
-            Note("resposta", ex);
-            answer.Text = _brain.ServerProcess == null ? "O motor fechou, talvez por falta de memória. Vou carregar de novo." : "Deu um erro ao responder. Tente outra vez.";
-            if (_brain.ServerProcess == null) { _input.Enabled = _send.Enabled = false; _ = LoadAsync(); }
+            var info = new ActivityManager.MemoryInfo();
+            ((ActivityManager)GetSystemService(ActivityService)!).GetMemoryInfo(info);
+            return info.AvailMem / 1_000_000;
         }
-        finally { _turn?.Dispose(); _turn = null; _send.Text = "Enviar"; }
     }
 
-    private void Measure(double first, TimeSpan total, List<string> used)
-    {
-        var speed = _brain.Engine?.LastSpeed;
-        var line = $"1ª palavra {first.ToString("0.0", Br)} s, tudo {Seconds(total)}"
-            + (speed == null ? "" : $"; leu {speed.ReadTokens} a {speed.ReadPerSecond.ToString("0", Br)}/s, escreveu {speed.WrittenTokens} a {speed.WrittenPerSecond.ToString("0.0", Br)}/s")
-            + $"; motor {ServerMemory()} MB, livre {FreeMemory()} MB";
-        Status(line);
-        _report.AppendLine(line + (used.Count > 0 ? $" [{string.Join(", ", used)}]" : "")); // nunca o que foi dito
-    }
-
-    /// <summary>Só páginas https, e quem abre é o navegador do celular.</summary>
-    private void Open(string url)
-    {
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
-        try { StartActivity(new Intent(Intent.ActionView, global::Android.Net.Uri.Parse(uri.AbsoluteUri))); }
-        catch (ActivityNotFoundException) { }
-    }
-
-    // ── Medidas ───────────────────────────────────────────────
-
-    private long FreeMemory()
-    {
-        var info = new ActivityManager.MemoryInfo();
-        ((ActivityManager)GetSystemService(ActivityService)!).GetMemoryInfo(info);
-        return info.AvailMem / 1_000_000;
-    }
-
-    private long ServerMemory()
+    public long MemoryOfMb(int? process)
     {
         try
         {
-            var line = File.ReadLines($"/proc/{_brain.ServerProcess}/status").FirstOrDefault(l => l.StartsWith("VmRSS:"));
+            var line = File.ReadLines($"/proc/{process}/status").FirstOrDefault(l => l.StartsWith("VmRSS:"));
             return line == null ? 0 : long.Parse(new string(line.Where(char.IsDigit).ToArray())) / 1000;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException) { return 0; }
     }
 
-    private void Note(string where, Exception ex) => _report.AppendLine($"erro ao {where}: {ex.GetType().Name}: {ex.Message}").AppendLine(_brain.ServerLog);
-
-    private void CopyReport()
+    public void KeepAwake(bool on) => RunOnUiThread(() =>
     {
-        ((ClipboardManager)GetSystemService(ClipboardService)!).PrimaryClip = ClipData.NewPlainText("Medidas da Sexta-feira", _report.Length > 0 ? _report.ToString() : "Ainda sem medidas.");
-        Toast.MakeText(this, "Medidas copiadas. As conversas não vão junto.", ToastLength.Long)!.Show();
-    }
+        if (on) Window!.AddFlags(WindowManagerFlags.KeepScreenOn); else Window!.ClearFlags(WindowManagerFlags.KeepScreenOn);
+    });
 
-    private static string Gb(long bytes) => (bytes / 1e9).ToString("0.00", Br) + " GB";
-    private static string Seconds(TimeSpan t) => t.TotalSeconds.ToString("0.0", Br) + " s";
+    public void Copy(string text) => RunOnUiThread(() =>
+        ((ClipboardManager)GetSystemService(ClipboardService)!).PrimaryClip = ClipData.NewPlainText("Medidas da Sexta-feira", text));
 
-    // ── Tela ──────────────────────────────────────────────────
-
-    private void BuildScreen()
+    /// <summary>Só páginas https, e quem abre é o navegador do celular.</summary>
+    public void Open(string url) => RunOnUiThread(() =>
     {
-        var root = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        root.SetBackgroundColor(Background);
-        root.SetOnApplyWindowInsetsListener(new Insets(Dp(12)));
+        if (!System.Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme != System.Uri.UriSchemeHttps) return;
+        try { StartActivity(new Intent(Intent.ActionView, Uri.Parse(uri.AbsoluteUri))); }
+        catch (ActivityNotFoundException) { }
+    });
 
-        var top = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        top.SetGravity(GravityFlags.CenterVertical);
-        var title = Label("Sexta-feira", 22, Accent);
-        top.AddView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-        top.AddView(Small("Nova conversa", () => { if (_turn != null) return; _brain.NewConversation(); _messages.RemoveAllViews(); }));
-        top.AddView(Small("Copiar medidas", CopyReport));
-        root.AddView(top);
+    // ── Atualização ───────────────────────────────────────────
 
-        _status = Label("", 13, Dim);
-        _status.SetPadding(0, Dp(4), 0, Dp(8));
-        _status.AccessibilityLiveRegion = AccessibilityLiveRegion.Polite;
-        root.AddView(_status);
-        _progress = new ProgressBar(this, null, global::Android.Resource.Attribute.ProgressBarStyleHorizontal) { Max = 1000, Visibility = ViewStates.Gone };
-        root.AddView(_progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent));
-        _main = new Button(this) { Visibility = ViewStates.Gone };
-        _main.Click += (_, _) => _mainAction?.Invoke();
-        root.AddView(_main);
-
-        _messages = new LinearLayout(this) { Orientation = Orientation.Vertical };
-        _scroll = new ScrollView(this) { FillViewport = true };
-        _scroll.AddView(_messages);
-        root.AddView(_scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, 0, 1));
-
-        var bottom = new LinearLayout(this) { Orientation = Orientation.Horizontal };
-        _input = new EditText(this) { Hint = "Escreva para a Sexta-feira", Enabled = false, InputType = InputTypes.ClassText | InputTypes.TextFlagCapSentences };
-        _input.SetTextColor(Text);
-        _input.SetHintTextColor(Dim);
-        _input.ImeOptions = ImeAction.Send;
-        _input.EditorAction += (_, e) => { e.Handled = e.ActionId == ImeAction.Send; if (e.Handled && _turn == null && _send.Enabled) _ = SendAsync(); };
-        bottom.AddView(_input, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1));
-        _send = new Button(this) { Text = "Enviar", Enabled = false };
-        _send.Click += (_, _) => _ = SendAsync();
-        bottom.AddView(_send);
-        root.AddView(bottom);
-        SetContentView(root);
-    }
-
-    private Action? _mainAction;
-    private void MainButton(string text, Action action) { _main.Text = text; _mainAction = action; _main.Visibility = ViewStates.Visible; }
-    private void Status(string text) => _status.Text = text;
-    private int Dp(int value) => (int)(value * Resources!.DisplayMetrics!.Density);
-    private void ScrollDown() => _scroll.Post(() => _scroll.FullScroll(FocusSearchDirection.Down));
-
-    private TextView Label(string text, float size, Color color)
+    /// <summary>Quem instala é o Android. Ele confere a assinatura, e na primeira vez pede a confirmação da pessoa.</summary>
+    public void Install(string package)
     {
-        var view = new TextView(this) { Text = text, TextSize = size };
-        view.SetTextColor(color);
-        return view;
-    }
-
-    private Button Small(string text, Action action)
-    {
-        var button = new Button(this, null, global::Android.Resource.Attribute.BorderlessButtonStyle) { Text = text, TextSize = 12 };
-        button.SetAllCaps(false);
-        button.SetTextColor(Accent);
-        button.Click += (_, _) => action();
-        return button;
-    }
-
-    private TextView Bubble(string text, bool mine)
-    {
-        var view = Label(text, 16, Text);
-        view.SetTextIsSelectable(true);
-        view.SetPadding(Dp(14), Dp(10), Dp(14), Dp(10));
-        var shape = new GradientDrawable();
-        shape.SetColor(mine ? Mine : Hers);
-        shape.SetCornerRadius(Dp(14));
-        view.Background = shape;
-        var layout = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WrapContent, ViewGroup.LayoutParams.WrapContent) { Gravity = mine ? GravityFlags.End : GravityFlags.Start };
-        layout.SetMargins(mine ? Dp(40) : 0, Dp(6), mine ? 0 : Dp(40), Dp(6));
-        _messages.AddView(view, layout);
-        ScrollDown();
-        return view;
-    }
-
-    /// <summary>A partir do Android 15 a tela vai até as bordas: sem isto, o teclado cobriria o campo de texto.</summary>
-    private sealed class Insets(int margin) : Java.Lang.Object, View.IOnApplyWindowInsetsListener
-    {
-        public WindowInsets OnApplyWindowInsets(View v, WindowInsets insets)
+        var installer = PackageManager!.PackageInstaller;
+        var options = new PackageInstaller.SessionParams(PackageInstallMode.FullInstall);
+        options.SetAppPackageName(PackageName);
+        if (OperatingSystem.IsAndroidVersionAtLeast(31)) options.SetRequireUserAction((int)PackageInstallUserAction.NotRequired);
+        using var session = installer.OpenSession(installer.CreateSession(options));
+        using (var from = File.OpenRead(package))
+        using (var to = session.OpenWrite("SextaFeira.apk", 0, from.Length))
         {
-            var i = insets.GetInsets(WindowInsets.Type.SystemBars() | WindowInsets.Type.Ime() | WindowInsets.Type.DisplayCutout());
-            v.SetPadding(i.Left + margin, i.Top + margin / 2, i.Right + margin, i.Bottom + margin / 2);
-            return WindowInsets.Consumed!;
+            from.CopyTo(to);
+            session.Fsync(to);
+        }
+        var back = new Intent(InstallResult).SetPackage(PackageName);
+        var flags = PendingIntentFlags.UpdateCurrent | (OperatingSystem.IsAndroidVersionAtLeast(31) ? PendingIntentFlags.Mutable : 0);
+        session.Commit(PendingIntent.GetBroadcast(this, 0, back, flags)!.IntentSender);
+    }
+
+    /// <summary>Recebe do Android o andamento da instalação. Não é exportado: outro aplicativo não consegue se passar por ele.</summary>
+    private sealed class InstallAnswer(MainActivity activity) : BroadcastReceiver
+    {
+        public override void OnReceive(Context? context, Intent? intent)
+        {
+            if (intent == null) return;
+            var status = intent.GetIntExtra(PackageInstaller.ExtraStatus, -999);
+            if (status == (int)PackageInstallStatus.PendingUserAction)
+            {
+                var ask = OperatingSystem.IsAndroidVersionAtLeast(33)
+                    ? intent.GetParcelableExtra(Intent.ExtraIntent, Java.Lang.Class.FromType(typeof(Intent))) as Intent
+#pragma warning disable CA1422
+                    : intent.GetParcelableExtra(Intent.ExtraIntent) as Intent;
+#pragma warning restore CA1422
+                if (ask != null) activity.StartActivity(ask);
+            }
+            else if (status != (int)PackageInstallStatus.Success)
+                activity._session.InstallFailed(status == (int)PackageInstallStatus.FailureAborted ? "Atualização cancelada. Dá para tocar em Atualizar quando quiser."
+                    : $"O Android recusou a atualização: {intent.GetStringExtra(PackageInstaller.ExtraStatusMessage)}");
         }
     }
 }

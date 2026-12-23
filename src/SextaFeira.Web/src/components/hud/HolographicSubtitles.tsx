@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, Terminal, Volume2, Mic } from 'lucide-react';
+import { Sparkles, Volume2, Mic } from 'lucide-react';
+import { isApp } from '../../lib/core';
 
 interface HolographicSubtitlesProps {
   lastUserSpeech?: string;
@@ -61,7 +62,8 @@ export const HolographicSubtitles: React.FC<HolographicSubtitlesProps> = ({
         }}
       >
         <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#00f0ff', boxShadow: '0 0 8px #00f0ff' }} />
-        Diga <strong style={{ color: '#00f0ff', margin: '0 4px' }}>"Sexta-Feira"</strong> ou envie uma mensagem para iniciar
+        {isApp ? 'Escreva uma mensagem para começar'
+          : <>Diga <strong style={{ color: '#00f0ff', margin: '0 4px' }}>"Sexta-Feira"</strong> ou envie uma mensagem para iniciar</>}
       </div>
     );
   }

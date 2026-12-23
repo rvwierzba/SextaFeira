@@ -2,6 +2,12 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <!-- Para se atualizar sozinho. Só vale depois que a pessoa libera nas configurações do Android. -->
+  <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+  <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+  <!-- Só o próprio aplicativo tem: protege a resposta da instalação nos Androids antigos. -->
+  <permission android:name="br.com.sextafeira.app.INTERNO" android:protectionLevel="signature" />
+  <uses-permission android:name="br.com.sextafeira.app.INTERNO" />
   <!-- extractNativeLibs: o Android só deixa rodar programas que estão na pasta de bibliotecas do aplicativo. -->
   <application android:label="Sexta-feira" android:icon="@mipmap/icone" android:theme="@style/Tema"
                android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false" />

@@ -20,12 +20,15 @@ public sealed class Brain : IDisposable
     private readonly IHttpClientFactory _http = Clients();
     private readonly LlamaServerProcess _server;
     private ConversationAgent? _agent;
-    private Conversation _conversation = New();
 
     public static ModelFile Model => ModelFile.Lfm3Brazilian;
     public string ModelFolder { get; }
     public FastCores Cores { get; } = FastCores.Detect();
-    public LlamaServerEngine? Engine { get; private set; }
+    public ISettingsStore Settings { get; }
+    public FileConversationStore Conversations { get; }
+    public IHttpClientFactory Http => _http;
+    /// <summary>Velocidade de cada pedido ao modelo.</summary>
+    public event Action<EngineSpeed>? Measured;
     public TimeSpan LoadTime => _server.LoadTime;
     public int? ServerProcess => _server.ProcessId;
     public string ServerLog => _server.Log;
@@ -35,6 +38,8 @@ public sealed class Brain : IDisposable
     {
         ModelFolder = models;
         DataPaths.Initialize(data);
+        Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance);
+        Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
         _server = new LlamaServerProcess(Path.Combine(nativeLibraries, "libllama_server_exec.so"), ModelDownloader.PathOf(Model, models), Cores);
     }
 
@@ -43,22 +48,19 @@ public sealed class Brain : IDisposable
     public async Task StartAsync(CancellationToken ct)
     {
         await _server.StartAsync(_http, ct);
-        Engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey);
-        var settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance);
+        var engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey);
+        engine.Measured += s => Measured?.Invoke(s);
         var memory = new FileMemoryStore(null, NullLogger<FileMemoryStore>.Instance);
-        var tools = BuiltinTools.Create(_http, memory, settings)
+        var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()).Where(t => !NotYet.Contains(t.Spec.Name))).ToList();
-        _agent = new ConversationAgent(new EngineRouter([Engine], settings), new ToolRegistry(tools, [], settings), memory, settings, NullLogger<ConversationAgent>.Instance);
+        _agent = new ConversationAgent(new EngineRouter([engine], Settings), new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance);
     }
 
     /// <summary>Lê as instruções antes da primeira pergunta, para ela não pagar essa espera.</summary>
-    public Task ReadAheadAsync(CancellationToken ct) => _agent!.PrefetchAsync(_conversation, ct);
+    public Task ReadAheadAsync(Conversation conversation, CancellationToken ct) => _agent!.PrefetchAsync(conversation, ct);
 
-    public IAsyncEnumerable<AgentEvent> AskAsync(string text, CancellationToken ct) =>
-        _agent!.RunTurnAsync(_conversation, text, new ToolContext(_conversation.Id, null), addressed: true, ct: ct);
-
-    public void NewConversation() => _conversation = New();
-    private static Conversation New() => new(Guid.NewGuid().ToString("N"));
+    public IAsyncEnumerable<AgentEvent> AskAsync(Conversation conversation, string text, CancellationToken ct) =>
+        _agent!.RunTurnAsync(conversation, text, new ToolContext(conversation.Id, null), addressed: true, ct: ct);
 
     /// <summary>As mesmas regras de rede do servidor. SocketsHttpHandler evita o bloqueio do Android a http://127.0.0.1.</summary>
     private static IHttpClientFactory Clients()

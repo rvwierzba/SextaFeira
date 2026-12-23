@@ -11,9 +11,10 @@
     <RootNamespace>SextaFeira.Android</RootNamespace>
     <ApplicationId>br.com.sextafeira.app</ApplicationId>
     <ApplicationTitle>Sexta-feira</ApplicationTitle>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>0.1.0</ApplicationDisplayVersion>
+    <ApplicationVersion>200</ApplicationVersion>
+    <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <!-- ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
@@ -26,9 +27,14 @@
 
   <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz bibliotecas de voz do computador. -->
   <ItemGroup>
-    <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs" LinkBase="Comum\Engines" />
-    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs" LinkBase="Comum\Storage" />
+    <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\AppReleases.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs" LinkBase="Comum\Engines" />
+    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
     <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
+  </ItemGroup>
+
+  <!-- A mesma tela da web (npm run build). O detector de voz, de 17 MB, só entra quando o aplicativo ouvir. -->
+  <ItemGroup>
+    <AndroidAsset Include="tela\**\*" LogicalName="tela/%(RecursiveDir)%(Filename)%(Extension)" />
   </ItemGroup>
 
   <!-- O motor llama.cpp pronto fica em nativos/arm64-v8a (ferramentas/baixar-motor.sh); o SDK inclui essa pasta sozinho. -->

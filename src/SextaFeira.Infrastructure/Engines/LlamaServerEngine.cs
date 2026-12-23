@@ -21,7 +21,8 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
     public string DisplayName => "llama.cpp (neste aparelho)";
     public bool IsLocal => true;
     public string CurrentModel => model;
-    public EngineSpeed? LastSpeed { get; private set; }
+    /// <summary>Cada pedido ao modelo; uma resposta com ferramenta faz mais de um.</summary>
+    public event Action<EngineSpeed>? Measured;
 
     public async Task<EngineHealth> CheckHealthAsync(CancellationToken ct = default) =>
         await IsLoadedAsync(ct) ? new(true, $"Modelo {model} pronto.", [model]) : new(false, "O modelo ainda está carregando.");
@@ -54,6 +55,7 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
 
         using var reader = new StreamReader(await response.Content.ReadAsStreamAsync(ct));
         var guard = new WrittenJsonGuard(request.Tools);
+        EngineSpeed? speed = null;
         var partial = new SortedDictionary<int, (string Id, string Name, StringBuilder Args)>();
         while (await reader.ReadLineAsync(ct) is { } line)
         {
@@ -64,7 +66,7 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
             using var doc = JsonDocument.Parse(data);
             var root = doc.RootElement;
             if (root.TryGetProperty("error", out var e)) throw new HttpRequestException($"llama.cpp: {e.GetRawText()}");
-            if (root.TryGetProperty("timings", out var t)) LastSpeed = Speed(t);
+            if (root.TryGetProperty("timings", out var t)) speed = Speed(t);
             if (!root.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) continue;
             if (!choices[0].TryGetProperty("delta", out var delta)) continue;
 
@@ -86,6 +88,7 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
             }
         }
 
+        if (speed != null) Measured?.Invoke(speed);
         var found = partial.Values.Where(p => p.Name.Length > 0)
             .Select(p => new ToolCall(p.Id.Length > 0 ? p.Id : $"call_{Guid.NewGuid():N}"[..20], p.Name, p.Args.Length > 0 ? p.Args.ToString() : "{}")).ToList();
         if (found.Count == 0)
@@ -95,7 +98,7 @@ public sealed class LlamaServerEngine(IHttpClientFactory http, string model, str
             if (rest != null) yield return new TextDelta(rest);
         }
         if (found.Count > 0) yield return new ToolCallsRequested(found);
-        yield return new ChatCompleted(LastSpeed?.ReadTokens ?? 0, LastSpeed?.WrittenTokens ?? 0);
+        yield return new ChatCompleted(speed?.ReadTokens ?? 0, speed?.WrittenTokens ?? 0);
     }
 
     private static EngineSpeed Speed(JsonElement t)

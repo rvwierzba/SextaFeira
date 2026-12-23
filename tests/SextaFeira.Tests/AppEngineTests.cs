@@ -95,26 +95,28 @@ public sealed class AppEngineTests : IDisposable
 
     private static readonly ToolSpec Weather = new("get_weather", "Clima", JsonDocument.Parse("""{"type":"object","properties":{"city":{"type":"string"}}}""").RootElement);
 
-    private static async Task<(List<ChatEvent> Events, LlamaServerEngine Engine, Http Http)> Ask(params string[] chunks)
+    private static async Task<(List<ChatEvent> Events, List<EngineSpeed> Speeds, Http Http)> Ask(params string[] chunks)
     {
         var http = new Http(_ => new HttpResponseMessage { Content = new StringContent(string.Join("\n\n", chunks.Select(c => "data: " + c)) + "\n\ndata: [DONE]\n\n", Encoding.UTF8) });
         var engine = new LlamaServerEngine(http, "lfm3-br:q4", "http://127.0.0.1:1", "segredo");
         var events = new List<ChatEvent>();
+        var speeds = new List<EngineSpeed>();
+        engine.Measured += speeds.Add;
         await foreach (var e in engine.StreamChatAsync(new ChatRequest("sistema", [AgentMessage.User("oi")], [Weather], Casual: true))) events.Add(e);
-        return (events, engine, http);
+        return (events, speeds, http);
     }
 
     [Fact]
     public async Task Junta_a_chamada_de_ferramenta_que_chega_em_pedacos()
     {
-        var (events, engine, http) = await Ask(
+        var (events, speeds, http) = await Ask(
             """{"choices":[{"delta":{"role":"assistant","content":null}}]}""",
             """{"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"get_weather","arguments":"{\"city\":"}}]}}]}""",
             """{"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"Joinville\"}"}}]}}]}""",
             """{"choices":[{"finish_reason":"tool_calls","delta":{}}],"timings":{"prompt_n":78,"prompt_per_second":81.5,"predicted_n":12,"predicted_per_second":20.5}}""");
         var call = Assert.Single(Assert.Single(events.OfType<ToolCallsRequested>()).Calls);
         Assert.Equal(("get_weather", """{"city":"Joinville"}"""), (call.Name, call.ArgumentsJson));
-        Assert.Equal(new EngineSpeed(78, 81.5, 12, 20.5), engine.LastSpeed);
+        Assert.Equal(new EngineSpeed(78, 81.5, 12, 20.5), Assert.Single(speeds));
         Assert.Equal("Bearer segredo", http.Seen[0].Headers.Authorization!.ToString());
         var body = JsonDocument.Parse(http.Bodies[0]).RootElement;
         Assert.Equal(0, body.GetProperty("id_slot").GetInt32());
@@ -133,4 +135,29 @@ public sealed class AppEngineTests : IDisposable
     [Fact]
     public async Task Erro_no_meio_da_resposta_aparece() =>
         await Assert.ThrowsAsync<HttpRequestException>(() => Ask("""{"error":{"message":"context"}}"""));
+
+    private static string Release(string tag, string? url = null, string digest = "sha256:", bool draft = false) => $$"""
+        {"tag_name":"{{tag}}","draft":{{(draft ? "true" : "false")}},"prerelease":false,"body":"novidades","assets":[{"name":"SextaFeira.apk","size":35000000,
+         "digest":"{{digest}}{{new string('a', 64)}}","browser_download_url":"{{url ?? $"https://github.com/rvwierzba/SextaFeira/releases/download/{tag}/SextaFeira.apk"}}"}]}
+        """;
+
+    private static AppRelease? Newest(string current, params string[] releases) =>
+        AppReleases.Newest(JsonDocument.Parse($"[{string.Join(',', releases)}]").RootElement, Version.Parse(current));
+
+    [Fact]
+    public void Atualiza_para_a_versao_mais_nova()
+    {
+        var found = Newest("0.2.0", Release("android-v0.9.0"), Release("android-v0.10.0"), Release("android-v0.2.0"), Release("v3.12.0"));
+        Assert.Equal(new Version(0, 10, 0), found!.Version);
+        Assert.Equal(new string('a', 64), found.Package.Sha256);
+        Assert.Null(Newest("0.10.0", Release("android-v0.10.0"), Release("android-v0.9.0"))); // nunca volta atrás
+    }
+
+    [Fact]
+    public void Recusa_versao_de_outro_endereco_sem_conferencia_ou_rascunho()
+    {
+        Assert.Null(Newest("0.2.0", Release("android-v0.3.0", "https://exemplo.test/SextaFeira.apk")));
+        Assert.Null(Newest("0.2.0", Release("android-v0.3.0", digest: "md5:")));
+        Assert.Null(Newest("0.2.0", Release("android-v0.3.0", draft: true)));
+    }
 }
