@@ -14,7 +14,7 @@
     <ApplicationVersion>200</ApplicationVersion>
     <ApplicationDisplayVersion>0.2.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
-    <!-- ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
+    <!-- Mudar a versão aqui e enviar para a main publica o aplicativo (.github/workflows/publicar-app.yml). ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
     <PublishTrimmed>false</PublishTrimmed>
     <RunAOTCompilation>false</RunAOTCompilation>
