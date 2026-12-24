@@ -12,11 +12,13 @@ public sealed class JsonSettingsStore : ISettingsStore
     private readonly ILogger<JsonSettingsStore> _logger;
 
     private readonly IConfiguration? _config;
+    private readonly ISecretBox _box;
 
-    public JsonSettingsStore(ILogger<JsonSettingsStore> logger, IConfiguration? config = null)
+    public JsonSettingsStore(ILogger<JsonSettingsStore> logger, IConfiguration? config = null, ISecretBox? box = null)
     {
         _logger = logger;
         _config = config;
+        _box = box ?? FileSecretBox.In(DataPaths.Root);
         Current = ApplyEnvironmentOverrides(Load());
     }
 
@@ -44,7 +46,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         try
         {
             var tmp = DataPaths.Settings + ".tmp";
-            await File.WriteAllTextAsync(tmp, JsonSerializer.Serialize(settings, Options), ct);
+            await File.WriteAllTextAsync(tmp, ToDisk(settings), ct);
             File.Move(tmp, DataPaths.Settings, overwrite: true);
             Current = settings;
         }
@@ -57,7 +59,7 @@ public sealed class JsonSettingsStore : ISettingsStore
         try
         {
             if (File.Exists(DataPaths.Settings))
-                return JsonSerializer.Deserialize<AssistantSettings>(File.ReadAllText(DataPaths.Settings), Options) ?? new();
+                return FromDisk(File.ReadAllText(DataPaths.Settings));
         }
         catch (Exception ex)
         {
@@ -68,6 +70,45 @@ public sealed class JsonSettingsStore : ISettingsStore
         var defaults = new AssistantSettings();
         try { File.WriteAllText(DataPaths.Settings, JsonSerializer.Serialize(defaults, Options)); } catch { }
         return defaults;
+    }
+
+    private string ToDisk(AssistantSettings settings)
+    {
+        var copy = Clone(settings);
+        EachKey(copy, _box.Seal);
+        return JsonSerializer.Serialize(copy, Options);
+    }
+
+    private AssistantSettings FromDisk(string json)
+    {
+        var settings = JsonSerializer.Deserialize<AssistantSettings>(json, Options) ?? new();
+        var plain = false;
+        EachKey(settings, key =>
+        {
+            plain |= key.Length > 0 && !SecretText.IsSealed(key);
+            if (_box.Open(key) is { } open) return open;
+            _logger.LogWarning("Uma chave salva não abriu nesta instalação. Cadastre de novo nas configurações.");
+            return "";
+        });
+        if (plain) // versões antigas guardavam a chave aberta
+        {
+            try
+            {
+                var tmp = DataPaths.Settings + ".tmp";
+                File.WriteAllText(tmp, ToDisk(settings));
+                File.Move(tmp, DataPaths.Settings, overwrite: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { _logger.LogWarning(ex, "Não consegui cifrar as chaves salvas; tento de novo na próxima vez."); }
+        }
+        return settings;
+    }
+
+    private static void EachKey(AssistantSettings s, Func<string, string> change)
+    {
+        s.Groq.ApiKey = change(s.Groq.ApiKey ?? "");
+        s.Gemini.ApiKey = change(s.Gemini.ApiKey ?? "");
+        s.OpenAI.ApiKey = change(s.OpenAI.ApiKey ?? "");
+        s.Anthropic.ApiKey = change(s.Anthropic.ApiKey ?? "");
     }
 
     /// <summary>Cópia profunda (via JSON) para edição segura.</summary>

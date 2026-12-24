@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { lazy, Suspense, useState } from 'react';
 import { Brain, X } from 'lucide-react';
 import { isApp } from '../../lib/core';
+
+const KeyScanner = lazy(() => import('./KeyScanner'));
 
 /** Liga o Gemma, do Google: grátis e bem mais capaz que o modelo que cabe no aparelho. A mesma tela na web e no aplicativo. */
 export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; onReady: (message: string) => void; onClose: () => void }> = ({ ready, canConfigure, onReady, onClose }) => {
@@ -8,11 +10,12 @@ export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; o
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const connect = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const [scanning, setScanning] = useState(false);
+
+  const connect = async (typed: string) => {
     setBusy(true); setError(null);
     try {
-      const r = await fetch('/api/brain/gemma', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key.trim() }) });
+      const r = await fetch('/api/brain/gemma', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: typed.trim() }) });
       const body = await r.json();
       if (!r.ok) throw new Error(body.error ?? 'Não consegui conectar.');
       setKey('');
@@ -26,8 +29,19 @@ export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; o
       <button type="button" className="hud-card-close" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
       <h2 id="setup-title"><Brain size={18} aria-hidden /> {ready ? 'Quer que eu pense melhor?' : 'Falta conectar um cérebro'}</h2>
       <p>O Google hospeda de graça o Gemma 4, um modelo muito maior do que {isApp ? 'este celular' : 'este computador'} aguenta. {ready ? 'O modelo daqui fica de reserva, para quando faltar internet ou acabar a cota do dia.' : ''}</p>
-      {!canConfigure ? <p role="note">Faça isso no computador principal, em <code>http://localhost:5000</code>.</p> : (
-        <form onSubmit={connect}>
+      {scanning ? (
+        <Suspense fallback={<p>Abrindo a câmera...</p>}>
+          <KeyScanner onKey={k => { setScanning(false); void connect(k); }} onCancel={() => setScanning(false)} />
+        </Suspense>
+      ) : !canConfigure ? <p role="note">Faça isso no computador principal, em <code>http://localhost:5000</code>.</p> : (
+        <form onSubmit={e => { e.preventDefault(); void connect(key); }}>
+          {isApp && (
+            <>
+              <p>Já cadastrou a chave no computador? Aponte a câmera e pronto.</p>
+              <button type="button" disabled={busy} onClick={() => { setError(null); setScanning(true); }}>{busy ? 'Testando...' : 'Ler o código do computador'}</button>
+              <p>Se não, crie uma:</p>
+            </>
+          )}
           <ol className="hud-connect-steps">
             <li>Abra o <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a> e crie uma chave em um <strong>projeto novo, sem faturamento</strong>.</li>
             <li>Cole a chave aqui.</li>

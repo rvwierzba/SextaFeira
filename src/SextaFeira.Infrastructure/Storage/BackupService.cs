@@ -26,7 +26,8 @@ public static class BackupService
             {
                 using var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var to = zip.CreateEntry(Path.GetRelativePath(root, path).Replace('\\', '/')).Open();
-                from.CopyTo(to);
+                if (Path.GetFileName(path) == "settings.json") to.Write(Encoding.UTF8.GetBytes(FileSecretBox.In(root).OpenAll(new StreamReader(from).ReadToEnd()))); // a cifra daqui não abre em outro computador
+                else from.CopyTo(to);
             }
         var plain = memory.ToArray();
         var (salt, nonce, sealedData, tag) = (RandomNumberGenerator.GetBytes(Salt), RandomNumberGenerator.GetBytes(Nonce), new byte[plain.Length], new byte[Tag]);

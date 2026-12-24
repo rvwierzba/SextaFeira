@@ -39,7 +39,7 @@ public sealed class MainActivity : Activity, IPhone
         // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
         _session = Task.Run(() =>
         {
-            var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), programs);
+            var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), programs, new PhoneVault());
             return new AppSession(brain, this, text => RunOnUiThread(() => _port?.PostMessage(new WebMessage(text))));
         });
         _installAnswer = new InstallAnswer(this);
@@ -84,7 +84,7 @@ public sealed class MainActivity : Activity, IPhone
         s.MediaPlaybackRequiresUserGesture = false; // ela responde por voz sem precisar de um toque a cada vez
         s.UserAgentString += $" SextaFeiraApp/{Version}";
         _web.SetWebViewClient(new ScreenFiles(this));
-        _web.SetWebChromeClient(new Microphone(this));
+        _web.SetWebChromeClient(new Devices(this));
         _root.AddView(_web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         _web.LoadUrl(Origin + "/index.html");
     }
@@ -142,31 +142,37 @@ public sealed class MainActivity : Activity, IPhone
         }
     }
 
-    // ── Microfone ─────────────────────────────────────────────
+    // ── Microfone e câmera ─────────────────────────────────────────────
 
-    private const int AskMicrophone = 1;
-    private PermissionRequest? _waitingMicrophone;
+    private const int AskDevice = 1;
+    private PermissionRequest? _waitingDevice;
 
-    /// <summary>A página só recebe o microfone, só ela, e só com a permissão que a pessoa deu ao aplicativo no Android.</summary>
-    private sealed class Microphone(MainActivity activity) : WebChromeClient
+    /// <summary>Só a nossa página recebe o microfone (para ouvir) ou a câmera (para ler o QR code), um por vez, e só com a permissão dada no Android.</summary>
+    private sealed class Devices(MainActivity activity) : WebChromeClient
     {
         public override void OnPermissionRequest(PermissionRequest? request) => activity.RunOnUiThread(() =>
         {
             if (request == null) return;
-            if (request.Origin?.Host != ScreenFiles.Host || request.GetResources() is not [PermissionRequest.ResourceAudioCapture]) { request.Deny(); return; }
-            if (activity.CheckSelfPermission(global::Android.Manifest.Permission.RecordAudio) == Permission.Granted) { request.Grant([PermissionRequest.ResourceAudioCapture]); return; }
-            activity._waitingMicrophone?.Deny();
-            activity._waitingMicrophone = request;
-            activity.RequestPermissions([global::Android.Manifest.Permission.RecordAudio], AskMicrophone);
+            var needed = request.GetResources() switch
+            {
+                [PermissionRequest.ResourceAudioCapture] => global::Android.Manifest.Permission.RecordAudio,
+                [PermissionRequest.ResourceVideoCapture] => global::Android.Manifest.Permission.Camera,
+                _ => null,
+            };
+            if (request.Origin?.Host != ScreenFiles.Host || needed == null) { request.Deny(); return; }
+            if (activity.CheckSelfPermission(needed) == Permission.Granted) { request.Grant(request.GetResources()); return; }
+            activity._waitingDevice?.Deny();
+            activity._waitingDevice = request;
+            activity.RequestPermissions([needed], AskDevice);
         });
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != AskMicrophone || _waitingMicrophone is not { } request) return;
-        _waitingMicrophone = null;
-        if (grantResults is [Permission.Granted]) request.Grant([PermissionRequest.ResourceAudioCapture]); else request.Deny();
+        if (requestCode != AskDevice || _waitingDevice is not { } request) return;
+        _waitingDevice = null;
+        if (grantResults is [Permission.Granted]) request.Grant(request.GetResources()); else request.Deny();
     }
 
     /// <summary>A partir do Android 15 a tela vai até as bordas: sem isto, o teclado cobriria o campo de texto.</summary>

@@ -6,6 +6,7 @@ import { HolographicSubtitles } from './components/hud/HolographicSubtitles';
 import { VoiceCapsulePill } from './components/hud/VoiceCapsulePill';
 import { SettingsPanel } from './components/hud/SettingsPanel';
 import { BrainSetupCard } from './components/hud/BrainSetupCard';
+import { KeyToPhoneCard } from './components/hud/KeyToPhoneCard';
 import { ModelPicker } from './components/hud/ModelPicker';
 import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ServicesPanel } from './components/hud/ServicesPanel';
@@ -60,6 +61,7 @@ export const App: React.FC = () => {
       </div>
 
       {offerBrain && <BrainSetupCard ready={a.brain!.ready} canConfigure={a.brain!.canConfigure} onReady={a.brainConnected} onClose={a.closeBrain} />}
+      {a.keyToPhone && a.brain?.canShareKey && !offerBrain && !settingsOpen && !a.approval && !a.connecting && <KeyToPhoneCard onClose={() => a.setKeyToPhone(false)} />}
 
       {a.connecting && !a.approval && <ServicesPanel key={a.connecting} focus={a.connecting} programmer={a.programmer} onAct={a.codeAction} onClose={() => a.setConnecting(null)} />}
       {a.programmer && a.programmerOpen && !a.approval && !a.connecting && <ProgrammerCard view={a.programmer} onAct={a.codeAction} onClose={() => a.setProgrammerOpen(false)} />}
@@ -112,7 +114,7 @@ export const App: React.FC = () => {
       {a.appExtra && a.askExtra && !offerBrain && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
       {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
       {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
-        onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
+        onPhone={() => { setSettingsOpen(false); a.setKeyToPhone(true); }} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
     </div>
   );
 };

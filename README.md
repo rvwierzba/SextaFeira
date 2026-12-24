@@ -55,7 +55,7 @@ Precisa de **.NET 10 SDK** e **Node.js**.
 O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
 - **Groq:** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão. Usar os dois juntos soma os limites.
-- **Gemma, do Google (recomendado):** é o modelo mais capaz dos gratuitos daqui. Crie uma chave em [aistudio.google.com/apikey](https://aistudio.google.com/apikey), em um **projeto novo, sem faturamento**, e cole no cartão. A chave só é guardada se o Gemma responder com ela. Num projeto com faturamento, quando o saldo acaba o Google [para tudo](https://aistudio.google.com/docs/billing), até o que é grátis.
+- **Gemma, do Google (recomendado):** é o modelo mais capaz dos gratuitos daqui. Crie uma chave em [aistudio.google.com/apikey](https://aistudio.google.com/apikey), em um **projeto novo, sem faturamento**, e cole no cartão. A chave só é guardada se o Gemma responder com ela. Num projeto com faturamento, quando o saldo acaba o Google [para tudo](https://aistudio.google.com/docs/billing), até o que é grátis. Para usar no aplicativo, não cole de novo: na web, abra **Configurações**, clique em **Levar para o celular** e leia o código com o aplicativo.
 - **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull gemma4:e2b-it-qat` (4,3 GB) e escolha esse modelo em **Configurações**. No Docker, veja [abaixo](#docker). Para ela aprender com o uso, rode também `ollama pull embeddinggemma:300m-qat-q4_0` (239 MB); ele também melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
@@ -286,7 +286,7 @@ As conversas ficam salvas em `data/conversations` e continuam depois de reinicia
 ## Segurança
 
 - Outros sites abertos no navegador não conseguem falar com o servidor (checagem de origem e de endereço).
-- Configurações, chaves e servidores MCP só podem ser alterados no computador principal. Em Docker isso é controlado por `ALLOW_REMOTE_ADMIN`.
+- Configurações, chaves e servidores MCP só podem ser alterados no computador principal, por `http://localhost:5000`. No Docker, a porta 5000 só atende esse computador; `ALLOW_REMOTE_ADMIN=true` libera os outros aparelhos da rede. As chaves de IA ficam cifradas no disco.
 - O leitor de páginas não acessa a rede local.
 - Mexer no computador, criar documentos, publicar no LinkedIn, mudar o código e baixar a cópia de segurança exigem a chave do ajudante, guardada em `data/ajudante/chave.txt` e no navegador liberado. Quem tiver essa chave pode fazer tudo isso: não a compartilhe. Para trocá-la, feche o ajudante, apague o arquivo e abra de novo.
 - **Não há senha na rede local:** quem estiver no mesmo Wi-Fi consegue conversar com ela e usar as ferramentas. Em redes que não são suas, use `./start.ps1 -LocalOnly`.

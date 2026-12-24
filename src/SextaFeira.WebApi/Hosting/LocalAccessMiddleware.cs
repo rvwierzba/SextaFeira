@@ -40,10 +40,20 @@ public sealed class LocalAccessMiddleware(RequestDelegate next)
     public static bool IsSameOrigin(string origin, string? host) =>
         Uri.TryCreate(origin, UriKind.Absolute, out var uri) && string.Equals(uri.Authority, host, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Este computador, ou qualquer aparelho se AllowRemoteAdmin=true (necessário em container).</summary>
+    /// <summary>Este computador, ou qualquer aparelho se AllowRemoteAdmin=true.</summary>
     public static bool IsAdmin(HttpContext ctx) =>
-        ctx.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip)
-        || ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("AllowRemoteAdmin", false);
+        IsThisComputer(ctx) || ctx.RequestServices.GetRequiredService<IConfiguration>().GetValue("AllowRemoteAdmin", false);
+
+    /// <summary>
+    /// Este computador, sem exceção. No Docker todo pedido parece vir de fora; ali a porta HTTP só é publicada para o próprio
+    /// computador (HttpPortIsLocal, no docker-compose.yml), então quem chega por ela está nele.
+    /// </summary>
+    public static bool IsThisComputer(HttpContext ctx)
+    {
+        var config = ctx.RequestServices.GetRequiredService<IConfiguration>();
+        return ctx.Connection.RemoteIpAddress is { } ip && IPAddress.IsLoopback(ip.IsIPv4MappedToIPv6 ? ip.MapToIPv4() : ip)
+            || config.GetValue("HttpPortIsLocal", false) && ctx.Connection.LocalPort == config.GetValue("HttpPort", 5000);
+    }
 
     private static bool IsAdminRequest(HttpRequest r) =>
         r.Path.StartsWithSegments("/api/connections") || r.Path.StartsWithSegments("/api/backup") || r.Path.StartsWithSegments("/api/mcp") // o arquivo de configuração pode conter tokens: nem leitura

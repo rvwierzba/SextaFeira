@@ -57,6 +57,7 @@ public sealed class SystemController : ControllerBase
             cloudBrain = _router.HasCloud,
             brainReady = _router.ResolveChain().Any(e => engines.First(x => x.Id == e.Id).Available),
             canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext),
+            canShareKey = LocalAccessMiddleware.IsThisComputer(HttpContext) && _settings.Current.Gemini.ApiKey.Length > 0,
             engines,
             stt = new { ready = _stt.IsReady, status = _stt.Status },
             tts = new { status = _tts.Status },
@@ -116,6 +117,15 @@ public sealed class SystemController : ControllerBase
     {
         var (ok, message) = await brain.ConnectGemmaAsync(body.Key, ct);
         return ok ? Ok(new { message }) : BadRequest(new { error = message });
+    }
+
+    /// <summary>A chave, para o QR code que o aplicativo lê. É o único lugar que a devolve, e só para este computador.</summary>
+    [HttpPost("brain/gemma/phone")]
+    [ResponseCache(NoStore = true)]
+    public IActionResult KeyForPhone()
+    {
+        if (!LocalAccessMiddleware.IsThisComputer(HttpContext)) return StatusCode(StatusCodes.Status403Forbidden, new { error = "Por segurança, isto só funciona no computador onde ela roda, em http://localhost:5000." });
+        return _settings.Current.Gemini.ApiKey is { Length: > 0 } key ? Ok(new { key }) : NotFound(new { error = "Ainda não há chave do Google cadastrada aqui." });
     }
 
     /// <summary>Faz um pedido mínimo de verdade ao cérebro escolhido, para validar chave e modelo.</summary>

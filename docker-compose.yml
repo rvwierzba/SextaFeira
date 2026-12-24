@@ -19,7 +19,7 @@ services:
     image: sextafeira:latest
     container_name: sextafeira
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000" # só este computador: é por aqui que se mexe nas configurações
       - "5001:5001"
     environment:
       Ollama__BaseUrl: ${OLLAMA_URL:-http://host.docker.internal:11434}
@@ -35,9 +35,10 @@ services:
       ServiceApps__spotify__clientId: ${SPOTIFY_CLIENT_ID:-}
       ServiceApps__linkedin__clientId: ${LINKEDIN_CLIENT_ID:-}
       ServiceApps__linkedin__clientSecret: ${LINKEDIN_CLIENT_SECRET:-}
-      # No container, ninguém acessa por "localhost" do ponto de vista do servidor. Qualquer aparelho da rede
-      # poderá alterar as configurações; use false se definir tudo por variáveis de ambiente.
-      AllowRemoteAdmin: ${ALLOW_REMOTE_ADMIN:-true}
+      # Combina com o 127.0.0.1 acima. Se você publicar a porta 5000 para a rede, tire esta linha.
+      HttpPortIsLocal: "true"
+      # true deixa qualquer aparelho da rede mudar as configurações e baixar a cópia de segurança, com as chaves.
+      AllowRemoteAdmin: ${ALLOW_REMOTE_ADMIN:-false}
       TZ: ${TZ:-America/Sao_Paulo}
     extra_hosts:
       - "host.docker.internal:host-gateway"

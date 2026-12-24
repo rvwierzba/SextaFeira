@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.5.1] - 2026-12-24
+
+**Novo (web e aplicativo)**
+- A chave do Google é cadastrada uma vez só. A web mostra um QR code por 60 segundos e o aplicativo lê com a câmera.
+- As chaves de IA ficam cifradas no disco. No celular, a senha da cifra mora no cofre do Android.
+
+**Correção (web e aplicativo)**
+- A pronúncia dos nomes em inglês. "GitHub" saía "Jitibab"; "Windows", "Claude", "LinkedIn", "YouTube" e outros também não davam para entender. Foram medidos 58 nomes, e os que saíam errados ganharam uma grafia que a voz fala direito. A legenda continua com o nome certo.
+
+**Segurança (web)**
+- No Docker, qualquer aparelho da rede podia mudar as configurações e baixar a cópia de segurança, com as chaves. Agora só o computador onde ela roda, por `http://localhost:5000`. `ALLOW_REMOTE_ADMIN=true` volta ao que era.
+
 ## [Android 0.5.0] - 2026-12-24
 
 **Novo (web e aplicativo)**

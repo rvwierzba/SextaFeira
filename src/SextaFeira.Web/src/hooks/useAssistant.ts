@@ -69,7 +69,7 @@ export function useAssistant() {
   const [askVoice, setAskVoice] = useState(isApp); // mostrar o pedido de baixar a voz
   const voiceRef = useRef<AppDownload | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
-  const [brain, setBrain] = useState<{ ready: boolean; cloud: boolean; canConfigure: boolean } | null>(null);
+  const [brain, setBrain] = useState<{ ready: boolean; cloud: boolean; canConfigure: boolean; canShareKey: boolean } | null>(null);
   const [askBrain, setAskBrain] = useState(() => localStorage.getItem(LATER) === null); // oferecer o Gemma até a pessoa fechar
 
   const hubRef = useRef<Hub | null>(null);
@@ -106,7 +106,7 @@ export function useAssistant() {
   const refreshBrain = useCallback(async () => {
     try {
       const s = await fetch('/api/status').then(r => r.json());
-      setBrain({ ready: s.brainReady, cloud: s.cloudBrain, canConfigure: s.canConfigure });
+      setBrain({ ready: s.brainReady, cloud: s.cloudBrain, canConfigure: s.canConfigure, canShareKey: s.canShareKey ?? false });
     } catch { /* sem conexão: o indicador de conexão já mostra */ }
   }, []);
 
@@ -359,7 +359,8 @@ export function useAssistant() {
   const closeBrain = useCallback(() => { localStorage.setItem(LATER, '1'); setAskBrain(false); setChangeBrain(false); }, []);
   const [changeBrain, setChangeBrain] = useState(false); // já há um cérebro, mas a pessoa pediu para trocar a chave
   const openBrain = useCallback(() => { setAskBrain(true); setChangeBrain(true); }, []);
-  const brainConnected = useCallback((message: string) => { setStatusText(message); setAskBrain(false); setChangeBrain(false); setSettingsVersion(v => v + 1); }, []);
+  const brainConnected = useCallback((message: string) => { setStatusText(message); setAskBrain(false); setChangeBrain(false); setKeyToPhone(!isApp); setSettingsVersion(v => v + 1); }, []);
+  const [keyToPhone, setKeyToPhone] = useState(false); // acabou de cadastrar no computador: oferece levar para o celular
 
   const callApp = useCallback((method: string, ...args: unknown[]): Promise<any> =>
     hubRef.current?.invoke(method, ...args) ?? Promise.reject(new Error('offline')), []);
@@ -369,7 +370,7 @@ export function useAssistant() {
 
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
-    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, settingsVersion,
+    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, keyToPhone, setKeyToPhone, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
     appModel, appVoice, askVoice, setAskVoice, appExtra, askExtra, setAskExtra, appUpdate, setAppUpdate, callApp,
   };

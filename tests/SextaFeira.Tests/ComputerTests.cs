@@ -299,6 +299,18 @@ public sealed class BackupTests : IDisposable
     }
 
     [Fact]
+    public void A_copia_leva_a_chave_aberta_para_ela_valer_em_outro_computador()
+    {
+        const string secret = "chave-inventada+com/sinais-123";
+        File.WriteAllText(Path.Combine(_a, "settings.json"), JsonSerializer.Serialize(new { Gemini = new { ApiKey = FileSecretBox.In(_a).Seal(secret) } }));
+        Assert.Null(BackupService.Prepare(_b, BackupService.Create(_a, Password), Password));
+        Assert.True(BackupService.ApplyWaiting(_b, DateTime.Now));
+        using var back = JsonDocument.Parse(File.ReadAllText(Path.Combine(_b, "settings.json")));
+        Assert.Equal(secret, back.RootElement.GetProperty("Gemini").GetProperty("ApiKey").GetString());
+        Assert.False(File.Exists(Path.Combine(_b, FileSecretBox.FileName)));
+    }
+
+    [Fact]
     public void Senha_errada_ou_arquivo_mexido_nao_muda_nada()
     {
         File.WriteAllText(Path.Combine(_a, "memory.json"), "m");

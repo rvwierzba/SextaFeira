@@ -9,7 +9,7 @@ interface EngineStatus { id: string; displayName: string; isLocal: boolean; mode
 interface McpStatus { name: string; transport: string; state: string; detail: string; toolCount: number; pendingLoginUrl?: string | null; }
 interface SystemStatus {
   activeEngine: string;
-  canConfigure: boolean;
+  canConfigure: boolean; canShareKey: boolean;
   engines: EngineStatus[];
   stt: { ready: boolean; status: string };
   tts: { status: string };
@@ -25,6 +25,7 @@ interface Props {
   devices: DeviceSummary[];
   deviceName: string;
   onBrain: () => void;
+  onPhone: () => void;
   onConnect: (serviceId: string) => void;
 }
 
@@ -43,7 +44,7 @@ const ENGINE_KEYS: Record<string, 'Groq' | 'OpenAI' | 'Anthropic' | 'Gemini' | '
   ollama: 'Ollama', groq: 'Groq', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
 };
 
-export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect, onBrain }) => {
+export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect, onBrain, onPhone }) => {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [settings, setSettings] = useState<any>(null);
   const [services, setServices] = useState<ServiceInfo[]>([]);
@@ -178,6 +179,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
             <section className="hud-panel" style={card}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Cpu size={14} color="#00f0ff" /> <strong>Modelos e contas</strong></div>
               <button style={{ ...button, justifyContent: 'center' }} disabled={!status.canConfigure} onClick={onBrain}>{settings.gemini.apiKey ? 'TROCAR A CHAVE DO GOOGLE' : 'CONECTAR O GEMMA (GRÁTIS)'}</button>
+              {status.canShareKey && <button style={{ ...button, justifyContent: 'center' }} onClick={onPhone}>LEVAR PARA O CELULAR</button>}
               <span style={label}>Modelo local (Ollama)</span>
               <select style={input} value={settings.ollama.model} onChange={e => update('ollama.model', e.target.value)}>
                 {(status.engines.find(e => e.id === 'ollama')?.models ?? [settings.ollama.model])

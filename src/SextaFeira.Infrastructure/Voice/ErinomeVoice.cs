@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Threading.Channels;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Storage;
@@ -112,7 +113,7 @@ public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> 
                     var pieces = new List<byte[]>();
                     var (frames, target) = (0, FirstFrames);
                     var started = System.Diagnostics.Stopwatch.GetTimestamp();
-                    foreach (var frame in tts.Generate(text, ct))
+                    foreach (var frame in tts.Generate(SpokenNames.ForVoice(text), ct))
                     {
                         pcm.AddRange(Pcm.FromFloat(frame));
                         if (++frames < target) continue;

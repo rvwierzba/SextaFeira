@@ -49,11 +49,11 @@ public sealed class Brain : IDisposable
     public string ServerLog => _server.Log;
     public bool ModelReady => ModelDownloader.IsReady(Model, ModelFolder);
 
-    public Brain(string data, string models, string nativeLibraries)
+    public Brain(string data, string models, string nativeLibraries, ISecretBox? vault = null)
     {
         ModelFolder = models;
         DataPaths.Initialize(data);
-        Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance);
+        Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance, box: vault);
         Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
         Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance);
         var executable = Path.Combine(nativeLibraries, "libllama_server_exec.so");

@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Configuration;
 using SextaFeira.Infrastructure.Mcp;
 using System.Net;
 using System.Runtime.CompilerServices;
@@ -343,6 +344,24 @@ public class VoiceAndAccessTests
         Assert.True(LocalAccessMiddleware.IsKnownHost("192.168.0.10", []));
         Assert.True(LocalAccessMiddleware.IsKnownHost("casa.lan", ["casa.lan"]));
     }
+
+    [Theory]
+    [InlineData("127.0.0.1", 5001, false, false, true, true)]
+    [InlineData("192.168.0.20", 5000, false, false, false, false)] // fora do Docker, a porta não prova nada
+    [InlineData("172.18.0.1", 5000, true, false, true, true)]      // no Docker, a 5000 só existe para este computador
+    [InlineData("172.18.0.1", 5001, true, false, false, false)]    // a 5001 é a da rede
+    [InlineData("172.18.0.1", 5001, true, true, true, false)]      // liberar a rede não libera a chave
+    public void So_este_computador_ve_a_chave(string from, int port, bool docker, bool remote, bool admin, bool here)
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["HttpPortIsLocal"] = $"{docker}", ["AllowRemoteAdmin"] = $"{remote}" }).Build();
+        var ctx = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = new OneService(config) };
+        ctx.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(from);
+        ctx.Connection.LocalPort = port;
+        Assert.Equal(admin, LocalAccessMiddleware.IsAdmin(ctx));
+        Assert.Equal(here, LocalAccessMiddleware.IsThisComputer(ctx));
+    }
+
+    private sealed class OneService(object it) : IServiceProvider { public object? GetService(Type type) => type.IsInstanceOfType(it) ? it : null; }
 }
 
 public class CloudEngineTests
