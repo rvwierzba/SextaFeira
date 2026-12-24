@@ -15,6 +15,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
     private readonly SemaphoreSlim _busy = new(1, 1), _making = new(1, 1); // escrever um documento não atrapalha uma mudança no código
     private IReadOnlyList<Programmer> _known = [];
     private CancellationTokenSource? _job;
+    private string? _repository;
 
     public async Task RunAsync(Func<Task> connected, CancellationToken ct)
     {
@@ -22,6 +23,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         _hub.On<CodeJob, CompanionReply>("start", job => Task.FromResult(Start(job, ct)));
         _hub.On<CompanionReply>("undo", () => UndoAsync(ct));
         _hub.On<CompanionReply>("save", () => AloneAsync(() => runner.SaveAsync(ct)));
+        _hub.On<string, CompanionReply>("publish", id => AloneAsync(() => runner.PublishAsync(id, ct)));
         _hub.On<CompanionReply>("apply", () => ApplyAsync(ct));
         _hub.On<string, CompanionReply>("login", id => Task.FromResult(Login(id, ct)));
 
@@ -30,6 +32,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         _hub.On<MakeJob, CompanionReply>("make", job => Task.FromResult(Make(maker, job, ct)));
 
         _known = await CheckAsync(ct);
+        _repository = await runner.RepositoryAsync(ct);
         _ = desk.AppsAsync(ct); // a primeira lista de programas demora: já fica pronta
         foreach (var p in _known) log($"{p.Name}: {(p.State == Programmer.Ready ? "pronto" : p.State == Programmer.SignIn ? "falta entrar na conta" : "não instalado")}");
         var (first, waiting) = (true, false);
@@ -60,7 +63,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         }
     }
 
-    private Task HelloAsync(CancellationToken ct) => _hub.InvokeAsync("Hello", new CompanionHello(key, Environment.MachineName, _known, runner.Last?.Result, runner.Phase), ct);
+    private Task HelloAsync(CancellationToken ct) => _hub.InvokeAsync("Hello", new CompanionHello(key, Environment.MachineName, _known, runner.Last?.Result, runner.Phase, _repository), ct);
 
     private async Task<IReadOnlyList<Programmer>> CheckAsync(CancellationToken ct) => await Task.WhenAll(programmers.Select(p => p.CheckAsync(ct)));
 

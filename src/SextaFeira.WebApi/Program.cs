@@ -50,6 +50,8 @@ builder.Services.AddHttpClient("open-data", c =>
 }).AddHttpMessageHandler(() => new TransientRetryHandler());
 
 builder.Services.AddHttpClient("linkedin", c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient("github", c => c.Timeout = TimeSpan.FromSeconds(20));
+builder.Services.AddHttpClient("painel", c => c.Timeout = TimeSpan.FromSeconds(60)); // o Apps Script demora, e abre cada rascunho
 
 // ── Núcleo ────────────────────────────────────────────────────────────────
 builder.Services.AddSingleton<ISettingsStore, JsonSettingsStore>();
@@ -101,9 +103,15 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<McpManager>());
 builder.Services.AddSingleton<ProgrammerBridge>();
 builder.Services.AddSingleton<IProgrammerBridge>(sp => sp.GetRequiredService<ProgrammerBridge>());
 builder.Services.AddSingleton<IToolProvider, ProgrammerTools>();
+builder.Services.AddSingleton<IRemoteProgrammer>(sp => sp.GetRequiredService<ProgrammerBridge>());
+builder.Services.AddSingleton<RemoteCode>();
+builder.Services.AddSingleton<RemoteCodeDesk>();
+builder.Services.AddHostedService<RemoteCodeWorker>();
 builder.Services.AddSingleton<IComputerBridge>(sp => sp.GetRequiredService<ProgrammerBridge>());
 builder.Services.AddSingleton<SpotifyPlayer>();
 builder.Services.AddSingleton<LinkedInPoster>();
+builder.Services.AddSingleton<AutomationPanel>();
+builder.Services.AddSingleton<IToolProvider, PanelTools>();
 builder.Services.AddSingleton<ComputerTools>();
 builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<ComputerTools>());
 

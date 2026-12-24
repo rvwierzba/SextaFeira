@@ -115,7 +115,11 @@ public sealed record EngineHealth(bool Available, string Detail, IReadOnlyList<s
 
 /// <param name="UserText">O que a pessoa acabou de dizer: deixa a ferramenta conferir se o modelo inventou um dado.</param>
 /// <param name="CompanionKey">Chave do ajudante guardada neste aparelho. Sem ela, ele não pede mudanças no código.</param>
-public sealed record ToolContext(string ConversationId, string? DeviceId, string UserText = "", string? CompanionKey = null);
+public sealed record ToolContext(string ConversationId, string? DeviceId, string UserText = "", string? CompanionKey = null)
+{
+    /// <summary>Abre uma página na tela de quem pediu (endereço, título).</summary>
+    public Action<string, string>? Show { get; init; }
+}
 
 /// <summary>Quando uma ferramenta inofensiva passa a exigir o "sim".</summary>
 public enum Caution

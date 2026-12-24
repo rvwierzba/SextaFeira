@@ -62,7 +62,10 @@ Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/c
 - `JobRunner`: foto do projeto (`git write-tree` num índice à parte) → programador → restaura o que era proibido → `ProjectChecks` → até 2 correções → resultado. `data/ajudante/ultimo.json` guarda o último, para desfazer depois de reiniciar.
 - `Updater`: marca a imagem atual como `sextafeira:anterior`, monta, sobe e volta se `/api/status` não responder.
 
-Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `apply`, `login(id)`, `computer(ComputerOrder)`, `make(MakeJob)`. Ajudante → servidor: `Hello`, `Made`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
+- **Pedido de longe (`RemoteCode`):** a issue é o único estado. Cada recado termina com `<!-- sexta:passo -->`: `pedido` → `andamento` → `pronto` → `publicar` ou `desfazer` → `publicado` ou `desfeito`; `falhou` e `resposta` encerram. O aplicativo escreve com `RemoteCodeTools`; na web, `RemoteCodeWorker` chama `RemoteCodeDesk.StepAsync` a cada minuto. `JobRunner.PublishAsync` sobe a versão (`AppRelease`), recusa se houver outra coisa por salvar e envia.
+- **Painel (`Own` no `ServiceCatalog`):** serviço que não é MCP nem login. `AutomationPanel` fala com o Apps Script, `PanelTools` tem as ações e `PanelTalk` reconhece as falas; o prefixo `painel__` mantém o conteúdo fora da nuvem. Ferramenta que abre página usa `ToolContext.Show`.
+
+Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `publish(id)`, `apply`, `login(id)`, `computer(ComputerOrder)`, `make(MakeJob)`. Ajudante → servidor: `Hello`, `Made`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
 
 ## Protocolo SignalR (`/hubs/assistant`)
 

@@ -66,10 +66,20 @@ public sealed class Workspace(string root)
         await GitAsync(["add", "-A", "--", .. paths], ct);
         var commit = await TryGitAsync(["commit", "-F", "-", "--", .. paths], ct, input: message);
         if (!commit.Ok) return new(false, "O Git não aceitou gravar a mudança.");
-        var push = await TryGitAsync(["push"], ct, new Dictionary<string, string?> { ["GIT_TERMINAL_PROMPT"] = "0", ["GCM_INTERACTIVE"] = "never" }, timeout: TimeSpan.FromMinutes(2));
-        return push.Ok ? new(true, "Pronto, salvei e enviei para o GitHub.")
-            : new(true, "Salvei no seu computador, mas o GitHub não aceitou o envio. Pode ser a internet, o login ou mudanças novas por lá.");
+        return await PushAsync(ct);
     }
+
+    public const string NotPushed = "Salvei no seu computador, mas o GitHub não aceitou o envio. Pode ser a internet, o login ou mudanças novas por lá.";
+
+    public async Task<CompanionReply> PushAsync(CancellationToken ct = default)
+    {
+        var push = await TryGitAsync(["push"], ct, new Dictionary<string, string?> { ["GIT_TERMINAL_PROMPT"] = "0", ["GCM_INTERACTIVE"] = "never" }, timeout: TimeSpan.FromMinutes(2));
+        return new(true, push.Ok ? "Pronto, salvei e enviei para o GitHub." : NotPushed);
+    }
+
+    /// <summary>"dono/projeto" no GitHub, ou nulo.</summary>
+    public async Task<string?> RepositoryAsync(CancellationToken ct = default) =>
+        await TryGitAsync(["remote", "get-url", "origin"], ct) is { Ok: true } r && System.Text.RegularExpressions.Regex.Match(r.Output.Trim(), @"github\.com[/:](?<r>[\w.-]+/[\w.-]+?)(?:\.git)?/?$") is { Success: true } m ? m.Groups["r"].Value : null;
 
     // O git executa o que estiver em .git/hooks e em alguns ajustes de .git/config: um programador não pode plantar nada ali.
     public async Task<IReadOnlyDictionary<string, byte[]>> GitInternalsAsync(CancellationToken ct = default)

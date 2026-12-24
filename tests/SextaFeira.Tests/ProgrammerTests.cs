@@ -69,6 +69,40 @@ public sealed class CompanionTests : IDisposable
     private JobRunner Runner(Fake fake, params CheckResult[] checks) => new(_workspace, [fake], new FakeChecks(checks), _state);
     private static CodeJob Job(string request = "muda", params string[] forbidden) => new("j1", "claude", request, forbidden);
 
+    [Fact]
+    public async Task Publicar_de_longe_sobe_a_versao_do_aplicativo_e_envia_so_o_pedido()
+    {
+        var origin = Path.Combine(_state, "origem.git");
+        Git("init", "-q", "--bare", origin);
+        Git("remote", "add", "origin", origin);
+        Write(AppRelease.Project, "<P><ApplicationVersion>799</ApplicationVersion><ApplicationDisplayVersion>0.7.99</ApplicationDisplayVersion></P>\n");
+        Write(AppRelease.Changes, "# Mudanças\n\n## [Android 0.7.99] - 2026-01-01\n\n- Antes.\n");
+        Write(".github/workflows/p.yml", "certo\n");
+        Git("add", "-A");
+        Git("commit", "-q", "-m", "app");
+        Git("push", "-q", "-u", "origin", "main");
+
+        var runner = Runner(new Fake(root => { Write(".github/workflows/p.yml", "roubado\n"); return Edit(root); }));
+        await runner.RunAsync(Job(), default);
+        Assert.Equal("certo\n", Read(".github/workflows/p.yml")); // é onde fica a chave que assina o aplicativo
+
+        Assert.False((await runner.PublishAsync("outro", default)).Ok);
+        Write("meu.txt", "da pessoa\n");
+        Assert.Contains("ainda não foi salva", (await runner.PublishAsync("j1", default)).Text);
+        Assert.Contains("0.7.99", Read(AppRelease.Project));
+        File.Delete(Path.Combine(_root, "meu.txt"));
+
+        var done = await runner.PublishAsync("j1", default);
+        Assert.True(done.Ok, done.Text);
+        Assert.Contains("0.8.0", done.Text);
+        Assert.Contains("<ApplicationVersion>800</ApplicationVersion>", Git("show", "origin/main:" + AppRelease.Project));
+        Assert.Contains("# Mudanças\n\n## [Android 0.8.0]", Git("show", "origin/main:" + AppRelease.Changes).ReplaceLineEndings("\n"));
+        Assert.Equal("dois\n", Git("show", "origin/main:a.txt").ReplaceLineEndings("\n"));
+        Assert.Equal("", Git("status", "--porcelain"));
+        Assert.True((await runner.PublishAsync("j1", default)).Ok); // repetir não publica outra versão
+        Assert.Contains("0.8.0", Read(AppRelease.Project));
+    }
+
     private Work Edit(string root)
     {
         Write("a.txt", "dois\n");

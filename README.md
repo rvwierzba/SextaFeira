@@ -149,7 +149,8 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 | Spotify | toca o que você pedir, pausa, troca de música e muda o volume, por voz ou no miniplayer | ver e controlar a reprodução |
 | LinkedIn | publica no seu perfil, sempre com o seu "sim" | publicar; o LinkedIn não libera ler mensagens nem o feed |
 | Notion | busca, lê e cria páginas | definida pelo Notion |
-| GitHub | vê repositórios, issues e pull requests | a do token que você criar |
+| GitHub | vê repositórios, issues e pull requests; no celular, leva os [pedidos de mudança no código dela](#pedir-do-celular) | a do token que você criar |
+| Painel de automações | conta as vagas, os posts e as casas que as suas automações acharam, e faz o que os botões do painel fazem | a do token do painel |
 | Gemini e Claude | pesquisam, escrevem documentos e programam; o Gemini gera imagens | a sua conta, pelo [ajudante](#ajudante-o-seu-computador-por-voz) |
 
 **O registro, uma vez por instalação.** Google, Spotify e LinkedIn só mostram a tela de autorização para um aplicativo registrado no site deles. A janela traz o passo a passo e o link, e quem instala faz isso uma vez. Para entregar pronto a outra pessoa, preencha `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `SPOTIFY_CLIENT_ID`, `LINKEDIN_CLIENT_ID` e `LINKEDIN_CLIENT_SECRET` no `.env`: ela só clica em Entrar.
@@ -167,6 +168,21 @@ O login precisa ser feito no computador onde ela roda. As chaves ficam cifradas 
 O que você lê por ela (e-mails, agenda) não vai para o Gemma do Google: quem responde é o modelo local. Com Groq, Claude ou ChatGPT, vai para o modelo em uso.
 
 **Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
+
+### Painel de automações
+
+Para quem usa a [central de automações](https://github.com/rvwierzba/central-automacoes). No painel, abra **Configurar API** e toque em **Copiar link p/ celular**; cole esse link em **Serviços → Painel de automações**. Uma vez basta, e o QR code leva para o aplicativo.
+
+| Diga | O que acontece |
+|---|---|
+| "o que tem de novo no painel?", "tem vaga nova?" | conta o que está pendente |
+| "me fala mais da segunda", "abre a primeira" | detalhes, ou o link na tela |
+| "descarta a segunda", "marca a casa 1 como visitada", "volta para pendente" | muda a situação, como os botões do painel |
+| "envia o e-mail da primeira", "publica o primeiro post" | mostra o texto e só sai com o seu "sim". Sem o LinkedIn conectado, abre a página dele com o texto pronto |
+| "como funciona a automação de vagas?" | explica pelo README do painel, relido do GitHub: mudou lá, ela acompanha |
+| "abre o painel das automações" | abre o site do painel |
+
+Quem conta é o código: o conteúdo do painel não vai para o modelo de IA na nuvem.
 
 **No aplicativo Android:** em **Serviços → Trazer do computador**, aponte a câmera para o QR code que o computador mostra em **Configurações → Levar para o celular**. A chave do Gemma, o Google e o GitHub já entram conectados. O acesso do Spotify muda a cada uso, então ele e o LinkedIn pedem um toque em **Entrar**. O QR code vale por 60 segundos na tela e dá acesso às suas contas: não o fotografe. Desconectar o Google no computador desconecta também o celular.
 
@@ -204,6 +220,7 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante; música e volume vão direto pelo Spotify conectado, e no aplicativo quem faz é o próprio celular |
 | `create_document`, `create_image` | pesquisa e escreve um arquivo, ou gera uma imagem, pelo ajudante |
 | `linkedin_post` | publica no LinkedIn, com o seu "sim" |
+| `painel__itens`, `painel__item`, `painel__sobre`, `painel__abrir` | o [painel de automações](#painel-de-automações) por voz |
 | `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status` | **pede código ao Claude ou ao Antigravity** pelo [ajudante](#ajudante-o-seu-computador-por-voz) |
 | demais `code_*`, `restart_myself` | **autoprogramação** sem o ajudante, só fora do Docker: lê, busca, edita e compila o próprio código, desfaz mudanças e reinicia. Commit e desfazer pedem o seu "sim". Só ficam disponíveis quando você fala do código. |
 
@@ -247,6 +264,19 @@ Deixe a janela aberta. Na primeira vez ele abre o navegador já liberado. Depois
 1. "No código da sua tela, coloca um botão para copiar a conversa." Ela pergunta: "o Claude ou o Antigravity?" Se você já disser o nome, ela só confirma.
 2. Ele trabalha enquanto vocês continuam conversando. O ajudante compila, roda os testes e, se algo falhar, devolve o erro para ele corrigir até duas vezes. "Para a mudança no código" interrompe na hora e deixa tudo como estava.
 3. Ela conta o que mudou e mostra os arquivos na tela. Você escolhe **aplicar** (monta e troca a versão no Docker; se a nova não abrir, a anterior volta), **salvar no GitHub** (só os arquivos mexidos por ele, na branch atual) ou **desfazer**.
+
+#### Pedir do celular
+
+O aplicativo não alcança o computador da sua casa, então o recado vai por uma issue no repositório dela no GitHub.
+
+1. No celular, diga: "no seu código, coloca um botão para copiar a conversa". Ela mostra o pedido e pergunta quem faz. **O repositório é público: qualquer pessoa pode ler o pedido.**
+2. Com a Sexta-feira e o ajudante abertos no computador, o trabalho começa em até um minuto. Computador desligado? O pedido espera.
+3. Com o aplicativo aberto, ela avisa quando terminar. Diga "publica" ou "desfaz". Se os testes falharem, ela desfaz sozinha e conta.
+4. Publicar envia ao GitHub, troca a versão da web e sobe a versão do aplicativo, que aparece para baixar uns dez minutos depois.
+
+**Precisa de:** GitHub conectado na web e no celular, com um token que tenha **Issues: Read and write** no repositório. Ajudante aberto de antes da versão 0.8.0 precisa ser fechado e aberto de novo. Num fork, defina `Repository=voce/projeto` na web; o aplicativo publicado usa o repositório original.
+
+#### O que acontece com os seus arquivos
 
 A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o programador mexeu: o que você ainda não salvou continua lá, e um arquivo que você mudou depois não é tocado. Pediu duas mudanças seguidas? "Desfaz" volta uma de cada vez, e "salva" envia as duas.
 

@@ -11,7 +11,7 @@ public sealed record Programmer(string Id, string Name, string State, string Det
 
 /// <param name="Key">Segredo do ajudante. Só um aparelho que também o tem pode pedir mudanças.</param>
 /// <param name="Phase">O que está fazendo agora; nulo se está livre.</param>
-public sealed record CompanionHello(string Key, string Machine, IReadOnlyList<Programmer> Programmers, CodeResult? Last, string? Phase);
+public sealed record CompanionHello(string Key, string Machine, IReadOnlyList<Programmer> Programmers, CodeResult? Last, string? Phase, string? Repository = null);
 
 /// <param name="Forbidden">Pastas e arquivos em que a pessoa proibiu mexer.</param>
 public sealed record CodeJob(string Id, string Programmer, string Request, IReadOnlyList<string> Forbidden);
@@ -33,13 +33,16 @@ public static class ProjectGuards
     /// <summary>O que a impede de fazer estrago. Nem ela nem os programadores mudam: só a pessoa, no editor.</summary>
     public static readonly IReadOnlyList<string> Untouchable =
         ["Approval.cs", "HouseRules.cs", "ExternalContent.cs", "CodeTools.cs", "HouseRulesTools.cs", "LearningStores.cs", "LocalAccessMiddleware.cs", "PublicOnlyHandler.cs",
-         "ProgrammerContracts.cs", "ProgrammerTools.cs", "ProgrammerBridge.cs", "ComputerContracts.cs", "ComputerTools.cs", "BackupService.cs"];
+         "ProgrammerContracts.cs", "ProgrammerTools.cs", "ProgrammerBridge.cs", "ComputerContracts.cs", "ComputerTools.cs", "BackupService.cs", "RemoteCode.cs"];
 
     /// <summary>Coração da conversa: quase toda melhoria passa por aqui, mas é também onde o "sim" é cobrado. Muda, com aviso.</summary>
     public const string Sensitive = "ConversationAgent.cs";
 
     /// <summary>O próprio ajudante, que roda fora do container.</summary>
     public const string CompanionFolder = "src/SextaFeira.Companion";
+
+    /// <summary>O que o GitHub executa ao receber uma mudança, com a chave que assina o aplicativo.</summary>
+    public const string WorkflowFolder = ".github";
 }
 
 /// <summary>A ligação com o ajudante, do lado dela. A chave vem do aparelho que fez o pedido.</summary>

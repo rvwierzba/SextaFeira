@@ -11,7 +11,7 @@ namespace SextaFeira.WebApi.Realtime;
 /// Liga os pedidos de código ao ajudante que roda no computador da pessoa. O servidor atende a rede local sem senha; por
 /// isso, quem pede precisa ter a mesma chave do ajudante, que só ele entrega ao navegador.
 /// </summary>
-public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge, IComputerBridge
+public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge, IComputerBridge, IRemoteProgrammer
 {
     private sealed record Link(string ConnectionId, CompanionHello Hello);
 
@@ -84,7 +84,12 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
     private async Task<CompanionReply> OrderAsync(string? key, string order, object? argument, CancellationToken ct, string? refused = null, TimeSpan? time = null)
     {
         if ((refused ?? Refuse(key)) is { } no) return new(false, no);
-        var client = companions.Clients.Client(Find(key)!.ConnectionId);
+        return await SendAsync(Find(key)!.ConnectionId, order, argument, ct, time);
+    }
+
+    private async Task<CompanionReply> SendAsync(string connection, string order, object? argument, CancellationToken ct, TimeSpan? time = null)
+    {
+        var client = companions.Clients.Client(connection);
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(time ?? TimeSpan.FromMinutes(3));
         try { return argument == null ? await client.InvokeAsync<CompanionReply>(order, limit.Token) : await client.InvokeAsync<CompanionReply>(order, argument, limit.Token); }
@@ -93,6 +98,24 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
             return new(false, "O ajudante não respondeu. Confere se a janela dele continua aberta.");
         }
     }
+
+    // ── Pedidos do celular, pelo GitHub ──────────────────────────────────────
+    // Quem prova que é a pessoa é a conta do GitHub, não a chave. Dois ajudantes no mesmo repositório: nenhum atende.
+
+    private readonly ConcurrentDictionary<string, string> _remote = new(); // trabalho → ajudante que o recebeu
+    private Link? Serving(string repository) => _links.Values.Where(l => string.Equals(l.Hello.Repository, repository, StringComparison.OrdinalIgnoreCase)).ToList() is [var only] ? only : null;
+
+    public bool Serves(string repository) => Serving(repository) != null;
+
+    public async Task<CompanionReply> StartRemoteAsync(string repository, CodeJob job, CancellationToken ct)
+    {
+        if (Serving(repository) is not { } link) return new(false, "O ajudante não está aberto no computador.");
+        _remote[job.Id] = link.ConnectionId;
+        return await SendAsync(link.ConnectionId, "start", job, ct);
+    }
+
+    public async Task<CompanionReply> OrderRemoteAsync(string repository, string order, string? job, CancellationToken ct) => Serving(repository) is not { } link ? new(false, "O ajudante não está aberto no computador.")
+        : order is "publish" or "undo" or "apply" ? await SendAsync(link.ConnectionId, order, job, ct) : new(false, "Não conheço essa ação.");
 
     // ── Do lado do ajudante ──────────────────────────────────────────────────
 
@@ -119,6 +142,7 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
 
     public void Finished(string connectionId, CodeResult result)
     {
+        if (_remote.TryRemove(result.JobId, out _)) return; // a resposta volta para o celular
         if (_links.TryGetValue(connectionId, out var link))
             ToTell.Enqueue(new(ProgrammerTools.Report(result, link.Hello.Programmers), _askedFrom, result));
     }

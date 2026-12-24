@@ -24,6 +24,7 @@ public sealed class JobRunner
     private readonly string _file;
     private readonly Func<string>? _extra;
 
+    public Task<string?> RepositoryAsync(CancellationToken ct) => _workspace.RepositoryAsync(ct);
     public SavedJob? Last { get; private set; }
     public string? Phase { get; private set; }
     public event Action<string?>? PhaseChanged;
@@ -91,6 +92,7 @@ public sealed class JobRunner
         var files = await _workspace.ChangesAsync(before, after, ct);
         var forbidden = files.Where(f => ProjectGuards.Untouchable.Contains(Path.GetFileName(f.Path), StringComparer.OrdinalIgnoreCase)
             || f.Path.StartsWith(ProjectGuards.CompanionFolder + "/", StringComparison.OrdinalIgnoreCase)
+            || f.Path.StartsWith(ProjectGuards.WorkflowFolder + "/", StringComparison.OrdinalIgnoreCase)
             || banned.Any(b => Within(f.Path, b))).ToList();
         if (forbidden.Count > 0)
         {
@@ -130,6 +132,22 @@ public sealed class JobRunner
         var reply = await _workspace.SaveAsync(files, $"feat: {Limit(title.Length > 0 ? title : "mudança pedida por voz", 90)}\n\n{string.Join("\n", open.AsEnumerable().Reverse().Select(j => j.Result.Summary))}\n\nFeito pela Sexta-Feira com o {name}.\n", ct);
         if (reply.Ok) Keep(last with { Result = result with { Saved = true, Pending = 0 }, Session = null, Previous = null });
         return reply;
+    }
+
+    /// <summary>Publica um pedido feito de longe, já como versão nova do aplicativo. Só ele: nada mais pode ir junto nem ficar faltando.</summary>
+    public async Task<CompanionReply> PublishAsync(string id, CancellationToken ct)
+    {
+        if (Last is not { } last || last.Result.JobId != id) return new(false, "Essa mudança não está mais no computador.");
+        if (last.Result.Saved) return await _workspace.PushAsync(ct) is { Text: Workspace.NotPushed } no ? no with { Ok = false } : new(true, "Publiquei no GitHub."); // da outra vez, só o envio falhou
+        if (last.Result.Files.Count == 0 || last.Open().Count() != 1) return new(false, "Tem outra mudança minha esperando no computador. Resolve essa por lá primeiro.");
+        var theirs = last.Result.Files.Select(f => f.Path).ToHashSet();
+        if ((await _workspace.ChangesAsync("HEAD", await _workspace.SnapshotAsync(ct), ct)).Any(f => !theirs.Contains(f.Path)))
+            return new(false, "Tem mudança sua no computador que ainda não foi salva, e publicar sem ela poderia sair quebrado.");
+        var version = AppRelease.Bump(_workspace.Root, last.Result.Summary, DateTime.Now);
+        var after = await _workspace.SnapshotAsync(ct);
+        Keep(last with { After = after, Result = last.Result with { Files = await _workspace.ChangesAsync(last.Before, after, ct) } });
+        var reply = await SaveAsync(ct);
+        return !reply.Ok || reply.Text == Workspace.NotPushed ? new(false, reply.Text) : new(true, version == null ? "Publiquei no GitHub." : $"Publiquei. A versão {version} do aplicativo fica pronta em uns dez minutos.");
     }
 
     public void MarkApplied() { if (Last is { } l) Keep(Applied(l)); }

@@ -64,6 +64,12 @@ public static partial class Intents
     private static readonly Regex Simple = new(@"^(?:quanto (?:e|da|fica|sao)|calcula|calcule)(?: (?:a conta|ai))?:? " + F("a") + @" (?<op>mais|menos|vezes|x|dividido por|dividido para|sobre|\+|-|\*|/) " + F("b") + "$", Opt);
     private static string F(string name) => string.Format(CultureInfo.InvariantCulture, N, name);
 
+    private const string Change = @"(?:a |o )?(?:ultima |ultimo )?(?:mudanca|alteracao|pedido)", OfCode = @" (?:n|d)o (?:seu |teu |meu )?codigo";
+    [GeneratedRegex(@"^(?:no|(?:muda|mude|mudar|mexe|mexer|altera|alterar|melhora|melhorar|arruma|arrumar|corrige|corrigir|conserta)(?: no| o)?) (?:seu|teu) (?:proprio )?codigo(?: fonte)?,?(?: e| pra| para)? (?!(?:tem|existe|usa|qual|quais|como|o que|quant\w+|onde|quando|por que)\b).{6,}$", Opt)] private static partial Regex CodeAsk();
+    [GeneratedRegex(@"^(?:(?:e )?como (?:esta|ta|anda|vai|ficou)|(?:ja )?(?:terminou|acabou)|ficou pront[ao]) " + Change + OfCode + "$", Opt)] private static partial Regex CodeHow();
+    [GeneratedRegex(@"^(?:pode )?(?:publica|publique|publicar|salva|salve|salvar) " + Change + "(?:" + OfCode + ")?$", Opt)] private static partial Regex CodeSave();
+    [GeneratedRegex(@"^(?:pode )?(?:desfaz|desfaca|desfazer|descarta|descartar) " + Change + OfCode + "$", Opt)] private static partial Regex CodeUndo();
+
     public static QuickCommands.Quick? Match(string said, DateTime now, Func<string, bool> has)
     {
         var (text, original) = Prepare(said);
@@ -73,6 +79,11 @@ public static partial class Intents
         // Antes do teste de dois pedidos: o que ela não faz, não faz de nenhum jeito.
         if (has("gmail__search_threads") && !has("gmail__send_message") && MailSend().IsMatch(text)) return new(OnlyReads);
         if (Whole(text, original, has) is { } whole) return whole;
+        // Um pedido de código pode ter vários verbos: vai inteiro. Vale mesmo sem o aprendizado carregado, como no celular.
+        if (has("code_task") && CodeAsk().IsMatch(text)) return Tool("code_task", new { request = original });
+        if (has("code_status") && CodeHow().IsMatch(text)) return Tool("code_status", new { });
+        if (has("code_save") && CodeSave().IsMatch(text)) return Tool("code_save", new { });
+        if (has("code_undo") && CodeUndo().IsMatch(text)) return Tool("code_undo", new { });
         if (TwoRequests().IsMatch(text)) return null;
 
         if (has("manage_list"))

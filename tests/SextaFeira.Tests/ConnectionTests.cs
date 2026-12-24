@@ -45,7 +45,7 @@ public class ConnectionTests : IDisposable
     public void Gmail_pede_so_leitura_e_todo_servico_usa_https()
     {
         Assert.Equal(["https://www.googleapis.com/auth/gmail.readonly"], Get("gmail").ToConfig(new Dictionary<string, string>()).Scopes!);
-        Assert.All(ServiceCatalog.All, s => Assert.StartsWith("https://", s.Direct?.TokenUrl ?? s.Url));
+        Assert.All(ServiceCatalog.All.Where(s => !s.Own), s => Assert.StartsWith("https://", s.Direct?.TokenUrl ?? s.Url));
         Assert.All(ServiceCatalog.All.Where(s => s.Group == "google"), s => Assert.NotEmpty(s.Scopes!)); // sem isto pediria acesso total
     }
 

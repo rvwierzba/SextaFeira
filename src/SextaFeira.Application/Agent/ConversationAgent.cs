@@ -90,6 +90,8 @@ public sealed partial class ConversationAgent
         conversation.Add(AgentMessage.User(userText));
         // As últimas falas juntas: "me lembra às 8", "que dia?", "quinta".
         context = context with { UserText = string.Join(' ', conversation.All().Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content)) };
+        var pages = new Queue<AgentShow>(); // o que as ferramentas pediram para abrir na tela
+        context = context with { Show = (url, title) => { if (MayOpen(url)) pages.Enqueue(new(url, title)); } };
         using var closeTurn = new TurnCloser(conversation); // também roda quando o turno é interrompido
         yield return new AgentStatus("THINKING", "Pensando...");
 
@@ -133,12 +135,13 @@ public sealed partial class ConversationAgent
             var result = await RunToolAsync(pending.Tool, pending.Args, context with { UserText = "" }, ct); // a pessoa acabou de confirmar os dados
             approvedResult = result;
             yield return new AgentToolFinished(name, result.Ok, Preview(result.Output), sw.Elapsed.TotalMilliseconds);
-            if (result.Ok && pending.Tool.AnswersDirectly && _router.ResolveActive().IsLocal)
+            if (result.Ok && pending.Tool.AnswersDirectly && (_router.ResolveActive().IsLocal || SourceOf(name).Length > 0))
             {
                 conversation.Add(AgentMessage.Assistant(result.Output));
                 yield return new AgentTextDelta(result.Output);
                 yield return new AgentSentence(SpeechText.Clean(result.Output));
                 var ms = Math.Round(total.Elapsed.TotalMilliseconds, 0);
+                while (pages.TryDequeue(out var page)) yield return page;
                 yield return new AgentTurnCompleted(result.Output, "codigo", "resposta direta", ms, ms);
                 yield break;
             }
@@ -214,6 +217,7 @@ public sealed partial class ConversationAgent
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await RunToolAsync(quickTool, ParseArgs(call)!.Value, context, ct);
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
+                while (pages.TryDequeue(out var opened)) yield return opened;
                 if (ok) Served(call, certain: true);
                 var isEmpty = ok && empty != null && FirstId(output, "") == null && output.Length < 200;
                 var seen = _router.ResolveActive().IsLocal ? LimitForLocal(output) : output;
@@ -584,7 +588,9 @@ public sealed partial class ConversationAgent
                 sw.Stop();
                 if (ok) Served(call, certain: false);
                 // No modelo local, a segunda rodada só para dizer "pronto" dobraria a espera.
-                if (ok && engine.IsLocal && !foreign && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
+                // O que é particular também: quem conta é o código, e a nuvem não vê.
+                if (ok && (engine.IsLocal && !foreign || SourceOf(call.Name).Length > 0) && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
+                while (pages.TryDequeue(out var opened)) yield return opened;
                 if (engine.IsLocal) output = LimitForLocal(output);
                 conversation.Add(AgentMessage.ToolResult(call, (Find(call, tools)?.ReturnsExternalContent == true ? ExternalContent.Wrap(output) + (AsksToRead(call.Name, userText) ? OnlySnippets : "") : output) + HouseRules.For(_rules, call.Name)));
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
@@ -660,6 +666,7 @@ public sealed partial class ConversationAgent
         if (before is [.., { Role: Roles.User } asked, { Role: Roles.Assistant, Content: Intents.AskHour }] && Intents.Match(CompleteHour(asked.Content, userText), now, Has) is { Tool: "set_reminder" } complete)
             return complete;
         if (Has("gmail__get_thread") && PrivateTalk.Pointed(userText, before) is { } mail) return new QuickCommands.Quick(null, "gmail__get_thread", JsonSerializer.Serialize(new { threadId = mail })) { Tell = true };
+        if (PanelTalk.Match(userText, before, Has) is { } panel) return panel;
         if (Connections(userText) is { } connected) return new QuickCommands.Quick(connected);
         if (Abilities.Answer(userText, start => _tools.GetAll().Any(t => t.Spec.Name.StartsWith(start, StringComparison.Ordinal))) is { } able) return new QuickCommands.Quick(able);
         // "Não, adiciona ovos na lista": o "não" é sobre a resposta anterior; o resto é um pedido como outro qualquer.
@@ -702,7 +709,7 @@ public sealed partial class ConversationAgent
     /// pessoas podem ler: isso não sai deste aparelho, e não depende de o modelo obedecer. Vale até a conversa seguinte,
     /// porque as respostas e o resumo também repetem o que foi lido.
     /// </summary>
-    private bool HasPrivate(Conversation conversation) => conversation.All().Any(m => m.Role == Roles.Tool && SourceOf(m.ToolName).Length > 0 || ExternalContent.IsIn(m.Note));
+    private bool HasPrivate(Conversation conversation) => conversation.All().Any(m => m.Role == Roles.Tool && SourceOf(m.ToolName) is not ("" or PanelTalk.Source) || ExternalContent.IsIn(m.Note)); // o painel já foi contado pelo código: a nuvem segue sem essa parte
 
     private int HistoryLimit => _router.ResolveActive().IsLocal ? MaxLocalHistoryMessages : MaxHistoryMessages;
 
@@ -711,11 +718,12 @@ public sealed partial class ConversationAgent
     {
         if (args.ValueKind != JsonValueKind.Object || !args.TryGetProperty("query", out var q) || q.GetString() is not { Length: > 0 and <= 200 } query) return null;
         var url = "https://www.google.com/search?q=" + Uri.EscapeDataString(query);
-        return _tools.GetAll().FirstOrDefault(t => t.Spec.Name == "open_on_computer") is { } open && HouseRules.Blocks(Bans, open, JsonSerializer.SerializeToElement(new { what = url })) != null
-            ? null : new AgentShow(url, query);
+        return MayOpen(url) ? new AgentShow(url, query) : null;
     }
 
-    private static string WaitPhrase(string tool) => tool.StartsWith("gmail__") ? "Vou olhar seus e-mails." : tool == "web_search" ? "Vou pesquisar." : "Só um instante.";
+    private bool MayOpen(string url) => _tools.GetAll().FirstOrDefault(t => t.Spec.Name == "open_on_computer") is not { } open || HouseRules.Blocks(Bans, open, JsonSerializer.SerializeToElement(new { what = url })) == null;
+
+    private static string WaitPhrase(string tool) => tool.StartsWith("gmail__") ? "Vou olhar seus e-mails." : tool is "painel__itens" ? "Vou ver no painel." : tool == "web_search" ? "Vou pesquisar." : "Só um instante.";
 
     /// <summary>Id do primeiro resultado da busca de e-mails, de preferência um que cite o assunto pedido.</summary>
     private static string? FirstId(string json, string about)

@@ -12,9 +12,10 @@ public sealed class ProgrammerTools(IProgrammerBridge bridge, ISettingsStore set
 {
     public const string Decide = "code_decide", Answer = "code_answer";
     private const string Source = "programmer";
+    internal const string WhatNow = "Quer que eu aplique, salve no GitHub ou desfaça?";
 
     // Inclui o que o reconhecimento de voz costuma escrever no lugar dos nomes.
-    private static readonly Dictionary<string, string[]> Heard = new()
+    internal static readonly Dictionary<string, string[]> Heard = new()
     {
         ["claude"] = ["claud", "cloud", "clod", "claudi", "clau", "clowd"],
         ["antigravity"] = ["antigrav", "anti", "gravit", "gravid", "gravi", "google"],
@@ -49,7 +50,7 @@ public sealed class ProgrammerTools(IProgrammerBridge bridge, ISettingsStore set
             "apply" => bridge.ApplyAsync(c.CompanionKey, ct),
             "save" => bridge.SaveAsync(c.CompanionKey, ct),
             _ => bridge.UndoAsync(c.CompanionKey, ct),
-        }, _ => bridge.Last is { } last ? new("", []) { Choice = new("Quer que eu aplique, salve no GitHub ou desfaça?", "action", [.. Options(last)]) } : null, hidden: true);
+        }, _ => bridge.Last is { } last ? new("", []) { Choice = new(WhatNow, "action", [.. Options(last)]) } : null, hidden: true);
         yield return Tool(Answer, "", FunctionTool.NoParams, StartAsync, _ => new("", []) { Choice = new("", "request", []) }, hidden: true);
     }
 
@@ -114,7 +115,7 @@ public sealed class ProgrammerTools(IProgrammerBridge bridge, ISettingsStore set
         var summary = SpeechText.Clean(r.Summary);
         if (r.Files.Count == 0) return $"O {name} respondeu: {summary}";
         var tests = r.ChecksPassed switch { true => "Os testes passaram.", false => "Mas os testes ainda falham, então eu desfaria.", _ => "" };
-        return string.Join(' ', new[] { $"O {name} terminou.", summary, tests, r.Warning, "Quer que eu aplique, salve no GitHub ou desfaça?" }.Where(s => !string.IsNullOrWhiteSpace(s)));
+        return string.Join(' ', new[] { $"O {name} terminou.", summary, tests, r.Warning, WhatNow }.Where(s => !string.IsNullOrWhiteSpace(s)));
     }
 
     private static string Count(int files) => files == 1 ? "um arquivo" : $"{files} arquivos";

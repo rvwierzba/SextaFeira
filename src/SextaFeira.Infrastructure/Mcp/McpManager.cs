@@ -124,7 +124,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
             Dictionary<string, McpServerConfig> servers = new(StringComparer.OrdinalIgnoreCase);
             try { servers = ParseConfig(ReadConfigText()); }
             catch (Exception ex) { _logger.LogWarning(ex, "data/mcp.json inválido."); }
-            foreach (var service in _store.Connected().Where(s => s.Direct == null)) servers[service.Id] = ConfigFor(service);
+            foreach (var service in _store.Connected().Where(s => s.Direct == null && !s.Own)) servers[service.Id] = ConfigFor(service);
 
             foreach (var (name, config) in servers.Where(s => !s.Value.Disabled)) _ = Start(name, config, interactive);
         }

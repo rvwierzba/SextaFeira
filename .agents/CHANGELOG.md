@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.8.0] - 2026-12-24
+
+**Novo (web e aplicativo)**
+- Painel de automações por voz: "tem vaga nova?", "me fala mais da segunda", "descarta a primeira", "como funciona a automação de vagas?". Enviar e-mail ou publicar post mostra o texto e espera o seu "sim". Conecte em **Serviços**, com o link que o painel copia; o QR code leva para o celular.
+- Melhorias no código dela pedidas pelo celular: "no seu código, coloca um botão para...". O pedido vai por uma issue no GitHub, o Claude ou o Antigravity faz no computador, os testes rodam, e só publica quando você manda. A versão nova do aplicativo sai junto.
+
+**Segurança**
+- Os programadores de IA não mudam mais nada em `.github`, onde fica a publicação do aplicativo.
+- Um pedido pelo GitHub só vale se foi escrito pela conta dona do repositório.
+
+**Falta testar:** com o painel real, que só foi testado simulado, e com um pedido real no GitHub. O caminho inteiro foi ensaiado com o ajudante e o Claude de verdade, num repositório temporário e com um GitHub simulado.
+
 ## [Android 0.7.0] - 2026-12-24
 
 **Novo (web e aplicativo)**

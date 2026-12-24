@@ -105,7 +105,31 @@ public sealed class AppSession : IScreens, IDisposable
         if (!Cloud && _brain.ModelReady) await LoadAsync();
         await LoadExtrasAsync();
         _ = CheckUpdateAsync(quiet: true);
+        _ = WatchCodeAsync();
         await KeepReadAsync();
+    }
+
+    /// <summary>Com o aplicativo aberto, avisa quando a mudança pedida no código ficou pronta. Sem o GitHub conectado, não pergunta nada.</summary>
+    private async Task WatchCodeAsync()
+    {
+        var file = Path.Combine(DataPaths.Root, "pedido-contado.txt");
+        var told = File.Exists(file) ? await File.ReadAllTextAsync(file) : null;
+        try
+        {
+            for (; ; await Task.Delay(TimeSpan.FromMinutes(1), _life.Token))
+            {
+                if (_brain.Code.Token == null) continue;
+                try
+                {
+                    if (await _brain.Code.LatestAsync(_life.Token) is not { Step: RemoteCode.Ready or RemoteCode.Failed or RemoteCode.Answered or RemoteCode.Published } r || told == $"{r.Number} {r.Step} {r.Note.Length}") continue;
+                    if (told == null && !r.Open) { }
+                    else if (!await _talk.AnnounceAsync("Sobre a mudança no meu código: " + RemoteCodeTools.Tell(r), null, added: c => { if (r.Step == RemoteCode.Ready) _brain.Agent.Offer(c, ProgrammerTools.Decide); })) continue;
+                    await File.WriteAllTextAsync(file, told = $"{r.Number} {r.Step} {r.Note.Length}");
+                }
+                catch (Exception ex) when (ex is RemoteCode.RefusedException or IOException or JsonException) { } // tenta no próximo minuto
+            }
+        }
+        catch (OperationCanceledException) { }
     }
 
     private const string CloudReady = "Pronta. Penso com o Gemma, pela internet.";

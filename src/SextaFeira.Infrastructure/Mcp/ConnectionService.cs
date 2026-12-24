@@ -7,7 +7,7 @@ namespace SextaFeira.Infrastructure.Mcp;
 /// "Se conecta com o Gmail": por voz ela só abre a janela. A pessoa clica, entra na conta dela no site do próprio serviço e
 /// autoriza. Senhas nunca passam por aqui; o que fica guardado é o acesso que o serviço devolve.
 /// </summary>
-public sealed class ConnectionService(ConnectionStore store, McpManager mcp, DirectLogins direct)
+public sealed class ConnectionService(ConnectionStore store, McpManager mcp, DirectLogins direct, AutomationPanel panel)
 {
     public const string All = "todos";
 
@@ -34,6 +34,7 @@ public sealed class ConnectionService(ConnectionStore store, McpManager mcp, Dir
             {
                 if (!connected.Contains(r.Id)) return (r.Name, State: "desconectado", Detail: "", LoginUrl: (string?)null);
                 if (r.Direct != null) { var d = direct.Describe(r); return (r.Name, d.State, d.Detail, d.LoginUrl); }
+                if (r.Own) return (r.Name, "conectado", "", null); // só é guardado depois de responder
                 var live = status.GetValueOrDefault(r.Id);
                 return (r.Name, State: live?.State ?? "desconectado", Detail: live?.Detail ?? "", LoginUrl: live?.PendingLoginUrl);
             }).ToList();
@@ -52,7 +53,17 @@ public sealed class ConnectionService(ConnectionStore store, McpManager mcp, Dir
     public async Task<string?> ConnectAsync(string card, IReadOnlyDictionary<string, string?> values)
     {
         var recipes = Recipes(card)!;
+        var before = store.Secrets(recipes[0]);
+        if (recipes[0].Own && AutomationPanel.Parse(values.GetValueOrDefault("token")) is { } link) values = new Dictionary<string, string?> { ["token"] = link.Link };
         foreach (var s in recipes) if (store.Save(s, values) is { } missing) return $"Preencha o campo \"{missing}\".";
+        if (recipes[0].Own)
+        {
+            panel.Forget();
+            if (await panel.CheckAsync() is not { } wrong) return null;
+            // O que não respondeu não fica guardado; se já havia um que funcionava, ele volta.
+            if (before.Count > 0) store.Save(recipes[0], before.ToDictionary(b => b.Key, b => (string?)b.Value)); else store.Remove(recipes[0]);
+            return wrong;
+        }
         if (card == ServiceCatalog.Google) await mcp.StartGoogleAsync();
         else if (recipes[0].Direct != null) direct.Start(recipes[0]);
         else await mcp.StartServiceAsync(recipes[0], interactive: true);
@@ -64,17 +75,18 @@ public sealed class ConnectionService(ConnectionStore store, McpManager mcp, Dir
         var recipes = Recipes(card)!;
         foreach (var s in recipes) store.Remove(s);
         if (card == ServiceCatalog.Google) await mcp.StopGoogleAsync();
+        else if (recipes[0].Own) panel.Forget();
         else if (recipes[0].Direct != null) direct.Stop(recipes[0]);
         else await mcp.StopServiceAsync(recipes[0]);
     }
 
-    public bool IsConnected(string id) => store.Connected().FirstOrDefault(s => s.Id == id) is { } s && (s.Direct != null ? direct.Describe(s).State : mcp.IsConnected(id) ? "conectado" : "") == "conectado";
+    public bool IsConnected(string id) => store.Connected().FirstOrDefault(s => s.Id == id) is { } s && (s.Own || (s.Direct != null ? direct.Describe(s).State : mcp.IsConnected(id) ? "conectado" : "") == "conectado");
 
     /// <summary>Abre a janela na tela. Vazio = todos os serviços.</summary>
     public void Show(string card = All) => SetupRequested?.Invoke(card);
 
     public ITool CreateTool() => new FunctionTool("builtin", "connect_service",
-        "Abre na tela a janela para o usuário conectar um serviço (gmail, agenda, drive, spotify, linkedin, notion, github) ou, sem nome, todos.",
+        "Abre na tela a janela para o usuário conectar um serviço (gmail, agenda, drive, spotify, linkedin, notion, github, automacoes) ou, sem nome, todos.",
         """{"type":"object","properties":{"service":{"type":"string","description":"nome do serviço; vazio para ver todos"}}}""",
         (a, _, _) =>
         {
@@ -94,7 +106,7 @@ public sealed class ConnectionService(ConnectionStore store, McpManager mcp, Dir
             var name = service.Group == ServiceCatalog.Google ? "Google" : service.Name;
             var ready = service.Fields.Length == 0 || store.Secrets(service).Count > 0;
             return Task.FromResult(ready ? $"Abri a janela do {name}. É só clicar em entrar e autorizar na sua conta."
-                : service.Fields.Any(f => f.Id == "token") ? $"Abri a janela do {name}. Ele pede um token, e a tela mostra onde criar."
+                : service.Own ? "Abri a tela do painel. Falta colar o link que ele copia em Configurar." : service.Fields.Any(f => f.Id == "token") ? $"Abri a janela do {name}. Ele pede um token, e a tela mostra onde criar."
                 : $"Abri a janela do {name}. Na primeira vez falta um registro no site dele, e a tela mostra o passo a passo. Depois disso é só clicar.");
         }) { AnswersDirectly = true };
 }

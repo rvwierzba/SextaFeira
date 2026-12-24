@@ -31,6 +31,9 @@ public sealed record ServiceRecipe(
     /// <summary>Preenchido quando o serviço não tem servidor MCP e o login é direto na API dele.</summary>
     public DirectLogin? Direct { get; init; }
 
+    /// <summary>Não é MCP nem login: quem fala com ele é uma classe daqui (o painel de automações).</summary>
+    public bool Own { get; init; }
+
     public string SecretsId => Group ?? Id;
 
     public McpServerConfig ToConfig(IReadOnlyDictionary<string, string> values)
@@ -127,6 +130,8 @@ public static class ServiceCatalog
         new("github", "GitHub", "Ver repositórios, issues e pull requests.", "https://api.githubcopilot.com/mcp/",
             ["github", "git hub"], ["Crie um token só com os repositórios e permissões que ela pode usar.", "Copie o token e cole aqui."],
             "https://github.com/settings/personal-access-tokens/new", [new("token", "Token")]) { Topics = ["github", "repositorio", "issue", "pull", "commit"] },
+        new(AutomationPanel.Id, "Painel de automações", "Contar as vagas, os posts e as casas que as suas automações acharam, e fazer o que os botões do painel fazem.", "", ["painel", "automacoes", "automacao", "central"],
+            ["No painel, toque em Configurar API.", "Toque em \"Copiar link p/ celular\".", "Cole o link aqui. Ele traz o endereço e o token juntos."], null, [new("token", "Link copiado do painel")]) { Own = true },
     ];
 
     public const string Google = "google";
