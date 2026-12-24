@@ -83,7 +83,7 @@ public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> 
     {
         if (_tts != null) return;
         Status = "carregando voz...";
-        var tts = new PocketTts(Folder, Math.Clamp(Environment.ProcessorCount / 2, 1, 4));
+        var tts = new PocketTts(Folder, Math.Clamp(Environment.ProcessorCount / 2, 1, 4), lean: OperatingSystem.IsAndroid());
         foreach (var _ in tts.Generate("Oi, tudo bem?", _stopping.Token)) { } // a primeira geração é lenta
         _tts = tts;
         Status = "pronta";

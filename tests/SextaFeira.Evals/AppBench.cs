@@ -42,6 +42,8 @@ internal static class AppBench
         public void KeepAwake(bool on) { }
         public void Copy(string text) => Console.WriteLine($"── copiado ──\n{text}");
         public void Open(string url) => Console.WriteLine($"abriria {url}");
+        public IReadOnlyList<PhoneExit> Exits => [];
+        public SextaFeira.Infrastructure.Voice.ISystemEar? SystemEar => null;
         public void Install(string package) => Console.WriteLine($"instalaria {package} ({new FileInfo(package).Length} bytes)");
     }
 
@@ -61,7 +63,7 @@ internal static class AppBench
         using var listener = new HttpListener();
         listener.Prefixes.Add($"http://+:{port}/");
         listener.Start();
-        session.Start();
+        _ = Task.Run(session.StartAsync);
         Console.WriteLine($"bancada em http://localhost:{port}");
         while (true)
         {

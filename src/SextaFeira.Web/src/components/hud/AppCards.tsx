@@ -12,7 +12,7 @@ const gb = (bytes: number) => `${(bytes / 1e9).toLocaleString('pt-BR', { maximum
 const mb = (bytes: number) => `${Math.round(bytes / 1e6)} MB`;
 
 /** Baixar e carregar o modelo na primeira vez. */
-export const AppModelCard: React.FC<{ model: AppDownload; call: Call }> = ({ model, call }) => {
+export const AppModelCard: React.FC<{ model: AppDownload; call: Call; onBrain: () => void }> = ({ model, call, onBrain }) => {
   if (model.phase === 'ready' || model.phase === 'reading') return null;
   const left = model.total - model.done;
   return (
@@ -24,7 +24,12 @@ export const AppModelCard: React.FC<{ model: AppDownload; call: Call }> = ({ mod
       {model.phase === 'loading' && <p>Leva alguns segundos.</p>}
       {model.message && <p role="alert" className="hud-setup-error">{model.message}</p>}
       {(model.phase === 'downloading' || model.phase === 'checking') && <progress className="hud-progress" max={model.total} value={model.done} aria-label="Download do modelo" />}
-      {model.phase === 'missing' && <button type="button" onClick={() => void call('DownloadModel')}>{model.done > 0 ? 'Continuar o download' : 'Baixar o modelo'}</button>}
+      {model.phase === 'missing' && (
+        <div className="hud-approval-actions">
+          <button type="button" className="hud-approval-no" onClick={onBrain}>Usar o Gemma</button>
+          <button type="button" onClick={() => void call('DownloadModel')}>{model.done > 0 ? 'Continuar' : 'Baixar o modelo'}</button>
+        </div>
+      )}
       {model.phase === 'error' && (
         <div className="hud-approval-actions">
           <button type="button" className="hud-approval-no" onClick={() => void call('CopyReport')}>Copiar medidas</button>
@@ -93,10 +98,10 @@ export const AppUpdateBar: React.FC<{ update: AppUpdate; call: Call; onClose: ()
   );
 };
 
-interface AppInfo { version: string; model: string; userName: string; }
+interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; }
 
 /** Configurações do aplicativo: só o que existe no celular. */
-export const AppSettings: React.FC<{ call: Call; onClose: () => void }> = ({ call, onClose }) => {
+export const AppSettings: React.FC<{ call: Call; onClose: () => void; onBrain: () => void }> = ({ call, onClose, onBrain }) => {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -113,7 +118,14 @@ export const AppSettings: React.FC<{ call: Call; onClose: () => void }> = ({ cal
             <input id="app-name" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} />
             <button type="submit">Salvar</button>
           </form>
-          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, rodando neste celular. O microfone só funciona com o aplicativo aberto. Lembretes e serviços, como o Gmail, ainda não chegaram aqui.</p>
+          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, {info.cloud ? 'pela internet' : 'rodando neste celular'}. O microfone só funciona com o aplicativo aberto. Lembretes e serviços, como o Gmail, ainda não chegaram aqui.</p>
+          <button type="button" className="hud-wide-btn" onClick={onBrain}>{info.cloud ? 'Trocar a chave do Google' : 'Conectar o Gemma'}</button>
+          {info.cloud && !info.backup && (
+            <>
+              <p className="hud-setup-note">Sem o modelo de reserva, eu paro quando faltar internet ou a cota do Gemma acabar.</p>
+              <button type="button" className="hud-wide-btn" onClick={() => { onClose(); void call('DownloadModel'); }}>Baixar a reserva ({gb(info.backupSize)})</button>
+            </>
+          )}
           <div className="hud-approval-actions">
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CopyReport', frameReport()))}>Copiar medidas</button>
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CheckUpdate'))}>Buscar atualização</button>

@@ -11,6 +11,10 @@ using SextaFeira.Infrastructure.Voice;
 
 namespace SextaFeira.Android;
 
+/// <summary>Uma vez em que o Android encerrou o aplicativo.</summary>
+/// <param name="Fault">Foi defeito ou falta de memória, e não a pessoa fechando nem uma atualização.</param>
+public sealed record PhoneExit(DateTime WhenUtc, string Why, bool Fault, long MemoryMb);
+
 /// <summary>O que só o aparelho sabe fazer. Separado para a sessão ser testada no computador.</summary>
 public interface IPhone
 {
@@ -25,6 +29,10 @@ public interface IPhone
     void Copy(string text);
     void Open(string url);
     void Install(string package);
+    /// <summary>As últimas vezes em que o aplicativo fechou, da mais nova para a mais antiga.</summary>
+    IReadOnlyList<PhoneExit> Exits { get; }
+    /// <summary>O reconhecimento de fala do aparelho. Nulo se não há.</summary>
+    ISystemEar? SystemEar { get; }
 }
 
 /// <summary>
@@ -55,6 +63,7 @@ public sealed class AppSession : IScreens, IDisposable
     private AppUpdateState _update = new("none", "", 0, 0, null, null);
     private AppRelease? _release;
     private DateTime _checkedUpdateUtc;
+    private bool _light; // só o essencial: sem aprendizado nem ouvido grande
     private int _busyModel, _busyUpdate, _busySpeech, _busyExtra, _vectorStarts, _downloads;
     private bool _mic;
 
@@ -67,19 +76,108 @@ public sealed class AppSession : IScreens, IDisposable
         (_brain, _phone, _send) = (brain, phone, send);
         _talk = new(this, () => brain.Agent, brain.Ear, brain.Voice, brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
             open: (_, page) => { phone.Open(page.Url); return Task.FromResult(true); }, resumeLast: false);
+        brain.Settings.Changed += changed => { Emit("settingsChanged", null); _ = Task.Run(FollowSettingsAsync); };
         _brain.Measured += s => { lock (_speeds) _speeds.Add(s); };
         _report.AppendLine($"Sexta-feira {phone.Version}, {phone.Name}; núcleos: {brain.Cores.Threads} (máscara {brain.Cores.Mask}); modelo {Brain.Model.Name}");
     }
 
-    public void Start()
+    /// <summary>
+    /// Uma coisa de cada vez: a voz, depois o cérebro, depois o que é extra. Tudo junto, a memória e o processador de um
+    /// celular não aguentavam, e o Android fechava o aplicativo.
+    /// </summary>
+    public async Task StartAsync()
     {
-        if (_brain.ModelReady) _ = LoadAsync();
-        else AskToDownload(null);
+        ReadExits();
+        if (Cloud) Model("ready", CloudReady);
+        else if (!_brain.ModelReady) AskToDownload(null);
         if (!Brain.SpeechDownloaded) Speech("missing");
         else if (File.Exists(LoadingSpeech) && !TriedBestEar) Speech("error", "Da última vez, o aplicativo fechou enquanto carregava a voz. Pode ter faltado memória: feche outros aplicativos antes de tentar.");
-        else _ = LoadSpeechAsync();
-        _ = KeepReadAsync();
+        else await LoadSpeechAsync();
+        if (!Cloud && _brain.ModelReady) await LoadAsync();
+        await LoadExtrasAsync();
         _ = CheckUpdateAsync(quiet: true);
+        await KeepReadAsync();
+    }
+
+    private const string CloudReady = "Pronta. Penso com o Gemma, pela internet.";
+    /// <summary>Quem pensa é o Gemma; o modelo do celular dorme.</summary>
+    private bool Cloud => _brain.Router.HasCloud;
+
+    /// <summary>Ligou ou desligou o Gemma: acorda ou tira da memória o modelo do celular.</summary>
+    private async Task FollowSettingsAsync()
+    {
+        if (Cloud) { if (_model.Phase is not ("downloading" or "checking")) { while (_busyModel == 1) { _talk.CancelPrefetch(); await Task.Delay(100, _life.Token); } _brain.Local.Sleep(); Model("ready", CloudReady); } }
+        else if (!_brain.Local.IsAwake) { if (_brain.ModelReady) await LoadAsync(); else AskToDownload(null); }
+    }
+
+    // ── Memória ───────────────────────────────────────────────
+
+    // Livre abaixo disto, o Android já está escolhendo o que fechar.
+    private const long TightMb = 450;
+    /// <summary>O que cada extra pede de folga: ocupa uns 400 a 500 MB, e o resto do celular também precisa viver.</summary>
+    internal const long MemoryForLearningMb = 1500, MemoryForBestEarMb = 1900;
+
+    private bool Fits(long needed, string what)
+    {
+        if (_light) return false;
+        if (_phone.FreeMemoryMb is var free && (free == 0 || free >= needed)) return true;
+        lock (_report) if (_skipped.Add(what)) _report.AppendLine($"{what}: não carreguei, só {free} MB livres");
+        return false;
+    }
+    private readonly HashSet<string> _skipped = [];
+
+    /// <summary>Se o aplicativo caiu nesta versão, passa a usar só o essencial. Vale até a próxima versão.</summary>
+    private void ReadExits()
+    {
+        var exits = _phone.Exits;
+        foreach (var e in exits.Take(5)) _report.AppendLine($"fechou em {e.WhenUtc.ToLocalTime().ToString("dd/MM HH:mm", Br)}: {e.Why}, com {e.MemoryMb} MB");
+        var seen = File.Exists(SeenExits) && long.TryParse(File.ReadAllText(SeenExits), out var ticks) ? ticks : 0;
+        if (exits.Count > 0) File.WriteAllText(SeenExits, exits.Max(e => e.WhenUtc.Ticks).ToString());
+        if (seen > 0 && exits.Any(e => e.Fault && e.WhenUtc.Ticks > seen)) File.WriteAllText(LightMode, _phone.Version);
+        _light = File.Exists(LightMode) && File.ReadAllText(LightMode) == _phone.Version;
+        if (_light) _report.AppendLine("modo leve: o aplicativo caiu nesta versão, então uso só o essencial");
+    }
+    private static string SeenExits => Path.Combine(DataPaths.Root, "saidas-vistas");
+    private static string LightMode => Path.Combine(DataPaths.Root, "modo-leve");
+
+    /// <summary>Solta o que é extra antes que o Android feche o aplicativo.</summary>
+    public void FreeMemory()
+    {
+        if (_phone.FreeMemoryMb is not (> 0 and < TightMb and var free)) return;
+        var dropped = _brain.VectorsProcess != null ? "o aprendizado" : Cloud && _brain.Local.IsAwake ? "o modelo do celular" : null;
+        if (dropped == null) return;
+        if (_brain.VectorsProcess != null) { _brain.StopLearning(); _light = true; } else _brain.Local.Sleep();
+        _report.AppendLine($"memória apertada ({free} MB): soltei {dropped}");
+    }
+
+    private async Task LoadExtrasAsync()
+    {
+        if (Brain.SpeechDownloaded && _brain.Ear.IsReady)
+        {
+            await TrySystemEarAsync();
+            if (!_brain.Ear.IsSystem) await Task.Run(LoadBestEar);
+        }
+        var all = Brain.BestEarDownloaded && Brain.LearningDownloaded;
+        // Só oferece o que vai conseguir usar: antes, pedia 951 MB para depois não caber.
+        Extra(all ? "ready" : !_light && _speech.Phase == "ready" && _phone.FreeMemoryMb >= MemoryForBestEarMb ? "missing" : "none");
+    }
+
+    private bool _askedSystemEar;
+
+    /// <summary>O reconhecimento do Android, se ele provar que entende português sem mandar o som para fora.</summary>
+    private async Task TrySystemEarAsync()
+    {
+        if (_askedSystemEar || _phone.SystemEar is not { } ear) return;
+        _askedSystemEar = true;
+        try
+        {
+            var watch = Stopwatch.StartNew();
+            var why = await ear.PrepareAsync(_life.Token) ?? await SystemEarExam.RunAsync(ear, _brain.Voice, _life.Token);
+            if (why == null) _brain.Ear.UseSystem(ear);
+            _report.AppendLine($"ouvido do Android: {why ?? "passou na prova"} ({Seconds(watch.Elapsed)})");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _report.AppendLine($"ouvido do Android: {ex.GetType().Name}: {ex.Message}"); }
+        catch (OperationCanceledException) { }
     }
 
     /// <summary>O aplicativo voltou para a frente: procura versão nova de tempos em tempos.</summary>
@@ -138,28 +236,48 @@ public sealed class AppSession : IScreens, IDisposable
             case "DownloadUpdate": _ = Task.Run(DownloadUpdateAsync); return null;
             case "InstallUpdate": InstallUpdate(); return null;
             case "CopyReport": _phone.Copy($"{Report()}{(arg(0) is { Length: > 0 and < 300 } screen ? $"tela: {screen}\n" : "")}"); return "Medidas copiadas. As conversas não vão junto.";
-            case "AppInfo": return new { version = _phone.Version, model = Brain.Model.Name, userName = _brain.Settings.Current.UserName };
+            case "AppInfo": return new { version = _phone.Version, model = _brain.Router.ResolveActive().CurrentModel, cloud = Cloud, backup = _brain.ModelReady, backupSize = Brain.Model.Size, userName = _brain.Settings.Current.UserName };
             case "SaveName":
                 var settings = JsonSettingsStore.Clone(_brain.Settings.Current);
                 settings.UserName = arg(0).Trim() is { Length: <= 40 } name ? name : arg(0).Trim()[..40];
                 await _brain.Settings.SaveAsync(settings, _life.Token);
                 return "Salvo.";
-            case "Api": return Api(arg(0), arg(1));
+            case "Api": return await ApiAsync(arg(0), arg(1), arg(2));
             default: return null; // o que é só da web: ajudante, localização do navegador
         }
     }
 
-    private object Api(string verb, string path) => (verb, path) switch
+    /// <summary>Os mesmos endereços e respostas do servidor da web, para as telas serem as mesmas.</summary>
+    private async Task<object> ApiAsync(string verb, string path, string body)
     {
-        ("GET", "/api/conversations") => new { status = 200, body = (object)new { items = _brain.Conversations.List() } },
-        _ => new { status = 404, body = (object)new { error = "Isto ainda não existe no aplicativo." } },
-    };
+        static object Answer(bool ok, string message) => new { status = ok ? 200 : 400, body = ok ? (object)new { message } : new { error = message } };
+        string? Field(string name)
+        {
+            using var doc = JsonDocument.Parse(body.Length > 0 ? body : "{}");
+            return doc.RootElement.TryGetProperty(name, out var v) ? v.GetString() : null;
+        }
+        switch (verb, path)
+        {
+            case ("GET", "/api/conversations"): return new { status = 200, body = new { items = _brain.Conversations.List() } };
+            case ("GET", "/api/status"): return new { status = 200, body = new { cloudBrain = Cloud, brainReady = Cloud || _brain.ModelReady, canConfigure = true } };
+            case ("GET", "/api/brain"):
+                var b = await _brain.Selector.DescribeAsync(null, _life.Token);
+                return new { status = 200, body = new { b.Engine, b.DisplayName, b.Model, b.Models, b.Unavailable, canConfigure = true } };
+            case ("PUT", "/api/brain"):
+                var (ok, message) = await _brain.Selector.SwitchAsync(Field("engine"), Field("model"), _life.Token);
+                return Answer(ok, message);
+            case ("PUT", "/api/brain/gemma"):
+                var (connected, said) = await _brain.Selector.ConnectGemmaAsync(Field("key"), _life.Token);
+                return Answer(connected, said);
+            default: return new { status = 404, body = new { error = "Isto ainda não existe no aplicativo." } };
+        }
+    }
 
     // ── Conversa: a mesma da web (AssistantSessionService) ────
 
     private bool CanAnswer()
     {
-        if (_model.Phase is "ready" or "reading") return true;
+        if (Cloud || _model.Phase is "ready" or "reading") return true;
         Emit("notice", "O modelo ainda não está pronto.");
         return false;
     }
@@ -177,7 +295,7 @@ public sealed class AppSession : IScreens, IDisposable
         if (name == "assistantDone")
         {
             if (json.TryGetProperty("totalMs", out var total)) Measure(json.GetProperty("ttftMs").GetDouble() / 1000, TimeSpan.FromMilliseconds(total.GetDouble()));
-            if (_brain.ServerProcess == null && _model.Phase is "ready" or "reading") // o Android fecha o motor quando falta memória
+            if (!Cloud && _brain.ServerProcess == null && _model.Phase is "ready" or "reading") // o Android fecha o motor quando falta memória
             {
                 _report.AppendLine("o motor fechou").AppendLine(_brain.ServerLog);
                 Emit("notice", "O motor fechou, talvez por falta de memória. Vou carregar de novo.");
@@ -195,8 +313,10 @@ public sealed class AppSession : IScreens, IDisposable
             while (true)
             {
                 await Task.Delay(TimeSpan.FromSeconds(3), _life.Token);
-                if (_model.Phase != "ready") continue;
-                if (_talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
+                FreeMemory();
+                if (Cloud && _brain.Local.IsAwake && _brain.Local.Unused > TimeSpan.FromMinutes(3) && _brain.Router.ResolveActive() is { IsLocal: false }) _brain.Local.Sleep();
+                if (!Cloud && _model.Phase != "ready") continue;
+                if (_brain.Local.IsAwake && _talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
                 else await LearnAsync();
             }
         }
@@ -208,7 +328,7 @@ public sealed class AppSession : IScreens, IDisposable
     /// <summary>Prepara o aprendizado e treina com as novidades, sempre fora da conversa.</summary>
     private async Task LearnAsync()
     {
-        if (!Brain.LearningDownloaded || _vectorStarts > 3) return; // o Android a fecha toda hora: sem memória para isto
+        if (!Brain.LearningDownloaded || _vectorStarts > 3 || _brain.VectorsProcess == null && !Fits(MemoryForLearningMb, "aprendizado")) return; // o Android a fecha toda hora: sem memória para isto
         try
         {
             if (_brain.VectorsProcess == null || !_brain.Learner.Ready || !_brain.Experience.Ready)
@@ -250,11 +370,8 @@ public sealed class AppSession : IScreens, IDisposable
         catch (Exception ex) { Note("baixar o ouvido", ex); Extra("missing", Plain(ex)); return; }
         finally { _busyExtra = 0; }
         File.Delete(LightOnly);
-        if (_speech.Phase == "ready") await LoadSpeechAsync();
+        if (_speech.Phase == "ready") await LoadExtrasAsync();
     }
-
-    // Com menos que isto livre depois de carregar a voz, o Android começaria a fechar coisas no meio da conversa.
-    private const long MemoryForBestEarMb = 900;
 
     /// <summary>O ouvido grande já derrubou o aplicativo nesta versão, ou é lento demais neste celular: fica o leve.</summary>
     private static string LightOnly => Path.Combine(DataPaths.Root, "ouvido-leve");
@@ -276,8 +393,8 @@ public sealed class AppSession : IScreens, IDisposable
     private void LoadBestEar()
     {
         if (!Brain.BestEarDownloaded || OnlyLight(_phone.Version) || _brain.Ear.IsBest) return;
+        if (!Fits(MemoryForBestEarMb, "ouvido grande")) return;
         var free = _phone.FreeMemoryMb;
-        if (free is > 0 and < MemoryForBestEarMb) { _report.AppendLine($"ouvido grande: não carreguei, só {free} MB livres"); return; }
         File.WriteAllText(LoadingSpeech, "melhor");
         try
         {
@@ -288,6 +405,7 @@ public sealed class AppSession : IScreens, IDisposable
             else File.WriteAllText(LightOnly, _phone.Version);
         }
         catch (Exception ex) { Note("carregar o ouvido grande", ex); File.WriteAllText(LightOnly, _phone.Version); }
+        finally { File.Delete(LoadingSpeech); }
     }
 
     // ── Voz e ouvido ──────────────────────────────────────────
@@ -319,6 +437,7 @@ public sealed class AppSession : IScreens, IDisposable
         catch (Exception ex) { Note("baixar a voz", ex); Speech("missing", Plain(ex)); return; }
         finally { _busySpeech = 0; }
         await LoadSpeechAsync();
+        await LoadExtrasAsync();
     }
 
     private async Task LoadSpeechAsync()
@@ -338,9 +457,7 @@ public sealed class AppSession : IScreens, IDisposable
             var ear = watch.Elapsed;
             await Task.Run(_brain.Voice.Load);
             if (_speech.Phase != "ready") _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
-            Speech("ready"); // já dá para conversar; o ouvido melhor entra assim que carregar
-            await Task.Run(LoadBestEar);
-            Extra(Brain.BestEarDownloaded && Brain.LearningDownloaded ? "ready" : "missing");
+            Speech("ready");
         }
         catch (Exception ex) { Note("carregar a voz", ex); Speech("error", "Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo."); }
         finally { File.Delete(LoadingSpeech); _busySpeech = 0; }
@@ -382,7 +499,7 @@ public sealed class AppSession : IScreens, IDisposable
         catch (OperationCanceledException) { return; }
         catch (Exception ex) { Note("baixar o modelo", ex); AskToDownload(Plain(ex)); return; }
         finally { if (awake) Awake(download: -1); _busyModel = 0; }
-        await LoadAsync();
+        if (Cloud) Model("ready", "O modelo de reserva está pronto."); else await LoadAsync();
     }
 
     private async Task LoadAsync()
@@ -392,16 +509,17 @@ public sealed class AppSession : IScreens, IDisposable
         {
             Model("loading");
             var (watch, before) = (Stopwatch.StartNew(), _phone.FreeMemoryMb);
-            await _brain.StartAsync(_life.Token);
+            await _brain.Local.WakeAsync(_life.Token);
             _report.AppendLine($"carregar: {Seconds(_brain.LoadTime)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; motor {_phone.MemoryOfMb(_brain.ServerProcess)} MB");
             Model("reading", "Lendo as instruções. É só na abertura; já pode escrever.");
             while (!await _talk.PrefetchAsync(_life.Token)) // quem fala tem a vez; a leitura continua depois
             {
+                if (Cloud) return; // ligou o Gemma no meio: não precisa mais
                 if (_brain.ServerProcess == null) throw new InvalidOperationException("O motor fechou enquanto lia as instruções.");
                 await Task.Delay(500, _life.Token);
             }
             _report.AppendLine($"ler as instruções: {Seconds(watch.Elapsed - _brain.LoadTime)}");
-            Model("ready", "Pronta. O modelo roda neste celular.");
+            if (!Cloud) Model("ready", "Pronta. O modelo roda neste celular.");
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { Note("carregar o modelo", ex); Model("error", "Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo."); }

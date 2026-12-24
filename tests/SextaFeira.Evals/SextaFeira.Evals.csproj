@@ -13,7 +13,7 @@
 
   <!-- O cérebro e a sessão do aplicativo Android não usam nada do Android: aqui rodam na bancada (AppBench). -->
   <ItemGroup>
-    <Compile Include="..\..\src\SextaFeira.Android\Brain.cs;..\..\src\SextaFeira.Android\AppSession.cs" LinkBase="Aplicativo" />
+    <Compile Include="..\..\src\SextaFeira.Android\Brain.cs;..\..\src\SextaFeira.Android\AppSession.cs;..\..\src\SextaFeira.Android\SleepingEngine.cs" LinkBase="Aplicativo" />
   </ItemGroup>
 
 </Project>

@@ -54,6 +54,7 @@ public sealed class SystemController : ControllerBase
         return Ok(new
         {
             activeEngine = _router.ResolveActive().Id,
+            cloudBrain = _router.HasCloud,
             brainReady = _router.ResolveChain().Any(e => engines.First(x => x.Id == e.Id).Available),
             canConfigure = LocalAccessMiddleware.IsAdmin(HttpContext),
             engines,
@@ -105,6 +106,16 @@ public sealed class SystemController : ControllerBase
             return BadRequest(new { error = "Informe o modelo ou o serviço." });
         var (ok, message) = await brain.SwitchAsync(change.Engine, change.Model, ct);
         return ok ? Ok(new { message }) : BadRequest(new { error = char.ToUpper(message[0]) + message[1..] });
+    }
+
+    public sealed record GemmaKey(string? Key);
+
+    /// <summary>Liga o Gemma, do Google: a chave só é guardada se ele responder com ela.</summary>
+    [HttpPut("brain/gemma")]
+    public async Task<IActionResult> ConnectGemma([FromServices] BrainSelector brain, [FromBody] GemmaKey body, CancellationToken ct)
+    {
+        var (ok, message) = await brain.ConnectGemmaAsync(body.Key, ct);
+        return ok ? Ok(new { message }) : BadRequest(new { error = message });
     }
 
     /// <summary>Faz um pedido mínimo de verdade ao cérebro escolhido, para validar chave e modelo.</summary>

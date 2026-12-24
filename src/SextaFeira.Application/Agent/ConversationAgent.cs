@@ -246,10 +246,11 @@ public sealed partial class ConversationAgent
         if (close != null && Topics.Of(close.Experience.Tool) is { } learned) route = route! with { Topic = learned, Probability = 1 };
         var topic = !followUp && route is { Probability: >= Sure } && Topics.IsTask(route.Topic) ? Topics.Word(route.Topic) : "";
         var tools = ToolSelector.Select(_tools.GetAll(), conversation.All(), topic);
-        var compact = _router.ResolveActive() is { IsLocal: true } active && ModelProfile.For(active.CurrentModel).Compact; // quem decide se a fala é com ela é o código
-        var systemPrompt = SystemPromptBuilder.BuildStatic(settings, tools, _router.ResolveActive().CurrentModel);
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
+        if (engine.MayStudyContent && HasPrivate(conversation)) (engine, engines) = (_router.Local, new());
+        var (compact, systemPrompt) = Speaks(engine); // cada modelo tem as suas instruções
+        (bool, string) Speaks(IChatEngine who) => (who.IsLocal && ModelProfile.For(who.CurrentModel).Compact /* quem decide se a fala é com ela é o código */, SystemPromptBuilder.BuildStatic(settings, tools, who.CurrentModel));
         var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed || compact, approvalNote ?? chatNote, userText, pending == null && chatNote == null ? SkillLibrary.Hint($"{userText} {topic}", tools) : null);
         shown = recalled.Where(r => tools.Any(t => t.Spec.Name == r.Experience.Tool) && inWindow.All(m => m.Note?.Contains($"\"{r.Experience.Text}\"", StringComparison.Ordinal) != true)).ToList();
         if (shown.Count > 0) contextNote = contextNote.Replace("</nota>", $" | {ExperienceMemory.Describe(shown)}</nota>");
@@ -284,6 +285,8 @@ public sealed partial class ConversationAgent
 
         for (var round = 0; round <= MaxToolRounds; round++)
         {
+            // Leu um e-mail agora: daqui em diante, quem conta é o modelo local.
+            if (engine.MayStudyContent && HasPrivate(conversation)) Use(_router.Local);
             var chatting = casual && engine.IsLocal;
             var profile = ModelProfile.For(engine.CurrentModel);
             var nudge = claimed && !fetched ? NudgeClaim : parroted ? NoParrot : reminded ? NudgeTell : nudged && !fetched && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
@@ -435,7 +438,13 @@ public sealed partial class ConversationAgent
                 if (roundText.Length == 0 && engines.TryDequeue(out var next))
                 {
                     yield return new AgentStatus("THINKING", $"{engine.DisplayName} falhou; tentando {next.DisplayName}...");
-                    engine = next;
+                    // O modelo do aparelho pode levar meio minuto para acordar: melhor avisar do que ficar muda.
+                    if (next.IsLocal && !engine.IsLocal && !waitSaid && !await next.IsLoadedAsync(ct))
+                    {
+                        waitSaid = true;
+                        yield return new AgentSentence("Estou sem o Gemma agora. Vou pensar por aqui, só um instante.");
+                    }
+                    Use(next);
                     answeredBy = null;
                     round--;
                     continue;
@@ -592,6 +601,13 @@ public sealed partial class ConversationAgent
         if (!served && heard != null) _experience?.Did(userText, heard, null, null, known: false, shown);
         yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, answeredBy ?? engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
 
+        void Use(IChatEngine other)
+        {
+            (engine, answeredBy) = (other, null);
+            (compact, systemPrompt) = Speaks(other);
+            casualPrompt = SmallTalk.Prompt(settings, compact);
+        }
+
         // O que foi atendido ensina o que a frase queria dizer (ver Learner).
         void Served(ToolCall call, bool certain)
         {
@@ -654,6 +670,13 @@ public sealed partial class ConversationAgent
     }
 
     private readonly Dictionary<bool, string> _anchored = []; // por modo: papo e tarefas
+    /// <summary>
+    /// A conversa traz algo de um serviço conectado (e-mail, agenda). No plano grátis, o Google pode guardar o que recebe e
+    /// pessoas podem ler: isso não sai deste aparelho, e não depende de o modelo obedecer. Vale até a conversa seguinte,
+    /// porque as respostas e o resumo também repetem o que foi lido.
+    /// </summary>
+    private bool HasPrivate(Conversation conversation) => conversation.All().Any(m => m.Role == Roles.Tool && SourceOf(m.ToolName).Length > 0 || ExternalContent.IsIn(m.Note));
+
     private int HistoryLimit => _router.ResolveActive().IsLocal ? MaxLocalHistoryMessages : MaxHistoryMessages;
 
     /// <summary>A busca no Google, para a pessoa ver enquanto ela lê. Nulo se a pessoa proibiu abrir esse site.</summary>

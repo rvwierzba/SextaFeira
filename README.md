@@ -54,8 +54,8 @@ Precisa de **.NET 10 SDK** e **Node.js**.
 
 O HUD abre sozinho. Na primeira vez ele pede um cérebro. Escolha um:
 
-- **Groq (recomendado):** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão.
-- **Gemini:** chave grátis em [aistudio.google.com/apikey](https://aistudio.google.com/apikey). Usar os dois juntos soma os limites. Se você ligar o faturamento no projeto da chave, a cota grátis deixa de valer: tudo é cobrado, e com saldo zero nenhum modelo responde (erro 402). Defina um limite em [aistudio.google.com/spend](https://aistudio.google.com/spend).
+- **Groq:** crie uma chave grátis em [console.groq.com/keys](https://console.groq.com/keys) e cole no cartão. Usar os dois juntos soma os limites.
+- **Gemma, do Google (recomendado):** é o modelo mais capaz dos gratuitos daqui. Crie uma chave em [aistudio.google.com/apikey](https://aistudio.google.com/apikey), em um **projeto novo, sem faturamento**, e cole no cartão. A chave só é guardada se o Gemma responder com ela. Num projeto com faturamento, quando o saldo acaba o Google [para tudo](https://aistudio.google.com/docs/billing), até o que é grátis.
 - **100% local:** instale o [Ollama](https://ollama.com) e rode `ollama pull gemma4:e2b-it-qat` (4,3 GB) e escolha esse modelo em **Configurações**. No Docker, veja [abaixo](#docker). Para ela aprender com o uso, rode também `ollama pull embeddinggemma:300m-qat-q4_0` (239 MB); ele também melhora a busca na memória.
 
 Depois clique em **Ligar microfone** e diga *"Sexta-Feira, como está o tempo?"*.
@@ -103,19 +103,19 @@ Se o Ollama do host só escuta em `127.0.0.1`, o container não o alcança: inic
 
 ## Cérebro (LLM)
 
-O modo padrão é **Automático**: tenta Groq, depois Gemini, depois Ollama, pulando os que não têm chave. Se um falhar ou atingir o limite, o próximo assume no mesmo pedido. Serviços pagos nunca entram no automático; só se você os escolher.
+O modo padrão é **Automático**: tenta Groq, depois o Gemma do Google, depois o modelo local, pulando os que não têm chave. Se um falhar ou atingir o limite, o próximo assume no mesmo pedido. Serviços pagos nunca entram no automático; só se você os escolher.
 
 | Engine | Custo | Modelo padrão | Observações |
 |---|---|---|---|
 | Groq | grátis | `openai/gpt-oss-120b` | muito rápida; em dez/2026, cerca de 100 pedidos por dia e 8 mil tokens por minuto |
-| Gemini | grátis | `gemini-3.1-flash-lite`; se demorar 1,3 s ou falhar, outro modelo do Gemini corre junto | no plano grátis, o Google pode usar o conteúdo para melhorar os produtos dele |
+| Gemma (Google) | grátis | `gemma-4-26b-a4b-it`, o mais leve dos hospedados; a reserva é o `gemma-4-31b-it` | [sem plano pago](https://aistudio.google.com/docs/pricing); o Google pode guardar o texto para melhorar os produtos dele. O limite aparece em [aistudio.google.com/rate-limit](https://aistudio.google.com/rate-limit) |
 | Ollama | grátis, local | `gemma4:e2b-voz` | nada sai do computador; precisa de modelo com *tool calling* |
 | Claude | pago | `claude-opus-5-5` | chave nas configurações, ou o perfil do `ant auth login` |
 | ChatGPT | pago | `gpt-4o-mini` | chave da OpenAI |
 
-**Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Em 21/12/2026, a cota grátis medida do 3.8 Flash era de 20 pedidos por dia, por isso o padrão é o Flash Lite. Serviços pagos só são escolhidos nas configurações.
+**Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Os modelos Gemini também aparecem na lista, mas a cota grátis é menor (20 pedidos por dia no 3.8 Flash, medido em 21/12/2026). Serviços pagos só são escolhidos nas configurações.
 
-**O que vai para a nuvem** com Groq ou Gemini: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço.
+**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte.
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
@@ -164,7 +164,7 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 
 O login precisa ser feito no computador onde ela roda. As chaves ficam em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
 
-O que você lê por ela (e-mails, páginas) vai para o modelo de IA em uso. No plano grátis, o Google pode usar as conversas do Gemini para melhorar os produtos dele.
+O que você lê por ela (e-mails, agenda) não vai para o Gemma do Google: quem responde é o modelo local. Com Groq, Claude ou ChatGPT, vai para o modelo em uso.
 
 **Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
 
@@ -299,7 +299,7 @@ src/SextaFeira.Domain          contratos: mensagens, engines, ferramentas, memó
 src/SextaFeira.Application     agente (loop de ferramentas), prompt, divisor de frases, palavra de ativação
 src/SextaFeira.Infrastructure  engines (Ollama/OpenAI/Gemini/Anthropic), MCP, Parakeet/Whisper, voz, memória, ferramentas
 src/SextaFeira.WebApi          hub SignalR multi-dispositivo, API de configurações, HTTPS da rede local
-src/SextaFeira.Android         aplicativo Android, com o modelo rodando no celular (em teste)
+src/SextaFeira.Android         aplicativo Android, com o Gemma pela internet e um modelo de reserva no celular (em teste)
 src/SextaFeira.Web             HUD React + Three.js (captura de voz, fala, configurações)
 tests/SextaFeira.Tests         testes do agente, palavra de ativação e streaming
 data/                          (fora do git) configurações, chaves, memória, modelos, certificados
@@ -307,7 +307,7 @@ data/                          (fora do git) configurações, chaves, memória, 
 
 ## Desenvolvimento
 
-Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo Android roda sozinho, com o modelo no próprio celular. Ainda está em teste. Conversa por texto e, depois de baixar a voz (538 MB), pelo microfone. Mais 951 MB trazem o mesmo ouvido da web e o aprendizado: [baixar](https://github.com/rvwierzba/SextaFeira/releases), [plano](.agents/ROADMAP.md) e [como gerar e publicar](.agents/ARCHITECTURE.md).
+Toda mudança precisa valer para todas as versões: as regras estão em [AGENTS.md](AGENTS.md), que os agentes de código leem sozinhos. O aplicativo Android roda sozinho: pensa com o Gemma do Google, se você colar uma chave, e tem um modelo no próprio celular para quando faltar internet ou cota. Ainda está em teste. Conversa por texto e, depois de baixar a voz (538 MB), pelo microfone. Mais 951 MB trazem o mesmo ouvido da web e o aprendizado: [baixar](https://github.com/rvwierzba/SextaFeira/releases), [plano](.agents/ROADMAP.md) e [como gerar e publicar](.agents/ARCHITECTURE.md).
 
 ```powershell
 dotnet test -c Release                        # testes (sem Release, o treino do classificador leva minutos)

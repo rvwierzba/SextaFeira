@@ -7,6 +7,7 @@ using Android.Views;
 using Android.Webkit;
 using Android.Widget;
 using Java.Interop;
+using SextaFeira.Infrastructure.Voice;
 using ClipboardManager = Android.Content.ClipboardManager;
 using Uri = Android.Net.Uri;
 
@@ -19,7 +20,7 @@ public sealed class MainActivity : Activity, IPhone
 {
     private const string Origin = "https://" + ScreenFiles.Host; // domínio reservado pelo Google para isto; nada sai do aparelho
     private const string InstallResult = "br.com.sextafeira.app.INSTALACAO";
-    private AppSession _session = null!;
+    private Task<AppSession> _session = null!;
     private WebView? _web;
     private WebMessagePort? _port;
     private FrameLayout _root = null!;
@@ -33,24 +34,37 @@ public sealed class MainActivity : Activity, IPhone
         _root.SetOnApplyWindowInsetsListener(new Insets());
         SetContentView(_root);
         var files = FilesDir!.AbsolutePath; // pasta interna: só o aplicativo lê, e o modelo carrega mais rápido
-        var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), ApplicationInfo!.NativeLibraryDir!);
-        _session = new AppSession(brain, this, text => RunOnUiThread(() => _port?.PostMessage(new WebMessage(text))));
+        var programs = ApplicationInfo!.NativeLibraryDir!;
+        SystemEar = new AndroidEar(ApplicationContext!);
+        // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
+        _session = Task.Run(() =>
+        {
+            var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), programs);
+            return new AppSession(brain, this, text => RunOnUiThread(() => _port?.PostMessage(new WebMessage(text))));
+        });
         _installAnswer = new InstallAnswer(this);
         if (OperatingSystem.IsAndroidVersionAtLeast(33)) RegisterReceiver(_installAnswer, new IntentFilter(InstallResult), ReceiverFlags.NotExported);
 #pragma warning disable CA1416 // antes do Android 13 não existe essa opção; a permissão interna faz o mesmo papel
         else RegisterReceiver(_installAnswer, new IntentFilter(InstallResult), PackageName + ".INTERNO", null);
 #pragma warning restore CA1416
         ShowScreen();
-        _session.Start();
+        _ = Task.Run(async () => await (await _session).StartAsync());
     }
 
-    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _session.Resumed(); }
+    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _ = Task.Run(async () => (await _session).Resumed()); }
     protected override void OnPause() { _web?.OnPause(); base.OnPause(); }
+
+    /// <summary>O Android avisa que vai fechar aplicativos: solta o que é extra antes.</summary>
+    public override void OnTrimMemory(TrimMemory level)
+    {
+        base.OnTrimMemory(level);
+        if (_session?.IsCompletedSuccessfully == true) _ = Task.Run(_session.Result.FreeMemory);
+    }
 
     protected override void OnDestroy()
     {
         UnregisterReceiver(_installAnswer);
-        _session.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
+        if (_session.IsCompletedSuccessfully) _session.Result.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
         _web?.Destroy();
         base.OnDestroy();
     }
@@ -80,7 +94,7 @@ public sealed class MainActivity : Activity, IPhone
     {
         var ports = _web!.CreateWebMessageChannel()!;
         _port = ports[0];
-        _port.SetWebMessageCallback(new Messages(text => _ = Task.Run(() => _session.ReceiveAsync(text))));
+        _port.SetWebMessageCallback(new Messages(text => _ = Task.Run(async () => await (await _session).ReceiveAsync(text))));
         _web.PostWebMessage(new WebMessage("sexta", [ports[1]]), Uri.Parse(Origin)!);
     }
 
@@ -174,6 +188,27 @@ public sealed class MainActivity : Activity, IPhone
     public bool UnmeteredNetwork => GetSystemService(ConnectivityService) is ConnectivityManager { IsActiveNetworkMetered: false };
     public long FreeDisk => new StatFs(FilesDir!.AbsolutePath).AvailableBytes;
 
+    public ISystemEar? SystemEar { get; private set; }
+
+    public IReadOnlyList<PhoneExit> Exits
+    {
+        get
+        {
+            try
+            {
+                return ((ActivityManager)GetSystemService(ActivityService)!).GetHistoricalProcessExitReasons(PackageName, 0, 10).Where(e => e.ProcessName == PackageName).Select(e =>
+                {
+                    var reason = (ApplicationExitInfoReason)e.Reason;
+                    var inUse = (int)e.Importance <= (int)Importance.Visible; // escondido, o Android fecha para dar memória a outros: é o normal dele
+                    var fault = reason is ApplicationExitInfoReason.Crash or ApplicationExitInfoReason.CrashNative or ApplicationExitInfoReason.Anr or ApplicationExitInfoReason.InitializationFailure
+                        || inUse && reason is ApplicationExitInfoReason.LowMemory or ApplicationExitInfoReason.ExcessiveResourceUsage;
+                    return new PhoneExit(DateTime.UnixEpoch.AddMilliseconds(e.Timestamp), $"{reason}{(inUse ? "" : ", em segundo plano")}", fault, e.Rss / 1000);
+                }).ToList();
+            }
+            catch (Exception ex) when (ex is Java.Lang.Exception or NullReferenceException) { return []; }
+        }
+    }
+
     public long FreeMemoryMb
     {
         get
@@ -248,7 +283,7 @@ public sealed class MainActivity : Activity, IPhone
                 if (ask != null) activity.StartActivity(ask);
             }
             else if (status != (int)PackageInstallStatus.Success)
-                activity._session.InstallFailed(status == (int)PackageInstallStatus.FailureAborted ? "Atualização cancelada. Dá para tocar em Atualizar quando quiser."
+                activity._session.Result.InstallFailed(status == (int)PackageInstallStatus.FailureAborted ? "Atualização cancelada. Dá para tocar em Atualizar quando quiser."
                     : $"O Android recusou a atualização: {intent.GetStringExtra(PackageInstaller.ExtraStatusMessage)}");
         }
     }

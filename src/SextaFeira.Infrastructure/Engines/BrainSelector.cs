@@ -67,6 +67,27 @@ public sealed class BrainSelector(EngineRouter router, ISettingsStore settings)
         finally { _lock.Release(); }
     }
 
+    /// <summary>Guarda a chave do Google só depois que o Gemma responde com ela, e passa a usá-lo. O modelo local fica de reserva.</summary>
+    public async Task<(bool Ok, string Message)> ConnectGemmaAsync(string? key, CancellationToken ct = default)
+    {
+        key = key?.Trim() ?? "";
+        if (key.Length is < 20 or > 200 || key.Any(c => char.IsWhiteSpace(c) || c > 126)) return (false, "Isso não parece uma chave. Copie de novo, inteira.");
+        await _lock.WaitAsync(ct);
+        try
+        {
+            var engine = Find("gemini");
+            string? first = null;
+            foreach (var model in GeminiEngine.FreeGemma)
+            {
+                if (await engine.TryModelAsync(model, ct, key) is { } error) { first ??= error; continue; }
+                await SaveAsync(s => { (s.Gemini.ApiKey, s.Gemini.Model, s.ActiveEngine, s.FallbackToLocal) = (key, model, EngineRouter.Auto, true); }, ct);
+                return (true, "Pronto. Agora eu penso com o Gemma, do Google.");
+            }
+            return (false, $"Não guardei a chave: {first}");
+        }
+        finally { _lock.Release(); }
+    }
+
     public ITool CreateTool() => new FunctionTool("builtin", "switch_brain",
         "Mostra ou troca o modelo de IA (cérebro) que você usa. Sem parâmetros: diz o atual e as opções. Use quando pedirem para trocar de modelo, de Gemini ou para o modelo local.",
         """{"type":"object","properties":{"model":{"type":"string","description":"modelo pedido, ex.: 3.1 flash lite"},"engine":{"type":"string","enum":["gemini","groq","ollama","auto"],"description":"só se pedirem outro serviço (ollama = modelo local)"}}}""",
@@ -102,7 +123,7 @@ public sealed class BrainSelector(EngineRouter router, ISettingsStore settings)
 
     private IChatEngine Find(string? id) => string.IsNullOrWhiteSpace(id) || id == EngineRouter.Auto
         ? router.ResolveActive()
-        : router.Find(id) ?? throw new ArgumentException($"não conheço o serviço {id}");
+        : router.Find(id) ?? (id == "ollama" ? router.Local : null) /* no celular, o local é outro */ ?? throw new ArgumentException($"não conheço o serviço {id}");
 
     private Task SaveAsync(Action<AssistantSettings> change, CancellationToken ct)
     {

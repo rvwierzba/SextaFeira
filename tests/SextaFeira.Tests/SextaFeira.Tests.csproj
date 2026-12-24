@@ -27,7 +27,7 @@
 
   <!-- A sessão do aplicativo Android não usa nada do Android: é testada aqui. -->
   <ItemGroup>
-    <Compile Include="..\..\src\SextaFeira.Android\Brain.cs;..\..\src\SextaFeira.Android\AppSession.cs" LinkBase="Aplicativo" />
+    <Compile Include="..\..\src\SextaFeira.Android\Brain.cs;..\..\src\SextaFeira.Android\AppSession.cs;..\..\src\SextaFeira.Android\SleepingEngine.cs" LinkBase="Aplicativo" />
   </ItemGroup>
 
 </Project>

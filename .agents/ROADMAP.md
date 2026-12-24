@@ -86,7 +86,8 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 
 | Peça | No computador | No celular |
 |---|---|---|
-| Modelo | Ollama, Gemma 4 E2B | llama.cpp dentro do aplicativo, LFM3 1.7B BR |
+| Modelo principal | Gemma 4 26B, do Google | o mesmo |
+| Modelo de reserva | Ollama, Gemma 4 E2B | llama.cpp dentro do aplicativo, LFM3 1.7B BR |
 | Ouvido | Parakeet do Brasil (0,67 GB) | o mesmo desde a 0.4.0; FastConformer (136 MB) de reserva, se faltar memória |
 | Voz | Erinome | a mesma Erinome, no aplicativo desde a 0.3.0 ([já roda em Android](https://github.com/Glowing-Radiant/pocket-tts-android), 1,64 vez o tempo real num aparelho parecido) |
 | Vetores | EmbeddingGemma (239 MB) | o mesmo |
@@ -108,7 +109,9 @@ Mais adiante, sem data: trocar de modelo conforme a tarefa e um computador em ca
 4. **Atualização pelo GitHub:** pronta na 0.2.0. Com o aplicativo polido, pôr o link para baixar no topo do README.
 5. **Duas palmas** para começar, na web e no aplicativo. O microfone precisa ficar ligado: no celular, com aviso fixo e gasto de bateria; no computador, com a página fechada, quem escuta é o ajudante.
 
-**Gemini como cérebro, sem chave paga:** pesquisado e descartado. O aplicativo Gemini não oferece aos outros um jeito de perguntar e receber a resposta, e usar o login de assinante fora dos programas do Google [é proibido](https://antigravity.google/terms) e pode suspender a conta. O Gemini Nano do Android [não lista](https://developers.google.com/ml-kit/genai) nenhum Galaxy A. A chave gratuita existe, mas o Google [pode usar e ler](https://aistudio.google.com/docs/terms) o que for enviado: não serve para e-mail e agenda. O contrário é possível no futuro: o Gemini chamar ações do nosso aplicativo ([AppFunctions](https://developer.android.com/ai/appfunctions), em teste).
+**Gemma do Google como cérebro (24/12/2026, web e aplicativo):** decisão do usuário, com o modelo local de reserva. A chave é gratuita, de um projeto sem faturamento. O Gemma 4 não tem plano pago na API do Gemini. A assinatura Google AI Pro não cobre o uso da chave. Falta testar com uma chave real e medir no A37.
+
+**Antes disso, Gemini como cérebro, sem chave paga:** pesquisado e descartado. O aplicativo Gemini não oferece aos outros um jeito de perguntar e receber a resposta, e usar o login de assinante fora dos programas do Google [é proibido](https://antigravity.google/terms) e pode suspender a conta. O Gemini Nano do Android [não lista](https://developers.google.com/ml-kit/genai) nenhum Galaxy A. A chave gratuita existe, mas o Google [pode usar e ler](https://aistudio.google.com/docs/terms) o que for enviado: não serve para e-mail e agenda. O contrário é possível no futuro: o Gemini chamar ações do nosso aplicativo ([AppFunctions](https://developer.android.com/ai/appfunctions), em teste).
 
 **Em aberto:** o retorno do login de cada serviço num aplicativo; se memória e conversas devem ser as mesmas no computador e no celular. Mexer no computador continua dependendo dele ligado.
 

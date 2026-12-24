@@ -28,6 +28,8 @@ export interface ConversationInfo { id: string; title: string; }
 
 type ConnState = 'connecting' | 'online' | 'offline';
 
+const LATER = 'sexta-gemma-depois';
+
 const uid = () => Math.random().toString(36).slice(2, 10);
 
 /** Só roda com a permissão já dada, ou no clique que a pede. */
@@ -67,7 +69,8 @@ export function useAssistant() {
   const [askVoice, setAskVoice] = useState(isApp); // mostrar o pedido de baixar a voz
   const voiceRef = useRef<AppDownload | null>(null);
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
-  const [brain, setBrain] = useState<{ ready: boolean; canConfigure: boolean } | null>(null);
+  const [brain, setBrain] = useState<{ ready: boolean; cloud: boolean; canConfigure: boolean } | null>(null);
+  const [askBrain, setAskBrain] = useState(() => localStorage.getItem(LATER) === null); // oferecer o Gemma até a pessoa fechar
 
   const hubRef = useRef<Hub | null>(null);
   const micRef = useRef<VoiceCapture | null>(null);
@@ -103,13 +106,13 @@ export function useAssistant() {
   const refreshBrain = useCallback(async () => {
     try {
       const s = await fetch('/api/status').then(r => r.json());
-      setBrain({ ready: s.brainReady, canConfigure: s.canConfigure });
+      setBrain({ ready: s.brainReady, cloud: s.cloudBrain, canConfigure: s.canConfigure });
     } catch { /* sem conexão: o indicador de conexão já mostra */ }
   }, []);
 
   useEffect(() => {
-    if (connection === 'online' && !isApp) refreshBrain();
-  }, [connection, refreshBrain]);
+    if (connection === 'online') refreshBrain();
+  }, [connection, refreshBrain, settingsVersion, appModel?.phase]);
 
   // ── Conexão ─────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -353,6 +356,11 @@ export function useAssistant() {
     return hubRef.current.invoke('CodeAction', action);
   }, []);
 
+  const closeBrain = useCallback(() => { localStorage.setItem(LATER, '1'); setAskBrain(false); setChangeBrain(false); }, []);
+  const [changeBrain, setChangeBrain] = useState(false); // já há um cérebro, mas a pessoa pediu para trocar a chave
+  const openBrain = useCallback(() => { setAskBrain(true); setChangeBrain(true); }, []);
+  const brainConnected = useCallback((message: string) => { setStatusText(message); setAskBrain(false); setChangeBrain(false); setSettingsVersion(v => v + 1); }, []);
+
   const callApp = useCallback((method: string, ...args: unknown[]): Promise<any> =>
     hubRef.current?.invoke(method, ...args) ?? Promise.reject(new Error('offline')), []);
 
@@ -361,7 +369,7 @@ export function useAssistant() {
 
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
-    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, settingsVersion,
+    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
     appModel, appVoice, askVoice, setAskVoice, appExtra, askExtra, setAskExtra, appUpdate, setAppUpdate, callApp,
   };

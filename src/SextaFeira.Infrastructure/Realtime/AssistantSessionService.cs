@@ -162,7 +162,7 @@ public sealed class AssistantSessionService
     public bool PrefetchPending { get { lock (_prefetchLock) return _unread && _prefetch == null; } }
     private bool _unread;
 
-    private void CancelPrefetch() { lock (_prefetchLock) _prefetch?.Cancel(); }
+    public void CancelPrefetch() { lock (_prefetchLock) _prefetch?.Cancel(); }
 
     /// <summary>Roda um trabalho pesado só se ninguém estiver falando nem houver leitura em andamento, e o larga se alguém começar. Falso se não terminou.</summary>
     public async Task<bool> WhenIdleAsync(Func<CancellationToken, Task> work, CancellationToken stop)

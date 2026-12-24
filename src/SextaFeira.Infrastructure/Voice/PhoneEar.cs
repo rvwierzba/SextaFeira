@@ -4,8 +4,8 @@ using SextaFeira.Domain.Agent;
 namespace SextaFeira.Infrastructure.Voice;
 
 /// <summary>
-/// O ouvido do celular. Usa o mesmo da web quando ele cabe e é rápido neste aparelho; senão, o leve.
-/// Quem decide é a medição, não o nome do celular.
+/// O ouvido do celular. O leve está sempre pronto. Por cima dele entra o reconhecimento do próprio Android, se passar na
+/// prova, ou o mesmo ouvido da web, se couber. Quem decide é a medição, não o nome do celular.
 /// </summary>
 public sealed class PhoneEar : ISpeechToText, IDisposable
 {
@@ -18,6 +18,9 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
 
     private readonly SemaphoreSlim _lock = new(1, 1);
     private Ear? _ear;
+    private ISystemEar? _system;
+
+    private int _systemFailures;
 
     public bool IsReady => _ear != null;
     public bool IsFast { get; private set; }
@@ -26,6 +29,12 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
     public string Status { get; private set; } = "carregando";
     /// <summary>Quanto leva para ouvir 4 segundos de som neste aparelho.</summary>
     public double SecondsForFour { get; private set; }
+
+    /// <summary>Está usando o reconhecimento do Android.</summary>
+    public bool IsSystem => _system != null;
+
+    /// <summary>Passa a usar o reconhecimento do Android, que já passou na prova. O leve continua pronto para quando ele falhar.</summary>
+    public void UseSystem(ISystemEar ear) => (_system, IsFast) = (ear, false); // a legenda provisória fica de fora: ele ouve uma coisa por vez
 
     /// <summary>Carrega o ouvido leve, já baixado.</summary>
     public void LoadLight()
@@ -66,6 +75,14 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
         {
             var ear = _ear ?? throw new InvalidOperationException("O ouvido ainda não carregou.");
             var watch = Stopwatch.StartNew();
+            if (_system is { } system)
+            {
+                using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                limit.CancelAfter(TimeSpan.FromSeconds(2 + samples.Length / 16000.0));
+                // Vazio também cai no leve: o do Android às vezes se cala em falas curtas, como "para".
+                try { if (await system.ListenAsync(pcm16Mono16k, limit.Token) is { Length: > 0 } heard) return new TranscriptionResult(heard, 0, watch.Elapsed); }
+                catch (Exception) when (!ct.IsCancellationRequested) { if (++_systemFailures >= 3) _system = null; }
+            }
             var text = await Task.Run(() => ear.Listen(samples, ct), ct);
             return new TranscriptionResult(text, 0, watch.Elapsed);
         }

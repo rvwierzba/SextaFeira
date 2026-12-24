@@ -401,6 +401,7 @@ html, body, #root, .hud-viewport { overflow: clip; }
 .hud-setup-card input[type='password'] { padding: 10px; border-radius: 4px; border: 1px solid rgba(0, 240, 255, 0.4); background: #04101f; color: #fff; font-size: 1rem; }
 .hud-setup-card button { padding: 11px; border-radius: 4px; border: 1px solid #00f0ff; background: rgba(0, 240, 255, 0.2); color: #fff; font: inherit; cursor: pointer; }
 .hud-setup-card button:disabled { opacity: 0.5; cursor: default; }
+.hud-setup-card .hud-wide-btn { width: 100%; margin-bottom: 10px; background: none; }
 .hud-setup-options { display: flex; gap: 18px; }
 .hud-setup-options label { padding: 6px 0; cursor: pointer; }
 .hud-setup-note { color: #9fc3d8; font-size: 0.9rem; }

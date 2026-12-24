@@ -25,6 +25,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     public abstract string Id { get; }
     public abstract string DisplayName { get; }
     public bool IsLocal => false;
+    public virtual bool MayStudyContent => false;
     public string CurrentModel => Config.Model;
 
     protected abstract CloudEngineSettings Config { get; }
@@ -69,6 +70,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         {
             Quota.Day => (reset, "cota de hoje acabou"),
             Quota.None => (now.AddDays(1), "sem cota grátis"),
+            Quota.NoCredit => (now.AddMinutes(10), "projeto sem créditos"),
             _ when ex is HttpRequestException { StatusCode: System.Net.HttpStatusCode.NotFound } => (now.AddDays(1), "indisponível para a sua chave"),
             _ => null,
         };
@@ -85,12 +87,13 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     /// <summary>O serviço lista também modelos de imagem, voz etc.; aqui ficam só os que conversam.</summary>
     protected virtual bool IsChatModel(string model) => true;
 
-    internal enum Quota { Minute, Day, None }
+    internal enum Quota { Minute, Day, None, NoCredit }
     private const string QuotaField = "cota";
 
     /// <summary>Lê no erro 429 do Google qual limite estourou (limite 0 = modelo fora do plano grátis).</summary>
     internal static Quota QuotaOf(string error) =>
-        System.Text.RegularExpressions.Regex.IsMatch(error, @"limit: 0\b") ? Quota.None
+        error.Contains("credits are depleted", StringComparison.OrdinalIgnoreCase) || error.Contains("prepayment credits", StringComparison.OrdinalIgnoreCase) ? Quota.NoCredit
+        : System.Text.RegularExpressions.Regex.IsMatch(error, @"limit: 0\b") ? Quota.None
         : error.Contains("PerDay", StringComparison.OrdinalIgnoreCase) ? Quota.Day : Quota.Minute;
 
     private (string Key, DateTime Until, IReadOnlyList<string> Models)? _models;
@@ -123,9 +126,11 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         }
     }
 
-    public async Task<string?> TryModelAsync(string model, CancellationToken ct = default)
+    private const string NoCredit = "o projeto dessa chave está com faturamento ligado e sem créditos, e aí o Google para tudo, até o que é grátis. Crie a chave em um projeto novo, sem faturamento.";
+
+    public async Task<string?> TryModelAsync(string model, CancellationToken ct = default, string? candidateKey = null)
     {
-        if (ApiKey is not { Length: > 0 } key) return "falta a chave.";
+        if ((candidateKey ?? ApiKey) is not { Length: > 0 } key) return "falta a chave.";
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(15));
         try
@@ -147,12 +152,15 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                 429 => ex.Data[QuotaField] switch
                 {
                     Quota.None => "ele não tem cota gratuita.",
+                    Quota.NoCredit => NoCredit,
                     Quota.Day => "a cota gratuita dele acabou por hoje.",
                     _ => "o limite de pedidos por minuto foi atingido; tente daqui a pouco.",
                 },
-                402 => "o projeto da chave está sem créditos, e isso vale para todos os modelos dele. Veja o faturamento no site do serviço.",
+                402 => NoCredit,
+                // As chaves novas do Google ("AQ.") levam até um minuto para valer, e até lá dão os mesmos erros de uma errada.
+                400 when ex.Message.Contains("API key", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("Auth key", StringComparison.OrdinalIgnoreCase) => "a chave não é válida. Se acabou de criar, espere um minuto e tente de novo. Se não, copie de novo, inteira.",
                 404 => "não está disponível para esta chave.",
-                401 or 403 => "a chave não tem acesso a ele.",
+                401 or 403 => "a chave não tem acesso a ele. Se acabou de criar, espere um minuto e tente de novo.",
                 >= 500 => "está sobrecarregado agora; tente daqui a pouco.",
                 { } code => $"o serviço recusou o pedido (erro {code}).",
                 null => "sem conexão com o serviço.",
@@ -174,6 +182,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         using var reader = new StreamReader(stream);
         var partial = new SortedDictionary<int, (string Id, string Name, StringBuilder Args, string? Extra)>();
         int promptTokens = 0, completionTokens = 0;
+        var thoughts = new ThoughtFilter();
         var author = response.RequestMessage is { } sent && sent.Options.TryGetValue(ModelOption, out var m) ? m : Config.Model;
 
         while (await reader.ReadLineAsync(ct) is { } line)
@@ -193,8 +202,8 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             if (!root.TryGetProperty("choices", out var choices) || choices.GetArrayLength() == 0) continue;
 
             var delta = choices[0].GetProperty("delta");
-            if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text)
-                yield return new TextDelta(text);
+            if (delta.TryGetProperty("content", out var content) && content.ValueKind == JsonValueKind.String && content.GetString() is { Length: > 0 } text && thoughts.Push(text) is { Length: > 0 } said)
+                yield return new TextDelta(said);
 
             if (delta.TryGetProperty("tool_calls", out var tcs) && tcs.ValueKind == JsonValueKind.Array)
             {
@@ -220,6 +229,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             }
         }
 
+        if (thoughts.Flush() is { Length: > 0 } rest) yield return new TextDelta(rest);
         if (partial.Count > 0)
         {
             yield return new ToolCallsRequested(partial.Values
@@ -414,15 +424,23 @@ public sealed class OpenAiEngine : OpenAiCompatibleEngine
 
 public sealed class GeminiEngine : OpenAiCompatibleEngine
 {
+    /// <summary>
+    /// Os Gemma que o Google hospeda, do mais leve para o maior. São os únicos sem plano pago: não há como virarem cobrança.
+    /// </summary>
+    public static readonly IReadOnlyList<string> FreeGemma = ["gemma-4-26b-a4b-it", "gemma-4-31b-it"];
+    private static bool IsGemma(string model) => model.StartsWith("gemma", StringComparison.OrdinalIgnoreCase);
+
     public GeminiEngine(IHttpClientFactory http, ISettingsStore settings) : base(http, settings) { }
+    public override bool MayStudyContent => true;
     public override string Id => "gemini";
-    public override string DisplayName => "Gemini (Google)";
+    public override string DisplayName => IsGemma(Config.Model) ? "Gemma (Google)" : "Gemini (Google)";
     protected override CloudEngineSettings Config => Settings.Current.Gemini;
     protected override string? EnvironmentApiKey =>
         Environment.GetEnvironmentVariable("GEMINI_API_KEY") ?? Environment.GetEnvironmentVariable("GOOGLE_API_KEY");
     protected override bool SupportsStreamUsage => false;
-    protected override IReadOnlyList<string> BackupModels => ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
-    protected override string? ReasoningEffort(string model) => !model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase) ? null
+    // Com o Gemma escolhido, a reserva é só o outro Gemma: um Gemini poderia ser cobrado se o projeto tiver faturamento.
+    protected override IReadOnlyList<string> BackupModels => IsGemma(Config.Model) ? FreeGemma : ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.6-flash"];
+    protected override string? ReasoningEffort(string model) => IsGemma(model) ? "minimal" /* desligado; "low" e "none" ele recusa */ : !model.StartsWith("gemini-3", StringComparison.OrdinalIgnoreCase) ? null
         : model.Contains("lite", StringComparison.OrdinalIgnoreCase) ? "minimal" : "low" /* os maiores recusam "minimal" (erro 400) */;
 
     /// <summary>
@@ -438,13 +456,13 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
             extra.Remove(AuthorField);
             if (author == null || author == model) return extra;
         }
-        return firstInMessage
+        return firstInMessage && !IsGemma(model)
             ? new JsonObject { ["google"] = new JsonObject { ["thought_signature"] = "skip_thought_signature_validator" } }
             : null;
     }
     protected override bool SupportsTemperature(string model) => true;
     protected override TimeSpan PatienceFor(string model) =>
-        model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? HedgeDelay : TimeSpan.FromSeconds(8);
+        model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? HedgeDelay : IsGemma(model) ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(8);
 
     protected override bool IsChatModel(string model) => ChatModel.IsMatch(model) && !OtherPurpose.IsMatch(model);
     private static readonly System.Text.RegularExpressions.Regex ChatModel = new(@"^(gemini|gemma)-\d", System.Text.RegularExpressions.RegexOptions.Compiled);

@@ -1,5 +1,23 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.5.0] - 2026-12-24
+
+**Novo (web e aplicativo)**
+- Ela pensa com o Gemma 4, hospedado de graça pelo Google. Um cartão explica como criar a chave e a testa antes de guardar.
+- O modelo local virou reserva: assume quando falta internet ou a cota acaba, e avisa se precisar de um instante.
+- O que vem do Gmail e dos outros serviços não vai para o Google: quem responde é o modelo local.
+
+**Correção (aplicativo)**
+- O aplicativo travava e fechava. O modelo tomava o processador inteiro ao ler as instruções, e o Android desistia de esperar a tela. Agora a tela tem prioridade.
+- Carrega uma coisa por vez. O ouvido grande e o aprendizado só entram se houver memória de sobra.
+- Com o Gemma, o modelo do celular fica fora da memória.
+- Se cair mesmo assim, passa a usar só o essencial, e o motivo aparece em "Copiar medidas".
+
+**Mudança (aplicativo)**
+- Usa o reconhecimento de fala do próprio Android se ele funcionar sem internet e passar numa prova. Senão, fica o ouvido de antes.
+
+**Medido no Android 16 emulado, contra a 0.4.1:** sem o Gemma, o aplicativo usa 0,8 GB em vez de até 1,66 GB, fora o modelo; com o Gemma, o 1,2 GB do modelo sai da memória. Falta medir no celular. O reconhecimento do Android ainda não foi testado em aparelho real.
+
 ## [Android 0.4.1] - 2026-12-23
 
 **Correção**

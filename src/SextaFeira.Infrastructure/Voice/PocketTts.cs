@@ -20,14 +20,16 @@ internal sealed class PocketTts : IDisposable
     private readonly PocketTokenizer _tokenizer;
     private readonly RunOptions _run = new();
 
-    public PocketTts(string dir, int threads)
+    /// <param name="lean">Lê os pesos direto do disco, sem copiar para a memória: para o celular. O áudio é o mesmo.</param>
+    public PocketTts(string dir, int threads, bool lean = false)
     {
-        using var options = new SessionOptions { IntraOpNumThreads = threads };
+        using var options = new SessionOptions { IntraOpNumThreads = threads, EnableCpuMemArena = !lean };
         // Sem isto as threads giram à toa entre os quadros e roubam CPU do modelo de conversa, que roda ao mesmo tempo.
         options.AddSessionConfigEntry("session.intra_op.allow_spinning", "0");
         _tokenizer = new PocketTokenizer(File.ReadAllText(Path.Combine(dir, "tokenizer.json")));
-        _speech = new InferenceSession(Path.Combine(dir, "flow_lm.onnx"), options);
-        _decoder = new InferenceSession(Path.Combine(dir, "mimi_decoder.onnx"), options);
+        _speech = new InferenceSession(Open("flow_lm.onnx"), options);
+        _decoder = new InferenceSession(Open("mimi_decoder.onnx"), options);
+        string Open(string file) => lean ? MappedModel.For(Path.Combine(dir, file)) : Path.Combine(dir, file);
         var voice = new float[VoiceShape.Aggregate(1L, (a, b) => a * b)];
         Buffer.BlockCopy(File.ReadAllBytes(Path.Combine(dir, "voice.bin")), 0, voice, 0, voice.Length * sizeof(float));
         _voice = OrtValue.CreateTensorValueFromMemory(voice, VoiceShape);

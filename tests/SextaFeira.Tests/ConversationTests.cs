@@ -362,7 +362,7 @@ public class CloudEngineTests
     public async Task Gemini_devolve_a_assinatura_de_raciocinio_na_rodada_seguinte()
     {
         var settings = new AgentRoutingTests.Settings(new AssistantSettings());
-        settings.Current.Gemini.ApiKey = "teste";
+        (settings.Current.Gemini.ApiKey, settings.Current.Gemini.Model) = ("teste", "gemini-3.1-flash-lite");
         var http = new Handler("""data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"a","function":{"name":"x","arguments":"{}"},"extra_content":{"google":{"thought_signature":"SIG"}}}]}}]}""" + "\n\ndata: [DONE]\n");
         var engine = new GeminiEngine(http, settings);
         ToolCall? call = null;

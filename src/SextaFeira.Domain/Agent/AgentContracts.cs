@@ -77,6 +77,8 @@ public interface IChatEngine
     string DisplayName { get; }
     bool IsLocal { get; }
     string CurrentModel { get; }
+    /// <summary>O serviço pode usar o que recebe para melhorar os produtos dele, com pessoas lendo. O que veio de um serviço conectado não vai para lá.</summary>
+    bool MayStudyContent => false;
     /// <summary>Tem o necessário para tentar (ex.: chave preenchida). Não garante que o serviço responda.</summary>
     bool IsConfigured => true;
 
@@ -90,7 +92,8 @@ public interface IChatEngine
     IReadOnlyDictionary<string, string> UnavailableModels => new Dictionary<string, string>();
 
     /// <summary>Faz um pedido mínimo a esse modelo. Devolve o motivo se falhar, ou nulo se respondeu.</summary>
-    Task<string?> TryModelAsync(string model, CancellationToken ct = default) => Task.FromResult<string?>(null);
+    /// <param name="candidateKey">Chave a experimentar antes de guardar. Nula: a que está guardada.</param>
+    Task<string?> TryModelAsync(string model, CancellationToken ct = default, string? candidateKey = null) => Task.FromResult<string?>(null);
 
     /// <summary>
     /// Deixa lido o começo fixo do pedido (instruções e ferramentas) do jeito mais rápido que o motor tiver, como guardá-lo

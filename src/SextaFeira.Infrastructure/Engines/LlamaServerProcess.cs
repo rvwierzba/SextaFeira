@@ -54,6 +54,7 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
         List<string> args =
         [
             "-m", modelPath, "--host", "127.0.0.1", "--port", port.ToString(), "--no-ui", "--no-slots", "--cache-ram", "0", "-t", cores.Threads.ToString(),
+            "--poll", "0", // esperar dormindo: girando à toa, com a tela disputando os núcleos, escrevia 4 vezes mais devagar
             .. role == ServerRole.Vectors ? (string[])["--embeddings", "-c", "512", "-np", "1", "-b", "512", "-ub", "512"] :
             [
                 "--jinja", "-c", "8192", "-np", "2", // papo e tarefa, 4096 cada um
@@ -80,6 +81,7 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
         info.Environment["LD_LIBRARY_PATH"] = folder;
         // No Android não há pasta de usuário; sem isto o llama.cpp não sabe onde pôr arquivos temporários.
         info.Environment["HOME"] = info.Environment["TMPDIR"] = Path.GetDirectoryName(modelPath)!;
+        (info.Environment["OMP_WAIT_POLICY"], info.Environment["GOMP_SPINCOUNT"], info.Environment["KMP_BLOCKTIME"]) = ("passive", "0", "0"); // o mesmo do --poll, para builds com OpenMP
         info.Environment["LLAMA_API_KEY"] = ApiKey; // por aqui ela não aparece na linha de comando
 
         var watch = Stopwatch.StartNew();
@@ -88,6 +90,9 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
         process.ErrorDataReceived += (_, e) => Keep(e.Data);
         process.Start();
         _process = process;
+        // Ele usa todos os núcleos que recebeu. Com a mesma prioridade da tela, ela ficava sem vez, e o Android fechava o
+        // aplicativo por não responder. As threads que ele cria depois herdam isto.
+        if (!OperatingSystem.IsWindows() && setpriority(0, process.Id, 5) != 0) Keep("não consegui baixar a prioridade do motor");
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
 
@@ -106,6 +111,8 @@ public sealed class LlamaServerProcess(string executable, string modelPath, Fast
         }
         LoadTime = watch.Elapsed;
     }
+
+    [System.Runtime.InteropServices.DllImport("libc")] private static extern int setpriority(int which, int id, int priority);
 
     public void Stop()
     {

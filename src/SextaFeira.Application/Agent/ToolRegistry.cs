@@ -35,8 +35,8 @@ public sealed class ToolRegistry
 }
 
 /// <summary>
-/// Escolhe a ordem dos cérebros. No modo "auto" usa os gratuitos que tiverem chave (Groq, Gemini) e termina no
-/// Ollama local. Serviços pagos (OpenAI, Anthropic) só entram se o usuário os escolher explicitamente.
+/// Escolhe a ordem dos cérebros. No modo "auto" usa os gratuitos que tiverem chave (Groq, Gemma) e termina no
+/// modelo local. Serviços pagos (OpenAI, Anthropic) só entram se o usuário os escolher explicitamente.
 /// </summary>
 public sealed class EngineRouter
 {
@@ -58,6 +58,9 @@ public sealed class EngineRouter
 
     public IChatEngine Local => _engines.First(e => e.IsLocal);
 
+    /// <summary>Há um cérebro na nuvem ligado, mesmo que agora esteja descansando de uma falha.</summary>
+    public bool HasCloud => ResolveChain().Any(e => !e.IsLocal);
+
     public IChatEngine ResolveActive() => ResolveChain()[0];
 
     /// <summary>Cérebros a tentar neste turno, em ordem. Nunca vazia.</summary>
@@ -65,9 +68,10 @@ public sealed class EngineRouter
     {
         var chosen = Find(_settings.Current.ActiveEngine);
         if (chosen != null)
-            return chosen.IsLocal || !_settings.Current.FallbackToLocal ? [chosen] : [chosen, Local];
+            return chosen.IsLocal || !_settings.Current.FallbackToLocal || !Local.IsConfigured ? [chosen] : [chosen, Local];
 
-        var chain = FreeCloudOrder.Select(Find).OfType<IChatEngine>().Where(e => e.IsConfigured).Append(Local).ToList();
+        var chain = FreeCloudOrder.Select(Find).OfType<IChatEngine>().Where(e => e.IsConfigured).ToList();
+        if (Local.IsConfigured || chain.Count == 0) chain.Add(Local); // no celular ele pode não ter sido baixado
         // Quem acabou de falhar (limite atingido, fora do ar) vai para o fim da fila por um tempo.
         return chain.OrderBy(e => _coolingUntil.TryGetValue(e.Id, out var until) && until > DateTime.UtcNow ? 1 : 0).ToList();
     }
@@ -75,7 +79,8 @@ public sealed class EngineRouter
     public void ReportFailure(IChatEngine engine, Exception ex)
     {
         var limited = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
-        _coolingUntil[engine.Id] = DateTime.UtcNow.AddSeconds(limited ? 120 : 30);
+        var offline = ex is HttpRequestException { StatusCode: null }; // sem internet falha na hora: vale tentar logo, ela pode ter voltado
+        _coolingUntil[engine.Id] = DateTime.UtcNow.AddSeconds(limited ? 120 : offline ? 10 : 30);
     }
 
     public IChatEngine? Find(string id) =>

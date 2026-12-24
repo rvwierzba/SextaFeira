@@ -49,7 +49,7 @@ if (isApp) {
   const internet = window.fetch.bind(window);
   window.fetch = async (input, init) => {
     if (typeof input !== 'string' || !input.startsWith('/api/')) return internet(input, init);
-    const { status, body } = await callApp('Api', [init?.method ?? 'GET', input]);
+    const { status, body } = await callApp('Api', [init?.method ?? 'GET', input, typeof init?.body === 'string' ? init.body : '']);
     return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
   };
 }

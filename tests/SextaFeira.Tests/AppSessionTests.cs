@@ -37,6 +37,9 @@ public sealed class AppSessionTests : IDisposable
         public void KeepAwake(bool on) { }
         public void Copy(string text) => Copied = text;
         public void Open(string url) { }
+        public List<PhoneExit> Closed { get; } = [];
+        public IReadOnlyList<PhoneExit> Exits => Closed;
+        public ISystemEar? SystemEar { get; set; }
         public void Install(string package) => throw new InvalidOperationException("não devia instalar");
     }
 
@@ -96,7 +99,7 @@ public sealed class AppSessionTests : IDisposable
             foreach (var f in files) { using var empty = File.Create(Path.Combine(folder, f.FileName)); empty.SetLength(f.Size); }
         }
         File.WriteAllText(Path.Combine(DataPaths.Root, "carregando-voz"), "");
-        _session.Start();
+        _ = _session.StartAsync();
         Assert.Equal("error", Events("appVoice").Single().GetProperty("phase").GetString()); // não tentou carregar sozinho
     }
 
@@ -110,6 +113,31 @@ public sealed class AppSessionTests : IDisposable
         Assert.False(AppSession.OnlyLight("0.4.1"));
         AppSession.BestEarFell("0.4.1");
         Assert.False(AppSession.OnlyLight("0.4.1"));
+    }
+
+    [Fact]
+    public async Task Depois_de_cair_usa_so_o_essencial_e_conta_nas_medidas()
+    {
+        _phone.Closed.Add(new(DateTime.UtcNow.AddDays(-1), "LowMemory", true, 1600)); // de antes desta versão: não conta
+        _ = _session.StartAsync();
+        await Ask(1, "CopyReport");
+        Assert.DoesNotContain("modo leve", _phone.Copied);
+        _phone.Closed.Insert(0, new(DateTime.UtcNow, "LowMemory", true, 1700));
+        _ = _session.StartAsync();
+        await Ask(2, "CopyReport");
+        Assert.Contains("1700 MB", _phone.Copied);
+        Assert.Contains("modo leve", _phone.Copied);
+    }
+
+    [Fact]
+    public async Task A_tela_do_gemma_e_a_mesma_da_web_e_chave_ruim_nao_fica_guardada()
+    {
+        await Ask(1, "Api", "GET", "/api/status", "");
+        var status = Reply(1).GetProperty("data").GetProperty("body");
+        Assert.False(status.GetProperty("cloudBrain").GetBoolean());
+        await Ask(2, "Api", "PUT", "/api/brain/gemma", """{"key":"curta"}""");
+        Assert.Equal(400, Reply(2).GetProperty("data").GetProperty("status").GetInt32());
+        Assert.Contains("chave", Reply(2).GetProperty("data").GetProperty("body").GetProperty("error").GetString());
     }
 
     [Fact]

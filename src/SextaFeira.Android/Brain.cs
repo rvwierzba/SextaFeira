@@ -21,16 +21,20 @@ public sealed class Brain : IDisposable
 
     private readonly IHttpClientFactory _http = Clients();
     private readonly LlamaServerProcess _server, _vectors;
-    private readonly string _build;
     private readonly LocalEmbedder _embedder;
     private readonly HouseRulesStore _rules;
-    private ConversationAgent? _agent;
 
     public PhoneEar Ear { get; } = new();
     /// <summary>O mesmo aprendizado da web: treina neste aparelho, com o que a pessoa fala com ele.</summary>
     public Learner Learner { get; }
     public ExperienceMemory Experience { get; }
     public ErinomeVoice Voice { get; }
+
+    public ConversationAgent Agent { get; }
+    public EngineRouter Router { get; }
+    public BrainSelector Selector { get; }
+    /// <summary>O modelo deste celular: o cérebro inteiro sem a chave do Google, e a reserva com ela.</summary>
+    public SleepingEngine Local { get; }
 
     public static ModelFile Model => ModelFile.Lfm3Brazilian;
     public string ModelFolder { get; }
@@ -53,30 +57,29 @@ public sealed class Brain : IDisposable
         Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
         Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance);
         var executable = Path.Combine(nativeLibraries, "libllama_server_exec.so");
-        _build = $"{new FileInfo(executable) switch { { Exists: true } f => f.Length, _ => 0 }}"; // outro motor, outro formato de leitura guardada
+        var build = $"{new FileInfo(executable) switch { { Exists: true } f => f.Length, _ => 0 }}"; // outro motor, outro formato de leitura guardada
         _server = new LlamaServerProcess(executable, ModelDownloader.PathOf(Model, models), Cores, readings: DataPaths.Readings);
         _vectors = new LlamaServerProcess(executable, ModelDownloader.PathOf(ModelFile.EmbeddingGemma, DataPaths.Models), Cores, ServerRole.Vectors);
         _embedder = new LocalEmbedder((texts, ct) => LocalEmbedder.FromServerAsync(_http, _vectors, texts, ct), NullLogger<LocalEmbedder>.Instance, new VectorCache(DataPaths.Vectors, () => ModelFile.EmbeddingGemma.Name));
         _rules = new HouseRulesStore();
         Learner = new Learner(_embedder, new FileLearningStore(), NullLogger<Learner>.Instance);
         Experience = new ExperienceMemory(_embedder, new FileExperienceStore(), NullLogger<ExperienceMemory>.Instance);
-    }
-
-    public Task DownloadAsync(IProgress<long> progress, CancellationToken ct) => new ModelDownloader(_http).EnsureAsync(Model, ModelFolder, progress, ct);
-
-    public async Task StartAsync(CancellationToken ct)
-    {
-        await _server.StartAsync(_http, ct);
-        var engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey, new Readings(DataPaths.Readings, _build));
-        engine.Measured += s => Measured?.Invoke(s);
+        Local = new SleepingEngine(Model.Name, () => ModelReady, _server, () =>
+        {
+            var engine = new LlamaServerEngine(_http, Model.Name, _server.BaseUrl, _server.ApiKey, new Readings(DataPaths.Readings, build));
+            engine.Measured += s => Measured?.Invoke(s);
+            return engine;
+        }, _http);
+        Router = new EngineRouter([new GeminiEngine(_http, Settings), Local], Settings);
+        Selector = new BrainSelector(Router, Settings);
         var memory = new FileMemoryStore((texts, ct) => LocalEmbedder.FromServerAsync(_http, _vectors, texts, ct), NullLogger<FileMemoryStore>.Instance);
         var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))
-            .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).ToList();
-        _agent = new ConversationAgent(new EngineRouter([engine], Settings), new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
+            .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).Append(Selector.CreateTool()).ToList();
+        Agent = new ConversationAgent(Router, new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
     }
 
-    public ConversationAgent Agent => _agent ?? throw new InvalidOperationException("O modelo ainda não carregou.");
+    public Task DownloadAsync(IProgress<long> progress, CancellationToken ct) => new ModelDownloader(_http).EnsureAsync(Model, ModelFolder, progress, ct);
 
     // ── Voz e ouvido: um download só ──────────────────────────
 
@@ -140,5 +143,8 @@ public sealed class Brain : IDisposable
         return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
     }
 
-    public void Dispose() { _server.Dispose(); _vectors.Dispose(); Voice.Dispose(); Ear.Dispose(); }
+    /// <summary>Tira os vetores da memória; o que ela aprendeu continua guardado.</summary>
+    public void StopLearning() => _vectors.Stop();
+
+    public void Dispose() { Local.Dispose(); _vectors.Dispose(); Voice.Dispose(); Ear.Dispose(); }
 }

@@ -24,6 +24,7 @@ interface Props {
   speaker: Speaker;
   devices: DeviceSummary[];
   deviceName: string;
+  onBrain: () => void;
   onConnect: (serviceId: string) => void;
 }
 
@@ -42,7 +43,7 @@ const ENGINE_KEYS: Record<string, 'Groq' | 'OpenAI' | 'Anthropic' | 'Gemini' | '
   ollama: 'Ollama', groq: 'Groq', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
 };
 
-export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect }) => {
+export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect, onBrain }) => {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [settings, setSettings] = useState<any>(null);
   const [services, setServices] = useState<ServiceInfo[]>([]);
@@ -154,7 +155,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
               <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer', fontSize: '0.85rem' }}>
                 <input type="radio" name="engine" checked={settings.activeEngine === 'auto'} onChange={() => update('activeEngine', 'auto')} />
                 <span>Automático (recomendado)
-                  <div style={{ fontSize: '0.72rem', color: '#7fa8c0' }}>Usa os gratuitos: Groq, depois Gemini, depois o modelo local. Troca sozinha se um atingir o limite. Nunca usa serviço pago.</div>
+                  <div style={{ fontSize: '0.72rem', color: '#7fa8c0' }}>Usa os gratuitos: Groq (se houver chave), depois o Gemma do Google, depois o modelo local. Troca sozinha se um atingir o limite. Nunca usa serviço pago.</div>
                 </span>
               </label>
               {status.engines.map(e => (
@@ -176,6 +177,7 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
             {/* Modelos e chaves */}
             <section className="hud-panel" style={card}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Cpu size={14} color="#00f0ff" /> <strong>Modelos e contas</strong></div>
+              <button style={{ ...button, justifyContent: 'center' }} disabled={!status.canConfigure} onClick={onBrain}>{settings.gemini.apiKey ? 'TROCAR A CHAVE DO GOOGLE' : 'CONECTAR O GEMMA (GRÁTIS)'}</button>
               <span style={label}>Modelo local (Ollama)</span>
               <select style={input} value={settings.ollama.model} onChange={e => update('ollama.model', e.target.value)}>
                 {(status.engines.find(e => e.id === 'ollama')?.models ?? [settings.ollama.model])

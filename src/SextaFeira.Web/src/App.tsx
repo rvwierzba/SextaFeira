@@ -23,6 +23,8 @@ export const App: React.FC = () => {
   const isThinking = a.agentState === 'THINKING' || a.agentState === 'EXECUTING';
   const engineLabel = a.lastLatency ? `${a.lastLatency.engine} · ${a.lastLatency.model}` : 'núcleo local';
 
+  const offerBrain = a.brain && a.askBrain && (!a.brain.cloud || a.changeBrain) && (a.brain.canConfigure || !a.brain.ready) && !logOpen && !settingsOpen && !a.approval && !a.connecting;
+
   return (
     <div className="hud-viewport">
       <HologramCoreCanvas state={a.agentState} level={a.level} />
@@ -36,7 +38,7 @@ export const App: React.FC = () => {
       />
 
       <div className="hud-top-actions">
-        {!isApp && <ModelPicker version={a.settingsVersion} online={a.connection === 'online'} />}
+        <ModelPicker version={a.settingsVersion} online={a.connection === 'online'} />
         <button className="hud-dock-toggle-btn" onClick={() => setLogOpen(o => !o)} aria-label="Conversa" aria-expanded={logOpen} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <MessagesSquare size={13} /> <span className="hud-hide-mobile">CONVERSA</span>
         </button>
@@ -57,7 +59,7 @@ export const App: React.FC = () => {
         <ConversationLog entries={a.log} conversation={a.conversation} onNew={a.newConversation} onOpen={a.openConversation} />
       </div>
 
-      {a.brain && !a.brain.ready && !logOpen && <BrainSetupCard canConfigure={a.brain.canConfigure} onReady={a.refreshBrain} />}
+      {offerBrain && <BrainSetupCard ready={a.brain!.ready} canConfigure={a.brain!.canConfigure} onReady={a.brainConnected} onClose={a.closeBrain} />}
 
       {a.connecting && !a.approval && <ServicesPanel key={a.connecting} focus={a.connecting} programmer={a.programmer} onAct={a.codeAction} onClose={() => a.setConnecting(null)} />}
       {a.programmer && a.programmerOpen && !a.approval && !a.connecting && <ProgrammerCard view={a.programmer} onAct={a.codeAction} onClose={() => a.setProgrammerOpen(false)} />}
@@ -105,12 +107,12 @@ export const App: React.FC = () => {
         onInterrupt={a.interrupt}
       />
 
-      {a.appModel && !settingsOpen && <AppModelCard model={a.appModel} call={a.callApp} />}
-      {a.appVoice && a.askVoice && !settingsOpen && !logOpen && !a.approval && (a.appModel?.phase === 'ready' || a.appModel?.phase === 'reading') && <AppVoiceCard voice={a.appVoice} call={a.callApp} onClose={() => a.setAskVoice(false)} />}
-      {a.appExtra && a.askExtra && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
+      {a.appModel && !settingsOpen && !offerBrain && <AppModelCard model={a.appModel} call={a.callApp} onBrain={a.openBrain} />}
+      {a.appVoice && a.askVoice && !offerBrain && !settingsOpen && !logOpen && !a.approval && (a.appModel?.phase === 'ready' || a.appModel?.phase === 'reading') && <AppVoiceCard voice={a.appVoice} call={a.callApp} onClose={() => a.setAskVoice(false)} />}
+      {a.appExtra && a.askExtra && !offerBrain && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
       {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
-      {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
-        onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
+      {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
+        onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
     </div>
   );
 };

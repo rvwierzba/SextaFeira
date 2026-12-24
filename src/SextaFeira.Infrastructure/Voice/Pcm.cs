@@ -19,6 +19,23 @@ internal static class Pcm
         return pcm;
     }
 
+    /// <summary>Muda a taxa por interpolação, com a média dos vizinhos antes: sem ela, os agudos virariam ruído.</summary>
+    public static byte[] Resample(ReadOnlySpan<byte> pcm, int from, int to)
+    {
+        var input = ToFloat(pcm);
+        if (from == to || input.Length < 3) return pcm.ToArray();
+        var smooth = new float[input.Length];
+        for (var i = 0; i < input.Length; i++) smooth[i] = (input[Math.Max(0, i - 1)] + 2 * input[i] + input[Math.Min(input.Length - 1, i + 1)]) / 4;
+        var output = new float[(int)((long)input.Length * to / from)];
+        for (var i = 0; i < output.Length; i++)
+        {
+            var at = (double)i * from / to;
+            var k = Math.Min((int)at, input.Length - 2);
+            output[i] = (float)(smooth[k] + (smooth[k + 1] - smooth[k]) * (at - k));
+        }
+        return FromFloat(output);
+    }
+
     public static byte[] ToWav(byte[] pcm, int sampleRate)
     {
         using var ms = new MemoryStream(44 + pcm.Length);
