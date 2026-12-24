@@ -3,6 +3,7 @@ import { AgentVisualState } from '../components/3d/HologramCoreCanvas';
 import { pcmToBase64 } from '../lib/micCapture';
 import { VoiceCapture } from '../lib/voiceCapture';
 import { Speaker } from '../lib/speaker';
+import { chooseGoogleVoice, hasGoogleVoice, wantsGoogleVoice } from '../lib/googleVoice';
 import { getDevice } from '../lib/device';
 import { CONNECTED, connectCore, isApp, type Hub } from '../lib/core';
 import type { AppDownload, AppUpdate } from '../components/hud/AppCards';
@@ -121,7 +122,8 @@ export function useAssistant() {
 
     const register = () => hub.invoke('Register', device.id, device.name, device.kind)
       .then(() => hub.invoke('SetMicState', micRef.current?.active ?? false))
-      .then(() => { const key = takeCompanionKey(); return key ? hub.invoke('PairCompanion', key) : undefined; });
+      .then(() => { const key = takeCompanionKey(); return key ? hub.invoke('PairCompanion', key) : undefined; })
+      .then(async () => { if (!isApp && wantsGoogleVoice() && await hasGoogleVoice()) await hub.invoke('UseOwnVoice', true); });
 
     hub.on('state', (s: { state: string; detail: string; deviceId: string }) => {
       if (s.state === 'IDLE') { if (!speakerRef.current?.isSpeaking && !busyRef.current) setAgentState(micRef.current?.active ? 'LISTENING' : 'IDLE'); return; }
@@ -157,9 +159,9 @@ export function useAssistant() {
       setAssistantText(prev => prev + d.text);
     });
 
-    hub.on('assistantAudio', (a: { turnId: string; seq: number; audio: string; targetDeviceId: string }) => {
+    hub.on('assistantAudio', (a: { turnId: string; seq: number; audio?: string; text?: string; language?: string; targetDeviceId: string }) => {
       // Só o dispositivo que fez a pergunta fala; os outros mostram a legenda.
-      if (a.targetDeviceId === device.id) speakerRef.current?.enqueue(a.turnId, a.seq, a.audio);
+      if (a.targetDeviceId === device.id) speakerRef.current?.enqueue(a.turnId, a.seq, a.audio ?? { text: a.text ?? '', language: a.language ?? 'pt' });
     });
 
     hub.on('tool', (t: { name: string; label?: string; phase: string; ok?: boolean; preview?: string; ms?: number; args?: string }) => {
@@ -368,9 +370,12 @@ export function useAssistant() {
   const newConversation = useCallback(() => { hubRef.current?.invoke('NewConversation').catch(() => {}); }, []);
   const openConversation = useCallback((id: string) => { hubRef.current?.invoke('OpenConversation', id).catch(() => {}); }, []);
 
+  /** Só neste navegador. */
+  const setGoogleVoice = useCallback(async (on: boolean) => { chooseGoogleVoice(on); speakerRef.current?.stop(); await hubRef.current?.invoke('UseOwnVoice', on); }, []);
+
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
-    speaker: speakerRef.current!, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, keyToPhone, setKeyToPhone, settingsVersion,
+    speaker: speakerRef.current!, setGoogleVoice, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, keyToPhone, setKeyToPhone, settingsVersion,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
     appModel, appVoice, askVoice, setAskVoice, appExtra, askExtra, setAskExtra, appUpdate, setAppUpdate, callApp,
   };

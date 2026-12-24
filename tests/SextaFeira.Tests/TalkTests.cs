@@ -47,7 +47,7 @@ public sealed class TalkTests : IDisposable
     private sealed class Voice : ITextToSpeech
     {
         public string Status => "";
-        public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default)
+        public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default, string language = "pt")
         {
             var c = Channel.CreateUnbounded<byte[]>();
             c.Writer.TryWrite(Encoding.UTF8.GetBytes(text));
@@ -101,6 +101,17 @@ public sealed class TalkTests : IDisposable
         Assert.Equal(_screens.Of("assistantAudio").Count, done.GetProperty("audioCount").GetInt32());
         Assert.NotEmpty(_screens.Of("assistantAudio"));
         Assert.All(_screens.Of("assistantAudio"), a => Assert.Equal("celular", a.GetProperty("targetDeviceId").GetString()));
+    }
+
+    [Fact]
+    public async Task Navegador_que_fala_com_a_voz_dele_recebe_o_texto()
+    {
+        _talk.UseOwnVoice("tela", true);
+        await _talk.HandleUtteranceAsync("tela", Said("Sexta-feira, por que o mar é azul?"), overSpeaker: false);
+        Assert.Equal(1, (await _screens.WaitAsync("assistantDone")).GetProperty("audioCount").GetInt32());
+        var piece = Assert.Single(_screens.Of("assistantAudio"));
+        Assert.Contains("azul", piece.GetProperty("text").GetString());
+        Assert.False(piece.TryGetProperty("audio", out _));
     }
 
     [Fact]
@@ -172,11 +183,15 @@ public sealed class TalkTests : IDisposable
 
     [Fact] // uma soma digitada errada só aparecia em instalação nova: o arquivo já baixado não é conferido de novo
     public void Todo_modelo_baixado_tem_conferencia_e_endereco_fixo() =>
-        Assert.All(ErinomeVoice.Files.Concat(LightEar.Files).Concat(Parakeet.Files).Append(SextaFeira.Infrastructure.Engines.ModelFile.EmbeddingGemma), f =>
+        Assert.All(ErinomeVoice.Files.Concat(LightEar.Files).Concat(Parakeet.Files).Concat(WorldEar.Files).Concat(WorldVoice.Files).Append(SextaFeira.Infrastructure.Engines.ModelFile.EmbeddingGemma), f =>
         {
             Assert.Matches("^[0-9a-f]{64}$", f.Sha256);
             Assert.Matches("^https://huggingface\\.co/[^/]+/[^/]+/resolve/[0-9a-f]{40}/", f.Url);
         });
 
-    public void Dispose() { DataPaths.Initialize(_before); Directory.Delete(_folder, recursive: true); }
+    public void Dispose()
+    {
+        DataPaths.Initialize(_before);
+        try { Directory.Delete(_folder, recursive: true); } catch (IOException) { } // uma conversa ainda pode estar sendo gravada
+    }
 }

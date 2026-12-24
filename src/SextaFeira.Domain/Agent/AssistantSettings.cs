@@ -63,6 +63,12 @@ public sealed class VoiceSettings
     /// </summary>
     public bool CloudTranscription { get; set; } = false;
 
+    /// <summary>Ouve e fala outras línguas. Baixa mais 800 MB e usa mais memória: no celular começa desligado (nulo = o padrão de cada aparelho).</summary>
+    public bool? OtherLanguages { get; set; }
+
+    /// <summary>Só no aplicativo: falar com a voz do Google que vem no Android. Na web a escolha é de cada navegador.</summary>
+    public bool GoogleVoice { get; set; }
+
     public List<string> WakeWords { get; set; } = ["sexta-feira", "sexta feira", "sexta", "sextafeira", "friday"];
 
     /// <summary>Exige a palavra de ativação para iniciar uma conversa.</summary>

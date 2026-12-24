@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
+import type { Speaker } from '../../lib/speaker';
 import { frameReport } from '../../lib/frames';
 
 /** Algo que o celular baixa uma vez e carrega: o modelo, a voz ou o ouvido grande. */
@@ -98,15 +99,22 @@ export const AppUpdateBar: React.FC<{ update: AppUpdate; call: Call; onClose: ()
   );
 };
 
-interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; }
+interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; otherLanguages: boolean; languagesMissing: number; hearsLanguages: boolean; googleVoice: boolean; }
 
 /** Configurações do aplicativo: só o que existe no celular. */
-export const AppSettings: React.FC<{ call: Call; onClose: () => void; onBrain: () => void }> = ({ call, onClose, onBrain }) => {
+export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () => void; onBrain: () => void }> = ({ call, speaker, onClose, onBrain }) => {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
   useEffect(() => { call('AppInfo').then((i: AppInfo) => { setInfo(i); setName(i.userName); }).catch(e => setNote(String(e.message ?? e))); }, [call]);
   const run = async (work: Promise<string>) => { setNote('Só um instante...'); try { setNote(await work); } catch (e: any) { setNote(e.message ?? String(e)); } };
+  const change = (method: string, value: boolean) => run(call(method, value).then(async (said: string) => { setInfo(await call('AppInfo')); return said; }));
+  const hear = (google: boolean) => run(call('VoiceSample', google).then(({ pieces, message }: { pieces: string[]; message: string }) => {
+    speaker.stop();
+    pieces.forEach((p, i) => speaker.enqueue('teste-voz', i, p));
+    speaker.finishTurn('teste-voz', pieces.length);
+    return message;
+  }));
   return (
     <section className="hud-panel hud-setup-card" aria-labelledby="app-settings-title">
       <button type="button" className="hud-card-close" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
@@ -126,12 +134,24 @@ export const AppSettings: React.FC<{ call: Call; onClose: () => void; onBrain: (
               <button type="button" className="hud-wide-btn" onClick={() => { onClose(); void call('DownloadModel'); }}>Baixar a reserva ({gb(info.backupSize)})</button>
             </>
           )}
+          <p className="hud-setup-note">Minha voz agora é a {info.googleVoice ? 'do Google, que vem no Android' : 'Erinome'}. Ouça as duas antes de escolher.</p>
+          <div className="hud-approval-actions">
+            <button type="button" className="hud-approval-no" onClick={() => void hear(false)}>Ouvir a Erinome</button>
+            <button type="button" className="hud-approval-no" onClick={() => void hear(true)}>Ouvir a do Google</button>
+          </div>
+          <button type="button" className="hud-wide-btn" style={{ marginTop: 10 }} onClick={() => void change('SetGoogleVoice', !info.googleVoice)}>{info.googleVoice ? 'Voltar para a Erinome' : 'Usar a voz do Google'}</button>
+          <p className="hud-setup-note">{info.otherLanguages
+            ? info.hearsLanguages
+              ? 'Ouço e falo português, inglês, espanhol, francês, italiano e alemão. Em português, entendo um pouco menos os nomes.'
+              : 'Respondo em outras línguas se você escrever. O ouvido delas não está carregado: por voz, só português.'
+            : `Posso conversar também em inglês, espanhol, francês, italiano e alemão. Em português, passo a entender um pouco menos os nomes.${info.languagesMissing > 0 ? ` Download de ${mb(info.languagesMissing)}.` : ''}`}</p>
+          <button type="button" className="hud-wide-btn" onClick={() => void change('SetLanguages', !info.otherLanguages)}>{info.otherLanguages ? 'Voltar a ouvir só português' : 'Conversar em outras línguas'}</button>
           <div className="hud-approval-actions">
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CopyReport', frameReport()))}>Copiar medidas</button>
             <button type="button" className="hud-approval-no" onClick={() => void run(call('CheckUpdate'))}>Buscar atualização</button>
           </div>
           <p className="hud-setup-note">
-            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT). Ouvido <a href="https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx" target="_blank" rel="noopener noreferrer">Parakeet TAGARELA</a>. Ouvido leve <a href="https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc" target="_blank" rel="noopener noreferrer">FastConformer</a>, da NVIDIA (CC BY-NC 4.0, uso não comercial). Aprendizado <a href="https://ai.google.dev/gemma/docs/embeddinggemma" target="_blank" rel="noopener noreferrer">EmbeddingGemma</a>, do Google (<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">termos da Gemma</a>). Voz <a href="https://huggingface.co/marcosremar2/pocket-tts-erinome-pt" target="_blank" rel="noopener noreferrer">Erinome</a>.
+            Modelo <a href="https://huggingface.co/fabriciocarraro/LFM3-1.7B-BR" target="_blank" rel="noopener noreferrer">LFM3 1.7B BR</a> (licença LFM Open 1.0). Motor <a href="https://github.com/ggml-org/llama.cpp" target="_blank" rel="noopener noreferrer">llama.cpp</a> (licença MIT). Ouvido <a href="https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx" target="_blank" rel="noopener noreferrer">Parakeet TAGARELA</a>. Ouvido leve <a href="https://huggingface.co/nvidia/stt_pt_fastconformer_hybrid_large_pc" target="_blank" rel="noopener noreferrer">FastConformer</a>, da NVIDIA (CC BY-NC 4.0, uso não comercial). Aprendizado <a href="https://ai.google.dev/gemma/docs/embeddinggemma" target="_blank" rel="noopener noreferrer">EmbeddingGemma</a>, do Google (<a href="https://ai.google.dev/gemma/terms" target="_blank" rel="noopener noreferrer">termos da Gemma</a>). Voz <a href="https://huggingface.co/marcosremar2/pocket-tts-erinome-pt" target="_blank" rel="noopener noreferrer">Erinome</a>. Outras línguas: <a href="https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx" target="_blank" rel="noopener noreferrer">Parakeet v3</a>, da NVIDIA (CC BY 4.0), e <a href="https://huggingface.co/Supertone/supertonic-3" target="_blank" rel="noopener noreferrer">Supertonic 3</a>.
           </p>
         </>
       )}

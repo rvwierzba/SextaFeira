@@ -29,6 +29,7 @@ public sealed class Brain : IDisposable
     public Learner Learner { get; }
     public ExperienceMemory Experience { get; }
     public ErinomeVoice Voice { get; }
+    public WorldVoice World { get; }
 
     public ConversationAgent Agent { get; }
     public EngineRouter Router { get; }
@@ -55,7 +56,8 @@ public sealed class Brain : IDisposable
         DataPaths.Initialize(data);
         Settings = new JsonSettingsStore(NullLogger<JsonSettingsStore>.Instance, box: vault);
         Conversations = new FileConversationStore(NullLogger<FileConversationStore>.Instance);
-        Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance);
+        World = new WorldVoice(_http, NullLogger<WorldVoice>.Instance, () => OtherLanguages);
+        Voice = new ErinomeVoice(_http, NullLogger<ErinomeVoice>.Instance, World);
         var executable = Path.Combine(nativeLibraries, "libllama_server_exec.so");
         var build = $"{new FileInfo(executable) switch { { Exists: true } f => f.Length, _ => 0 }}"; // outro motor, outro formato de leitura guardada
         _server = new LlamaServerProcess(executable, ModelDownloader.PathOf(Model, models), Cores, readings: DataPaths.Readings);
@@ -97,9 +99,15 @@ public sealed class Brain : IDisposable
 
     // ── O que a web tem a mais: ouvido grande e aprendizado ───
 
-    public static long ExtraSize => ModelFile.EmbeddingGemma.Size + Parakeet.Size;
-    public static long ExtraDone => ModelDownloader.Downloaded(ModelFile.EmbeddingGemma, DataPaths.Models) + Parakeet.Downloaded;
-    public static bool BestEarDownloaded => Parakeet.Downloaded == Parakeet.Size;
+    /// <summary>Ouvir e falar outras línguas. Aqui começa desligado: na memória do celular só cabe um ouvido grande, e o brasileiro ouve melhor o português.</summary>
+    public bool OtherLanguages => Settings.Current.Voice.OtherLanguages ?? false;
+    public string BestEar => OtherLanguages ? WorldEar.Folder : Parakeet.Folder;
+    private long EarSize => OtherLanguages ? WorldEar.Size + WorldVoice.Size : Parakeet.Size;
+    private long EarDone => OtherLanguages ? WorldEar.Downloaded + WorldVoice.Downloaded : Parakeet.Downloaded;
+    public long ExtraSize => ModelFile.EmbeddingGemma.Size + EarSize;
+    public long ExtraDone => ModelDownloader.Downloaded(ModelFile.EmbeddingGemma, DataPaths.Models) + EarDone;
+    public long LanguagesMissing => WorldEar.Size + WorldVoice.Size - WorldEar.Downloaded - WorldVoice.Downloaded;
+    public bool BestEarDownloaded => EarDone == EarSize;
     public static bool LearningDownloaded => ModelDownloader.IsReady(ModelFile.EmbeddingGemma, DataPaths.Models);
     public int? VectorsProcess => _vectors.ProcessId;
 
@@ -109,7 +117,14 @@ public sealed class Brain : IDisposable
         var downloader = new ModelDownloader(_http);
         await downloader.EnsureAsync(ModelFile.EmbeddingGemma, DataPaths.Models, new Report(done), ct);
         learningReady();
-        if (!BestEarDownloaded) await downloader.EnsureAllAsync(Parakeet.Files, Parakeet.Folder, new Report(d => done(ModelFile.EmbeddingGemma.Size + d)), ct);
+        var before = ModelFile.EmbeddingGemma.Size;
+        if (OtherLanguages)
+        {
+            if (!ModelDownloader.AllReady(WorldVoice.Files, WorldVoice.Folder)) await downloader.EnsureAllAsync(WorldVoice.Files, WorldVoice.Folder, new Report(d => done(before + d)), ct);
+            before += WorldVoice.Size;
+        }
+        var (files, folder) = OtherLanguages ? (WorldEar.Files, WorldEar.Folder) : (Parakeet.Files, Parakeet.Folder);
+        if (!Parakeet.IsPrepared(folder)) await downloader.EnsureAllAsync(files, folder, new Report(d => done(before + d)), ct);
     }
 
     /// <summary>Liga os vetores, se preciso, e prepara o que ela já aprendeu. Falso se ainda não deu.</summary>
@@ -146,5 +161,5 @@ public sealed class Brain : IDisposable
     /// <summary>Tira os vetores da memória; o que ela aprendeu continua guardado.</summary>
     public void StopLearning() => _vectors.Stop();
 
-    public void Dispose() { Local.Dispose(); _vectors.Dispose(); Voice.Dispose(); Ear.Dispose(); }
+    public void Dispose() { Local.Dispose(); _vectors.Dispose(); Voice.Dispose(); World.Dispose(); Ear.Dispose(); }
 }

@@ -24,8 +24,8 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
 
     public bool IsReady => _ear != null;
     public bool IsFast { get; private set; }
-    /// <summary>Está usando o mesmo ouvido da web.</summary>
-    public bool IsBest { get; private set; }
+    /// <summary>A pasta do ouvido grande em uso; nula com o leve.</summary>
+    public string? Best { get; private set; }
     public string Status { get; private set; } = "carregando";
     /// <summary>Quanto leva para ouvir 4 segundos de som neste aparelho.</summary>
     public double SecondsForFour { get; private set; }
@@ -34,13 +34,13 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
     public bool IsSystem => _system != null;
 
     /// <summary>Passa a usar o reconhecimento do Android, que já passou na prova. O leve continua pronto para quando ele falhar.</summary>
-    public void UseSystem(ISystemEar ear) => (_system, IsFast) = (ear, false); // a legenda provisória fica de fora: ele ouve uma coisa por vez
+    public void UseSystem(ISystemEar? ear) => (_system, IsFast) = (ear, ear == null && SecondsForFour < FastEnough); // a legenda provisória fica de fora: ele ouve uma coisa por vez
 
     /// <summary>Carrega o ouvido leve, já baixado.</summary>
     public void LoadLight()
     {
         var light = TransducerEar.Load(LightEar.Folder);
-        Use(new((s, _) => TransducerEar.Decode(light, s), light), best: false, limit: double.MaxValue);
+        Use(new((s, _) => TransducerEar.Decode(light, s), light), best: null, limit: double.MaxValue);
     }
 
     /// <summary>Carrega o ouvido da web, já baixado. Falso se é lento demais aqui; o que estava em uso continua.</summary>
@@ -48,10 +48,10 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
     {
         Parakeet.Prepare(folder);
         var best = new Parakeet(folder, lean: true);
-        return Use(new(best.Listen, best), best: true, limit: TooSlow);
+        return Use(new(best.Listen, best), best: folder, limit: TooSlow);
     }
 
-    private bool Use(Ear ear, bool best, double limit)
+    private bool Use(Ear ear, string? best, double limit)
     {
         var watch = Stopwatch.StartNew();
         ear.Listen(new float[4 * 16000], default);
@@ -61,7 +61,7 @@ public sealed class PhoneEar : ISpeechToText, IDisposable
         try
         {
             _ear?.Model.Dispose();
-            (_ear, IsBest, SecondsForFour, IsFast, Status) = (ear, best, seconds, seconds < FastEnough, "pronto");
+            (_ear, Best, SecondsForFour, IsFast, Status) = (ear, best, seconds, seconds < FastEnough, "pronto");
         }
         finally { _lock.Release(); }
         return true;

@@ -11,10 +11,11 @@ namespace SextaFeira.Infrastructure.Voice;
 
 /// <summary>
 /// A voz da Sexta-feira: Erinome, feminina, brasileira, gerada no próprio aparelho e igual em todos os aparelhos.
-/// É a única, por decisão do usuário. Não crie voz reserva: a reserva era de onde vinha o sotaque de Portugal.
+/// É a única em português, por decisão do usuário; nas outras línguas, que ela não sabe, fala a <see cref="WorldVoice"/>. Não crie voz reserva: a reserva era de onde vinha o sotaque de Portugal.
 /// Se esta falhar, aparece só a legenda.
 /// </summary>
-public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> logger) : ITextToSpeech, IHostedService, IDisposable
+/// <param name="world">Fala as outras línguas. Sem ela, em outra língua fica só a legenda.</param>
+public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> logger, WorldVoice? world = null) : ITextToSpeech, IHostedService, IDisposable
 {
     // Versão fixa e conferida por SHA-256: o arquivo não muda sem alguém decidir.
     private const string Source = "https://huggingface.co/marcosremar2/pocket-tts-erinome-pt/resolve/d7b86bad86a10b2d806adf4946ebd93debdb7543/onnx/";
@@ -91,8 +92,9 @@ public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> 
         logger.LogInformation("Voz pronta: Erinome.");
     }
 
-    public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default)
+    public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default, string language = SpokenLanguage.Portuguese)
     {
+        if (!SpokenLanguage.IsPortuguese(language) && world != null) return world.Speak(text, language, ct);
         var output = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true, SingleWriter = true });
         // Ainda baixando ou carregando: não segura a resposta, vai só a legenda.
         if (_tts is not { } tts || !Regex.IsMatch(text, @"[\p{L}\p{N}]")) { output.Writer.Complete(); return output.Reader; }

@@ -36,6 +36,32 @@ internal static class Pcm
         return FromFloat(output);
     }
 
+    /// <summary>Refaz o cabeçalho no tamanho que a tela espera: cada aparelho escreve o seu. Nulo se não é som de 16 bits, um canal.</summary>
+    public static byte[]? PlainWav(byte[] file)
+    {
+        if (file.Length < 44 || !file.AsSpan(0, 4).SequenceEqual("RIFF"u8)) return null;
+        var rate = 0;
+        for (var at = 12; at + 8 <= file.Length;)
+        {
+            var name = file.AsSpan(at, 4);
+            var size = BitConverter.ToInt32(file, at + 4);
+            var start = at + 8;
+            if (name.SequenceEqual("fmt "u8) && size >= 16 && start + 16 <= file.Length)
+            {
+                if (BitConverter.ToInt16(file, start + 2) != 1 || BitConverter.ToInt16(file, start + 14) != 16) return null;
+                rate = BitConverter.ToInt32(file, start + 4);
+            }
+            if (name.SequenceEqual("data"u8))
+            {
+                var length = (size > 0 ? Math.Min(size, file.Length - start) : file.Length - start) & ~1;
+                return rate > 0 && length > 0 ? ToWav(file[start..(start + length)], rate) : null;
+            }
+            if (size < 0) return null;
+            at = start + size + (size & 1);
+        }
+        return null;
+    }
+
     public static byte[] ToWav(byte[] pcm, int sampleRate)
     {
         using var ms = new MemoryStream(44 + pcm.Length);

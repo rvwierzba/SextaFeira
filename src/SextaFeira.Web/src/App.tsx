@@ -113,7 +113,7 @@ export const App: React.FC = () => {
       {a.appVoice && a.askVoice && !offerBrain && !settingsOpen && !logOpen && !a.approval && (a.appModel?.phase === 'ready' || a.appModel?.phase === 'reading') && <AppVoiceCard voice={a.appVoice} call={a.callApp} onClose={() => a.setAskVoice(false)} />}
       {a.appExtra && a.askExtra && !offerBrain && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
       {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
-      {isApp ? settingsOpen && <AppSettings call={a.callApp} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} devices={a.devices} deviceName={a.device.name}
+      {isApp ? settingsOpen && <AppSettings call={a.callApp} speaker={a.speaker} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} setGoogleVoice={a.setGoogleVoice} devices={a.devices} deviceName={a.device.name}
         onPhone={() => { setSettingsOpen(false); a.setKeyToPhone(true); }} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
     </div>
   );

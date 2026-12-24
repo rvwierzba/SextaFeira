@@ -40,6 +40,7 @@ public sealed class AppSessionTests : IDisposable
         public List<PhoneExit> Closed { get; } = [];
         public IReadOnlyList<PhoneExit> Exits => Closed;
         public ISystemEar? SystemEar { get; set; }
+        public ISystemVoice? SystemVoice => null;
         public void Install(string package) => throw new InvalidOperationException("não devia instalar");
     }
 

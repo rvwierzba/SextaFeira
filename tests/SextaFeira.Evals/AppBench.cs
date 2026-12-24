@@ -44,6 +44,7 @@ internal static class AppBench
         public void Open(string url) => Console.WriteLine($"abriria {url}");
         public IReadOnlyList<PhoneExit> Exits => [];
         public SextaFeira.Infrastructure.Voice.ISystemEar? SystemEar => null;
+        public SextaFeira.Infrastructure.Voice.ISystemVoice? SystemVoice => null;
         public void Install(string package) => Console.WriteLine($"instalaria {package} ({new FileInfo(package).Length} bytes)");
     }
 

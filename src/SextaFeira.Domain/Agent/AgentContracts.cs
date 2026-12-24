@@ -250,5 +250,5 @@ public interface ITextToSpeech
 {
     string Status { get; }
     /// <summary>Começa a gerar a fala na hora e entrega em pedaços WAV, na ordem. Sem voz disponível, termina vazio: fica a legenda.</summary>
-    System.Threading.Channels.ChannelReader<byte[]> Speak(string text, CancellationToken ct = default);
+    System.Threading.Channels.ChannelReader<byte[]> Speak(string text, CancellationToken ct = default, string language = "pt");
 }

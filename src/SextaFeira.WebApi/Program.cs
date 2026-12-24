@@ -116,6 +116,7 @@ builder.Services.AddSingleton<ParakeetSpeechToText>();
 builder.Services.AddSingleton<ISpeechToText>(sp => sp.GetRequiredService<ParakeetSpeechToText>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ParakeetSpeechToText>());
 builder.Services.AddSingleton<CloudTranscriber>();
+builder.Services.AddSingleton(sp => new WorldVoice(sp.GetRequiredService<IHttpClientFactory>(), sp.GetRequiredService<ILogger<WorldVoice>>(), () => sp.GetRequiredService<ISettingsStore>().Current.Voice.OtherLanguages ?? true));
 builder.Services.AddSingleton<ErinomeVoice>();
 builder.Services.AddSingleton<ITextToSpeech>(sp => sp.GetRequiredService<ErinomeVoice>());
 builder.Services.AddHostedService(sp => sp.GetRequiredService<ErinomeVoice>());

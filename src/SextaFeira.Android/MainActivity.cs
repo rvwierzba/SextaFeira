@@ -36,6 +36,7 @@ public sealed class MainActivity : Activity, IPhone
         var files = FilesDir!.AbsolutePath; // pasta interna: só o aplicativo lê, e o modelo carrega mais rápido
         var programs = ApplicationInfo!.NativeLibraryDir!;
         SystemEar = new AndroidEar(ApplicationContext!);
+        SystemVoice = new AndroidVoice(ApplicationContext!);
         // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
         _session = Task.Run(() =>
         {
@@ -195,6 +196,7 @@ public sealed class MainActivity : Activity, IPhone
     public long FreeDisk => new StatFs(FilesDir!.AbsolutePath).AvailableBytes;
 
     public ISystemEar? SystemEar { get; private set; }
+    public ISystemVoice? SystemVoice { get; private set; }
 
     public IReadOnlyList<PhoneExit> Exits
     {

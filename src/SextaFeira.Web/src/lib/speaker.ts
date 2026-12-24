@@ -1,10 +1,13 @@
 /**
  * Fala da assistente neste dispositivo.
  * Emenda os pedaços de áudio que chegam do servidor, sem intervalo entre eles, para ela começar a falar antes de a
- * frase ficar pronta. Só existe a voz do servidor: sem áudio fica a legenda, nunca uma voz do navegador.
+ * frase ficar pronta. Sem áudio fica a legenda. Só fala com a voz do Google se a pessoa a escolheu (googleVoice.ts).
  */
+import { sayWithGoogle, stopGoogleVoice } from './googleVoice';
 
-interface QueueItem { seq: number; audioBase64: string; }
+/** Som pronto, ou o texto para o navegador falar. */
+export type Piece = string | { text: string; language: string };
+interface QueueItem { seq: number; piece: Piece; }
 
 export interface SpeakerOptions {
   onSpeakingChange: (speaking: boolean) => void;
@@ -25,6 +28,8 @@ export class Speaker {
   private context: AudioContext | null = null;
   private readonly sources = new Set<AudioBufferSourceNode>();
   private playUntil = 0;
+  private saying = 0; // frases na voz do navegador
+  private round = 0; // cada parada invalida os avisos das frases antigas
   private guard: number | null = null;
   private endedAt = 0;
   private levelTimer: number | null = null;
@@ -42,7 +47,7 @@ export class Speaker {
     if (this.context.state !== 'running') this.context.resume().catch(() => {});
   }
 
-  enqueue(turnId: string, seq: number, audioBase64: string) {
+  enqueue(turnId: string, seq: number, piece: Piece) {
     if (this.muted) return;
     if (this.turnId !== turnId) {
       this.stop();
@@ -50,7 +55,7 @@ export class Speaker {
       this.turnDone = false;
       this.expected = 0;
     }
-    this.queue.push({ seq, audioBase64 });
+    this.queue.push({ seq, piece });
     this.queue.sort((a, b) => a.seq - b.seq);
     this.pump();
   }
@@ -79,8 +84,15 @@ export class Speaker {
     while (this.queue[0]?.seq === this.nextSeq) {
       const item = this.queue.shift()!;
       this.nextSeq++;
+      if (typeof item.piece !== 'string') {
+        const round = this.round;
+        this.saying++;
+        this.setPlaying(true);
+        sayWithGoogle(item.piece.text, item.piece.language, () => { if (round === this.round && --this.saying === 0) this.finished(); });
+        continue;
+      }
       const source = context.createBufferSource();
-      source.buffer = decode(context, item.audioBase64);
+      source.buffer = decode(context, item.piece);
       source.connect(context.destination);
       // Logo depois do pedaço anterior; se ele já acabou (computador ocupado), quase agora.
       const at = this.playUntil > context.currentTime ? this.playUntil : context.currentTime + LEAD;
@@ -107,6 +119,8 @@ export class Speaker {
     if (this.guard) { clearTimeout(this.guard); this.guard = null; }
     for (const s of this.sources) { s.onended = null; s.stop(); s.disconnect(); }
     this.sources.clear();
+    if (this.saying > 0) { this.saying = 0; stopGoogleVoice(); }
+    this.round++;
     this.playUntil = 0;
     this.setPlaying(false);
   }

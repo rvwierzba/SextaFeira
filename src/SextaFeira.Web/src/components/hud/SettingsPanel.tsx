@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { X, RefreshCw, Save, Cpu, Cloud, Mic, Plug, Smartphone, Brain } from 'lucide-react';
 import { Speaker } from '../../lib/speaker';
+import { hasGoogleVoice, wantsGoogleVoice } from '../../lib/googleVoice';
 import { renameDevice } from '../../lib/device';
 import type { ServiceInfo } from './ServicesPanel';
 import type { DeviceSummary } from '../../hooks/useAssistant';
@@ -22,6 +23,7 @@ interface Props {
   open: boolean;
   onClose: () => void;
   speaker: Speaker;
+  setGoogleVoice: (on: boolean) => Promise<void>;
   devices: DeviceSummary[];
   deviceName: string;
   onBrain: () => void;
@@ -44,7 +46,7 @@ const ENGINE_KEYS: Record<string, 'Groq' | 'OpenAI' | 'Anthropic' | 'Gemini' | '
   ollama: 'Ollama', groq: 'Groq', openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini',
 };
 
-export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices, deviceName, onConnect, onBrain, onPhone }) => {
+export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, setGoogleVoice, devices, deviceName, onConnect, onBrain, onPhone }) => {
   const [status, setStatus] = useState<SystemStatus | null>(null);
   const [settings, setSettings] = useState<any>(null);
   const [services, setServices] = useState<ServiceInfo[]>([]);
@@ -55,6 +57,10 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
 
 
   const [models, setModels] = useState<Record<string, string[]>>({}); // opções de cada serviço com chave
+
+  const [google, setGoogle] = useState({ has: false, on: wantsGoogleVoice() });
+  useEffect(() => { if (open) void hasGoogleVoice().then(has => setGoogle(g => ({ ...g, has }))); }, [open]);
+  const chooseVoice = async (on: boolean) => { await setGoogleVoice(on); setGoogle(g => ({ ...g, on })); };
 
   const refresh = useCallback(async () => {
     try {
@@ -120,10 +126,11 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
     } catch (e) { setMessage(`Não consegui testar: ${e}`); }
   };
 
-  const testVoice = async () => {
+  const testVoice = async (byGoogle: boolean) => {
     speaker.unlock();
     speaker.stop();
     const text = 'Oi! Eu sou a Sexta-Feira. É assim que eu falo.';
+    if (byGoogle) { speaker.enqueue('teste-voz', 0, { text, language: 'pt' }); speaker.finishTurn('teste-voz', 1); return; }
     const parts: string[] | null = await fetch(`/api/tts?text=${encodeURIComponent(text)}`).then(r => (r.ok ? r.json() : null)).catch(() => null);
     if (!parts) { setMessage('A voz ainda não está pronta.'); return; }
     parts.forEach((p, i) => speaker.enqueue('teste-voz', i, p));
@@ -227,8 +234,20 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, devices
                 <input type="checkbox" checked={settings.voice.cloudTranscription} onChange={e => update('voice.cloudTranscription', e.target.checked)} />
                 <span>Transcrição de alta precisão na Groq (grátis, precisa da chave). Envia para a nuvem só o áudio das falas dirigidas a ela.</span>
               </label>
-              <span style={label}>Voz dela: Erinome ({status.tts.status})</span>
-              <button style={button} onClick={testVoice}>TESTAR VOZ</button>
+              <label style={{ display: 'flex', gap: 8, fontSize: '0.8rem' }}>
+                <input type="checkbox" checked={settings.voice.otherLanguages ?? true} onChange={e => update('voice.otherLanguages', e.target.checked)} />
+                <span>Conversar também em inglês, espanhol, francês, italiano e alemão. Baixa 800 MB uma vez e usa mais memória.</span>
+              </label>
+              <span style={label}>Voz dela, neste navegador</span>
+              {[false, true].map(g => (
+                <div key={String(g)} style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: '0.8rem', opacity: g && !google.has ? 0.6 : 1 }}>
+                  <label style={{ display: 'flex', gap: 8, flex: 1 }}>
+                    <input type="radio" name="voz" checked={(google.on && google.has) === g} disabled={g && !google.has} onChange={() => void chooseVoice(g)} />
+                    <span>{g ? google.has ? 'Google (o Chrome manda para o Google o texto que ela fala)' : 'Google (só existe no Chrome)' : `Erinome (${status.tts.status})`}</span>
+                  </label>
+                  <button style={button} disabled={g && !google.has} onClick={() => void testVoice(g)}>OUVIR</button>
+                </div>
+              ))}
             </section>
 
             {/* Dispositivos */}

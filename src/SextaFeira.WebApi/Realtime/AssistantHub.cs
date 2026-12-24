@@ -58,6 +58,9 @@ public sealed class AssistantHub : Hub
         _ = Task.Run(() => _session.HandleUtteranceAsync(connectionId, pcm, overSpeaker: false, paused: true));
     }
 
+    /// <summary>A pessoa escolheu a voz do Google neste navegador: ele recebe o texto das frases e fala.</summary>
+    public void UseOwnVoice(bool on) => _session.UseOwnVoice(Context.ConnectionId, on);
+
     public void SpeechStarted() => _session.SpeechStarted(Context.ConnectionId);
 
     /// <summary>O que foi dito até agora, com a pessoa ainda falando. Só alimenta a legenda; nada é decidido com isso.</summary>

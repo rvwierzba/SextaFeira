@@ -1,5 +1,13 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.6.0] - 2026-12-24
+
+**Novo (web e aplicativo)**
+- Ela conversa em inglês, espanhol, francês, italiano e alemão: responde na língua em que você falar ou escrever, e volta para o português quando você voltar. Nessas línguas a voz é a Supertonic 3; em português continua a Erinome.
+- Na web, dois ouvidos escutam a mesma fala e vale o melhor para cada língua. Custa uns 0,14 s a mais por fala e um download de 800 MB; dá para desligar nas configurações.
+- No aplicativo é preciso ligar em Configurações, "Conversar em outras línguas". Na memória do celular só cabe um dos ouvidos, e o de várias línguas entende um pouco menos os nomes em português.
+- A voz do Google como opção, com botão para ouvir antes de escolher: a do Android no aplicativo, sem mandar o texto para fora do celular, e a do Chrome na web. O padrão continua a Erinome.
+
 ## [Android 0.5.1] - 2026-12-24
 
 **Novo (web e aplicativo)**

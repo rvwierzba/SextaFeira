@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
 using SextaFeira.Infrastructure.Realtime;
@@ -33,6 +34,8 @@ public interface IPhone
     IReadOnlyList<PhoneExit> Exits { get; }
     /// <summary>O reconhecimento de fala do aparelho. Nulo se não há.</summary>
     ISystemEar? SystemEar { get; }
+    /// <summary>A voz do aparelho. Nula se não há.</summary>
+    ISystemVoice? SystemVoice { get; }
 }
 
 /// <summary>
@@ -58,7 +61,7 @@ public sealed class AppSession : IScreens, IDisposable
     private long _asked;
     private TimeSpan? _spoke; // da fala entendida ao primeiro som da resposta
     private AppModelState _speech = new("missing", 0, Brain.SpeechSize, 0, null);
-    private AppModelState _extra = new("none", 0, Brain.ExtraSize, 0, null);
+    private AppModelState _extra = new("none", 0, 0, 0, null);
     private AppModelState _model = new("loading", 0, Brain.Model.Size, 0, null);
     private AppUpdateState _update = new("none", "", 0, 0, null, null);
     private AppRelease? _release;
@@ -74,7 +77,7 @@ public sealed class AppSession : IScreens, IDisposable
     public AppSession(Brain brain, IPhone phone, Action<string> send)
     {
         (_brain, _phone, _send) = (brain, phone, send);
-        _talk = new(this, () => brain.Agent, brain.Ear, brain.Voice, brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
+        _talk = new(this, () => brain.Agent, brain.Ear, new ChosenVoice(brain.Voice, () => brain.Settings.Current.Voice.GoogleVoice ? phone.SystemVoice : null), brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
             open: (_, page) => { phone.Open(page.Url); return Task.FromResult(true); }, resumeLast: false);
         brain.Settings.Changed += changed => { Emit("settingsChanged", null); _ = Task.Run(FollowSettingsAsync); };
         _brain.Measured += s => { lock (_speeds) _speeds.Add(s); };
@@ -154,13 +157,48 @@ public sealed class AppSession : IScreens, IDisposable
     {
         if (Brain.SpeechDownloaded && _brain.Ear.IsReady)
         {
-            await TrySystemEarAsync();
+            if (!_brain.OtherLanguages) await TrySystemEarAsync(); // o do Android só ouve português
             if (!_brain.Ear.IsSystem) await Task.Run(LoadBestEar);
         }
-        var all = Brain.BestEarDownloaded && Brain.LearningDownloaded;
+        var all = _brain.BestEarDownloaded && Brain.LearningDownloaded;
         // Só oferece o que vai conseguir usar: antes, pedia 951 MB para depois não caber.
         Extra(all ? "ready" : !_light && _speech.Phase == "ready" && _phone.FreeMemoryMb >= MemoryForBestEarMb ? "missing" : "none");
     }
+
+    private string MissingVoice() => _phone.SystemVoice?.OpenInstaller() == true
+        ? "Falta baixar a voz do Google em português. Abri a tela do Android: escolha português do Brasil, baixe e tente de novo."
+        : "Este celular não tem a voz do Google.";
+    private const string Sample = "Oi! Eu sou a Sexta-feira. É assim que eu falo.";
+    private async Task<List<string>> SampleAsync(bool google)
+    {
+        if (google) return _phone.SystemVoice is { } v && await v.SpeakAsync(Sample, SpokenLanguage.Portuguese, _life.Token) is { } file && Pcm.PlainWav(file) is { } wav ? [Convert.ToBase64String(wav)] : [];
+        var pieces = new List<string>();
+        await foreach (var piece in _brain.Voice.Speak(Sample, _life.Token).ReadAllAsync(_life.Token)) pieces.Add(Convert.ToBase64String(piece));
+        return pieces;
+    }
+
+    /// <summary>Liga ou desliga as outras línguas: baixa o que falta e troca o ouvido grande.</summary>
+    private async Task<string> SetLanguagesAsync(bool on)
+    {
+        if (_busyExtra == 1) return "Espere o download terminar.";
+        if (on && _phone.FreeMemoryMb is > 0 and < MemoryForBestEarMb) return "Agora não cabe na memória. Feche outros aplicativos e tente de novo.";
+        var settings = JsonSettingsStore.Clone(_brain.Settings.Current);
+        settings.Voice.OtherLanguages = on;
+        await _brain.Settings.SaveAsync(settings, _life.Token);
+        _brain.Ear.UseSystem(null);
+        _askedSystemEar = false;
+        File.Delete(LightOnly); // é outro ouvido: vale tentar, mesmo que o anterior não tenha servido
+        if (on && !_brain.BestEarDownloaded)
+        {
+            _ = Task.Run(async () => { await DownloadExtraAsync(); if (_brain.OtherLanguages && _brain.BestEarDownloaded) Emit("notice", LanguagesNow); });
+            return "Baixando as outras línguas. Aviso quando terminar.";
+        }
+        await LoadExtrasAsync();
+        return on ? LanguagesNow : "Voltei a ouvir só português.";
+    }
+
+    private bool HearsLanguages => _brain.Ear.Best == WorldEar.Folder;
+    private string LanguagesNow => HearsLanguages ? "Pronto. Pode falar comigo em outras línguas." : "Este celular não aguentou o ouvido novo. Em outras línguas, escreva: eu respondo falando.";
 
     private bool _askedSystemEar;
 
@@ -236,12 +274,21 @@ public sealed class AppSession : IScreens, IDisposable
             case "DownloadUpdate": _ = Task.Run(DownloadUpdateAsync); return null;
             case "InstallUpdate": InstallUpdate(); return null;
             case "CopyReport": _phone.Copy($"{Report()}{(arg(0) is { Length: > 0 and < 300 } screen ? $"tela: {screen}\n" : "")}"); return "Medidas copiadas. As conversas não vão junto.";
-            case "AppInfo": return new { version = _phone.Version, model = _brain.Router.ResolveActive().CurrentModel, cloud = Cloud, backup = _brain.ModelReady, backupSize = Brain.Model.Size, userName = _brain.Settings.Current.UserName };
+            case "AppInfo": return new { version = _phone.Version, model = _brain.Router.ResolveActive().CurrentModel, cloud = Cloud, backup = _brain.ModelReady, backupSize = Brain.Model.Size, userName = _brain.Settings.Current.UserName, otherLanguages = _brain.OtherLanguages, languagesMissing = _brain.LanguagesMissing, hearsLanguages = HearsLanguages, googleVoice = _brain.Settings.Current.Voice.GoogleVoice };
             case "SaveName":
                 var settings = JsonSettingsStore.Clone(_brain.Settings.Current);
                 settings.UserName = arg(0).Trim() is { Length: <= 40 } name ? name : arg(0).Trim()[..40];
                 await _brain.Settings.SaveAsync(settings, _life.Token);
                 return "Salvo.";
+            case "VoiceSample": return await SampleAsync(google: arg(0) == "True") is { Count: > 0 } heard ? new { pieces = heard, message = "É assim que eu falo." } : new { pieces = new List<string>(), message = arg(0) == "True" ? MissingVoice() : "A voz ainda não está pronta." };
+            case "SetGoogleVoice":
+                var google = arg(0) == "True";
+                if (google && (await SampleAsync(google: true)).Count == 0) return MissingVoice();
+                var chosen = JsonSettingsStore.Clone(_brain.Settings.Current);
+                chosen.Voice.GoogleVoice = google;
+                await _brain.Settings.SaveAsync(chosen, _life.Token);
+                return google ? "Pronto. Agora falo com a voz do Google." : "Pronto. Voltei para a Erinome.";
+            case "SetLanguages": return await SetLanguagesAsync(arg(0) == "True");
             case "Api": return await ApiAsync(arg(0), arg(1), arg(2));
             default: return null; // o que é só da web: ajudante, localização do navegador
         }
@@ -344,14 +391,14 @@ public sealed class AppSession : IScreens, IDisposable
     }
 
     private void Extra(string phase, string? message = null, long? done = null, double speed = 0) =>
-        Emit("appExtra", _extra = new(phase, done ?? Brain.ExtraDone, Brain.ExtraSize, speed, message));
+        Emit("appExtra", _extra = new(phase, done ?? _brain.ExtraDone, _brain.ExtraSize, speed, message));
 
     private async Task DownloadExtraAsync()
     {
         if (Interlocked.Exchange(ref _busyExtra, 1) == 1) return;
         try
         {
-            var missing = Brain.ExtraSize - Brain.ExtraDone;
+            var missing = _brain.ExtraSize - _brain.ExtraDone;
             if (_phone.FreeDisk < missing + 300_000_000) { Extra("missing", $"Falta espaço: libere {(missing + 300_000_000 - _phone.FreeDisk) / 1e9:0.0} GB."); return; }
             Awake(download: +1);
             try
@@ -392,14 +439,15 @@ public sealed class AppSession : IScreens, IDisposable
     /// <summary>Troca o ouvido leve pelo da web, se couber. O leve continua valendo enquanto isso, e se não der certo.</summary>
     private void LoadBestEar()
     {
-        if (!Brain.BestEarDownloaded || OnlyLight(_phone.Version) || _brain.Ear.IsBest) return;
+        if (!_brain.BestEarDownloaded || OnlyLight(_phone.Version) || _brain.Ear.Best == _brain.BestEar) return;
         if (!Fits(MemoryForBestEarMb, "ouvido grande")) return;
         var free = _phone.FreeMemoryMb;
         File.WriteAllText(LoadingSpeech, "melhor");
         try
         {
+            if (_brain.Ear.Best != null) _brain.Ear.LoadLight(); // dois ouvidos grandes ao mesmo tempo não cabem
             var watch = Stopwatch.StartNew();
-            var fits = _brain.Ear.LoadBest(Parakeet.Folder);
+            var fits = _brain.Ear.LoadBest(_brain.BestEar);
             _report.AppendLine($"ouvido grande: {Seconds(watch.Elapsed)} para carregar, {(fits ? $"{_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s" : "lento demais, fiquei com o leve")}; memória livre: {free} MB antes, {_phone.FreeMemoryMb} MB depois");
             if (fits) File.Delete(LightOnly);
             else File.WriteAllText(LightOnly, _phone.Version);

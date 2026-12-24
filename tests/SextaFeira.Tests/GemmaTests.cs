@@ -199,7 +199,7 @@ public class GemmaTests
     private sealed class Voice : ITextToSpeech
     {
         public string Status => "";
-        public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default)
+        public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default, string language = "pt")
         {
             var c = Channel.CreateUnbounded<byte[]>();
             c.Writer.TryWrite(Pcm.ToWav(new byte[48000], 24000)); c.Writer.Complete();

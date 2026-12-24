@@ -119,14 +119,16 @@ public static class SpeechText
     private static readonly Regex Emoji = new(@"[☀-➿]|[\uD83C-\uDBFF][\uDC00-\uDFFF]", RegexOptions.Compiled);
     private static readonly Regex Spaces = new(@"\s+", RegexOptions.Compiled);
 
-    public static string Clean(string text)
+    /// <param name="numbers">Escreve os números por extenso, em português. Em outra língua, a voz de lá sabe ler.</param>
+    public static string Clean(string text, bool numbers = true)
     {
         var t = CodeBlock.Replace(text, " ");
         t = Link.Replace(t, "$1");
-        t = Url.Replace(t, "o link");
+        t = Url.Replace(t, numbers ? "o link" : "link");
         t = Bullet.Replace(t, "");
         t = Markdown.Replace(t, "");
         t = Emoji.Replace(t, "");
-        return SpokenNumbers.Expand(Spaces.Replace(t, " ").Trim());
+        t = Spaces.Replace(t, " ").Trim();
+        return numbers ? SpokenNumbers.Expand(t) : t;
     }
 }

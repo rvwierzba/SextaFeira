@@ -16,8 +16,11 @@
   <!-- Só o próprio aplicativo tem: protege a resposta da instalação nos Androids antigos. -->
   <permission android:name="br.com.sextafeira.app.INTERNO" android:protectionLevel="signature" />
   <uses-permission android:name="br.com.sextafeira.app.INTERNO" />
-  <!-- Para enxergar o reconhecimento de fala do próprio Android. -->
-  <queries><intent><action android:name="android.speech.RecognitionService" /></intent></queries>
+  <!-- Para enxergar o reconhecimento de fala e a voz do próprio Android. -->
+  <queries>
+    <intent><action android:name="android.speech.RecognitionService" /></intent>
+    <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+  </queries>
   <!-- extractNativeLibs: o Android só deixa rodar programas que estão na pasta de bibliotecas do aplicativo. -->
   <application android:label="Sexta-feira" android:icon="@mipmap/icone" android:theme="@style/Tema"
                android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false" />

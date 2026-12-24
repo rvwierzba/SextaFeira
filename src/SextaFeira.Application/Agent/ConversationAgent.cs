@@ -12,7 +12,7 @@ namespace SextaFeira.Application.Agent;
 public abstract record AgentEvent;
 public sealed record AgentStatus(string State, string Detail) : AgentEvent;          // THINKING, EXECUTING
 public sealed record AgentTextDelta(string Text) : AgentEvent;
-public sealed record AgentSentence(string Text) : AgentEvent;                        // frase pronta para TTS
+public sealed record AgentSentence(string Text, string Language = SpokenLanguage.Portuguese) : AgentEvent;                        // frase pronta para TTS
 /// <summary>Uma página para abrir no aparelho de quem pediu: cada um abre do seu jeito. O endereço é montado pelo código com a fala da pessoa, nunca pelo modelo.</summary>
 public sealed record AgentShow(string Url, string Title) : AgentEvent;
 public sealed record AgentToolStarted(string Name, string Arguments) : AgentEvent;
@@ -149,9 +149,13 @@ public sealed partial class ConversationAgent
         else if (pending != null) approvalNote = "a ação que esperava confirmação NÃO foi executada";
 
         var waitSaid = false;
-        var quick = approved ? null : Understand(conversation, mark, userText);
+        // Os atalhos e o classificador só conhecem português; em outra língua, quem entende é o modelo.
+        var language = conversation.All().Where(m => m.Role == Roles.User).TakeLast(4).Aggregate(SpokenLanguage.Portuguese, (before, m) => SpokenLanguage.Detect(m.Content, before));
+        var foreign = !SpokenLanguage.IsPortuguese(language);
+        AgentSentence? Say(string raw) => SpokenLanguage.Detect(raw, language) is var spoken && SpeechText.Clean(raw, SpokenLanguage.IsPortuguese(spoken)) is { Length: > 0 } clean ? new(clean, spoken) : null;
+        var quick = approved || foreign ? null : Understand(conversation, mark, userText);
         if (quick != null) _pending = pending = null; // mudou de assunto: o que esperava o sim fica para trás
-        var route = pending == null && _learner != null ? await _learner.RouteAsync(userText, ct) : null;
+        var route = pending == null && !foreign && _learner != null ? await _learner.RouteAsync(userText, ct) : null;
         string? chatNote = null;
         Route? heard = null; // o que a fala pareceu, antes de a experiência opinar
         var served = false;
@@ -160,7 +164,7 @@ public sealed partial class ConversationAgent
         Action? keep = null; // o que esta fala ensina. Só vale no fim: numa pausa no meio da frase, o turno é refeito com ela inteira
         // "E amanhã?" logo depois de uma ferramenta continua aquele assunto: sozinha, a frase engana.
         var followUp = userText.Split(' ').Length < 4 && SmallTalk.AfterTool(conversation.All().Take(mark).ToList());
-        if (quick == null && pending == null && Unavailable.Answer(userText, followUp ? null : route, start => _tools.GetAll().Any(t => t.Spec.Name.StartsWith(start, StringComparison.Ordinal)),
+        if (quick == null && pending == null && !foreign && Unavailable.Answer(userText, followUp ? null : route, start => _tools.GetAll().Any(t => t.Spec.Name.StartsWith(start, StringComparison.Ordinal)),
             Parrot.Recent(conversation.All().Take(mark).ToList())) is { } cannot) (quick, route) = (new QuickCommands.Quick(cannot), null); // não ensina nada
         if (quick is { Tool: null, Reply: { } ready } && Parrot.Again(ready, userText, conversation.All().Take(mark).ToList()) is { } other) quick = quick with { Reply = other };
         if (route != null)
@@ -254,6 +258,7 @@ public sealed partial class ConversationAgent
         var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed || compact, approvalNote ?? chatNote, userText, pending == null && chatNote == null ? SkillLibrary.Hint($"{userText} {topic}", tools) : null);
         shown = recalled.Where(r => tools.Any(t => t.Spec.Name == r.Experience.Tool) && inWindow.All(m => m.Note?.Contains($"\"{r.Experience.Text}\"", StringComparison.Ordinal) != true)).ToList();
         if (shown.Count > 0) contextNote = contextNote.Replace("</nota>", $" | {ExperienceMemory.Describe(shown)}</nota>");
+        if (SpokenLanguage.Hint(language) is { } tongue) contextNote = contextNote.Replace("</nota>", $" | {tongue}</nota>");
         if (lesson != null) contextNote = contextNote.Replace("</nota>", $" | {lesson}</nota>");
         conversation.SetNote(mark, contextNote);
         IReadOnlyList<ToolSpec> toolSpecs = tools.Select(t => t.Spec).ToList();
@@ -262,7 +267,7 @@ public sealed partial class ConversationAgent
         var nudged = false;
         var (fetched, reminded) = (false, false); // fetched: uma ferramenta já rodou nesta fala
         var recent = Parrot.Recent(conversation.All().Take(mark).ToList());
-        var casual = pending == null && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, tools, conversation.All().Take(mark).ToList()));
+        var casual = pending == null && !foreign && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, tools, conversation.All().Take(mark).ToList()));
         var ran = new HashSet<string>(); // o que já rodou nesta fala
         var casualPrompt = SmallTalk.Prompt(settings, compact);
         // Pediu clima, e-mail ou agenda. Sem ter buscado, o modelo pequeno responde de cabeça: chegou a inventar a temperatura.
@@ -356,8 +361,7 @@ public sealed partial class ConversationAgent
                             yield return new AgentTextDelta(visible);
                             foreach (var sentence in splitter.Push(visible))
                             {
-                                var clean = SpeechText.Clean(sentence);
-                                if (clean.Length > 0) yield return new AgentSentence(clean);
+                                if (Say(sentence) is { } spoken) yield return spoken;
                             }
                             break;
                         case ToolCallsRequested t:
@@ -426,7 +430,7 @@ public sealed partial class ConversationAgent
                 roundText.Append(held);
                 yield return new AgentTextDelta(held);
                 foreach (var sentence in splitter.Push(held))
-                    if (SpeechText.Clean(sentence) is { Length: > 0 } clean) yield return new AgentSentence(clean);
+                    if (Say(sentence) is { } spoken) yield return spoken;
             }
 
             if (failure != null)
@@ -462,11 +466,7 @@ public sealed partial class ConversationAgent
             }
 
             var rest = splitter.Flush();
-            if (rest != null)
-            {
-                var clean = SpeechText.Clean(rest);
-                if (clean.Length > 0) yield return new AgentSentence(clean);
-            }
+            if (rest != null && Say(rest) is { } last) yield return last;
 
             spokenText.Append(roundText);
 
@@ -551,14 +551,14 @@ public sealed partial class ConversationAgent
                 if (engine.IsLocal && !waitSaid && spokenText.Length == 0 && Find(call, tools) is { ReturnsExternalContent: true })
                 {
                     waitSaid = true;
-                    yield return new AgentSentence(WaitPhrase(call.Name));
+                    yield return foreign ? new AgentSentence(SpokenLanguage.Wait(language), language) : new AgentSentence(WaitPhrase(call.Name));
                 }
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await ExecuteToolAsync(call, tools, context, ct);
                 sw.Stop();
                 if (ok) Served(call, certain: false);
                 // No modelo local, a segunda rodada só para dizer "pronto" dobraria a espera.
-                if (ok && engine.IsLocal && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
+                if (ok && engine.IsLocal && !foreign && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
                 if (engine.IsLocal) output = LimitForLocal(output);
                 conversation.Add(AgentMessage.ToolResult(call, (Find(call, tools)?.ReturnsExternalContent == true ? ExternalContent.Wrap(output) + (AsksToRead(call.Name, userText) ? OnlySnippets : "") : output) + HouseRules.For(_rules, call.Name)));
                 yield return new AgentToolFinished(call.Name, ok, Preview(output), sw.Elapsed.TotalMilliseconds);
