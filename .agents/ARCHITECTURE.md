@@ -39,7 +39,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
   - `Storage/JsonSettingsStore`, `Storage/FileMemoryStore` (JSON + cosseno sobre embeddings do Ollama). `SecretBox`: cifra das chaves; `FileSecretBox` no computador, `PhoneVault` no Android.
   - `Storage/FileConversationStore`, `Storage/ReminderStore` (lembretes e listas).
   - `Tools/PublicOnlyHandler`: cliente HTTP que recusa IPs da rede local (SSRF). Use-o em toda ferramenta que receba URL do modelo.
-  - `Tools/BuiltinTools`, `Tools/PersonalTools` (timers, lembretes, listas), `Tools/ComputerTools` (computador da pessoa, pelo ajudante), `Tools/SpotifyPlayer`, `Tools/LinkedInPoster`, `Storage/BackupService`, `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
+  - `Tools/BuiltinTools`, `Tools/PersonalTools` (timers, lembretes, listas), `Tools/ComputerTools` (computador da pessoa, pelo ajudante), `Tools/SpotifyPlayer` (tocar, controlar e o que está tocando, com 2 s de memória; `/api/player` e o `MiniPlayer` usam isto), `Tools/LinkedInPoster`, `Storage/BackupService`, `Tools/CodeTools` (presos à raiz do repositório; `data/` e `.git` protegidos; build com `--artifacts-path` para não colidir com o processo em execução; `restart_myself` sai com código 42 e o `start.ps1` reinicia).
 - **WebApi**
   - `Realtime/AssistantHub` (recebe das telas) e `Realtime/WebSession` (`SignalRScreens` e o que só o servidor tem: ajudante, serviços e transcrição na nuvem).
   - `Controllers/SystemController`: `/api/status`, `/api/settings` (chaves mascaradas), `/api/engines/{id}/test`, `/api/conversations`, `/api/mcp/config`, `/api/memory`.
@@ -51,7 +51,7 @@ WebApi ──▶ Application ──▶ Domain ◀── Infrastructure
 Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/companion` (não abre porta no computador). Faz um pedido de código e um documento por vez, e mexe no computador:
 
 - `Desk` (sites, programas, música), `Places` (pastas; nome falado nunca vira caminho), `Maker` (chama quem escreve ou desenha), `Paper` (Markdown → docx, xlsx, pdf, html, csv, md, txt), `SkillShelf` (cópia das skills da pessoa).
-- **Google:** Gmail, Agenda e Drive usam um token só (`mcp-tokens/google.json`), com a soma das permissões: um login para os três. O `gmail.json` antigo vale até o próximo login.
+- **Google:** Gmail, Agenda e Drive usam um token só (`mcp-tokens/google.json`), com a soma das permissões: um login para os três.
 - **Documento para o Drive:** o ajudante devolve o conteúdo em `Made` e o `ProgrammerAnnouncer` envia com `create_file`. Só aceita o que foi pedido (`_making`).
 
 
@@ -158,7 +158,9 @@ O LFM3 do celular usa instruções curtas, pouca variação (0,1) e nenhum exemp
 - **Ouvido grande no celular:** `Parakeet` lê os pesos direto do arquivo, então o Android pode soltar essa memória quando falta. Só carrega com 1,9 GB livres. Se ele demora demais, ou se o aplicativo fechou duas vezes seguidas enquanto carregava, fica o leve até a próxima versão.
 - As bibliotecas nativas da voz vêm dos pacotes do NuGet para android-arm64. Se o aparelho gera a voz mais devagar do que ela fala, `FramesBeforePlaying` junta mais som antes de começar, para não engasgar.
 - **Quem pensa:** `GeminiEngine` com o Gemma 4 hospedado, a mesma classe da web. O modelo do celular é o `SleepingEngine`: só ocupa memória quando a nuvem falha ou quando não há chave, e volta a dormir depois de 3 minutos sem uso.
-- **Chave por QR code:** `KeyToPhoneCard` (web) mostra e `KeyScanner` (aplicativo) lê, com [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) e [jsQR](https://github.com/cozmo/jsQR). A chave lida passa pelo mesmo teste da digitada (`ConnectGemmaAsync`).
+- **Tudo num QR code:** `KeyToPhoneCard` (web) mostra e `KeyScanner` (aplicativo) lê, com [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) e [jsQR](https://github.com/cozmo/jsQR). O conteúdo é o `PhonePass`; a chave passa pelo mesmo teste da digitada (`ConnectGemmaAsync`).
+- **Serviços:** as mesmas classes de `Infrastructure/Mcp`. O login abre no navegador do celular e volta por `LoopbackReturn`, no mesmo endereço da web, então o cadastro feito lá serve aqui. `LoginKeeper` impede o Android de congelar o aplicativo nesse meio tempo.
+- **Mãos:** `PhoneTools` faz com o Android (`IPhoneHands`) o que na web é do ajudante, com os mesmos nomes de ferramenta, então as frases são as mesmas. Lembretes ainda não existem no aplicativo: `Unavailable` percebe pela falta de `set_reminder`.
 - **Abertura em fila:** voz, cérebro, extras, atualização. Nada disso na thread da tela.
 - **Processador:** o motor roda com prioridade menor que a da tela e espera dormindo (`--poll 0`). Com prioridade igual, o Android fechava o aplicativo por não responder. Com prioridade menor e espera ativa, escrevia 0,7 token por segundo, em vez de 3. O custo aparece com o processador livre: no computador, 12 tokens por segundo em vez de 18.
 - **Memória:** o aprendizado pede 1,5 GB livre e o ouvido grande 1,9 GB. `FreeMemory` solta os extras quando aperta. `PhoneExit` guarda por que o Android fechou o aplicativo; defeito nesta versão liga o modo leve.

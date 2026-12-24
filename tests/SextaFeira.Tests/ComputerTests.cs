@@ -386,12 +386,40 @@ public sealed class DirectLoginTests : IDisposable
 
         Assert.Equal("a2", await logins.TokenAsync(spotify, CancellationToken.None)); // o primeiro já tinha vencido
         Assert.Contains("refresh_token=r1", _asked[1]);
-        Assert.Contains("r1", File.ReadAllText(Path.Combine(_dir, "mcp-tokens", "spotify.json"))); // não veio outro: vale o antigo
+        var kept = Path.Combine(_dir, "mcp-tokens", "spotify.json");
+        Assert.DoesNotContain("r1", File.ReadAllText(kept)); // cifrado no disco
+        Assert.Contains("r1", new SecretFiles().Read(kept)); // não veio outro: vale o antigo
 
         _answer = (r, _) => r.Method == HttpMethod.Get ? Json(new { tracks = new { items = new[] { new { uri = "spotify:track:1", name = "Tempo Perdido", artists = new[] { new { name = "Legião Urbana" } } } } } }) : new(HttpStatusCode.NoContent);
         var played = await new SpotifyPlayer(net, logins, new ConfigurationBuilder().Build()).PlayAsync("tempo perdido", CancellationToken.None);
         Assert.Equal("Tocando Tempo Perdido, de Legião Urbana.", played.Text);
         Assert.Contains("spotify:track:1", _asked[^1]);
+
+        // O miniplayer, pelos botões ou por voz.
+        var volume = true;
+        _answer = (r, _) => r.Method == HttpMethod.Get ? Json(new
+        {
+            is_playing = true, progress_ms = 1000, device = new { name = "Sala", supports_volume = volume, volume_percent = 40 },
+            item = new { name = "Tempo Perdido", duration_ms = 300000, artists = new[] { new { name = "Legião Urbana" } }, album = new { images = new[] { new { url = "https://i.scdn.co/grande" }, new { url = "https://i.scdn.co/pequena" } } } },
+        }) : new(HttpStatusCode.NoContent);
+        var player = new SpotifyPlayer(net, logins, new ConfigurationBuilder().Build());
+        Assert.Equal(new SpotifyPlayer.Now(true, "Tempo Perdido", "Legião Urbana", "https://i.scdn.co/pequena", 1000, 300000, 40, "Sala"), await player.NowAsync(default));
+        var asked = _asked.Count;
+        await player.NowAsync(default);
+        Assert.Equal(asked, _asked.Count); // duas telas não dobram os pedidos
+        foreach (var (action, amount, sent) in new[] { ("play_pause", 0, "PUT https://api.spotify.com/v1/me/player/pause"), ("next", 0, "POST https://api.spotify.com/v1/me/player/next"), ("volume_up", 10, "volume_percent=50"), ("volume", 250, "volume_percent=100"), ("mute", 0, "volume_percent=0") })
+        {
+            Assert.True(await player.DoAsync(action, amount, default));
+            Assert.Contains(sent, _asked[^1]);
+        }
+        volume = false; // celulares costumam recusar: quem muda é o próprio aparelho
+        Assert.False(await player.DoAsync("volume_up", 10, default));
+        Assert.True(await player.DoAsync("next", 0, default));
+        _answer = (_, _) => new(HttpStatusCode.NoContent); // nada aberto
+        Assert.False(await player.DoAsync("next", 0, default));
+        Assert.Null(await player.NowAsync(default, fresh: true));
+        _answer = (_, _) => throw new HttpRequestException("sem rede");
+        Assert.False(await player.DoAsync("next", 0, default));
     }
 
     [Fact]
@@ -448,7 +476,9 @@ public class ComputerToolsTests
     private static (Bridge Bridge, IReadOnlyList<ITool> Tools) Create()
     {
         var bridge = new Bridge();
-        return (bridge, new ComputerTools(bridge, null!, null!, null!).GetTools());
+        var config = new ConfigurationBuilder().Build();
+        var spotify = new SpotifyPlayer(null!, new DirectLogins(new ConnectionStore(Path.Combine(Path.GetTempPath(), "sexta-nao-existe.json")), new LoginCallbacks(), null!, config), config); // desconectado
+        return (bridge, new ComputerTools(bridge, null!, spotify, null!).GetTools());
     }
 
     private static JsonElement Args(object o) => JsonSerializer.SerializeToElement(o);
@@ -467,7 +497,8 @@ public class ComputerToolsTests
         var (bridge, tools) = Create();
         ITool Get(string n) => tools.First(t => t.Spec.Name == n);
         var stranger = new ToolContext("c", "d");
-        Assert.All(tools.Where(t => t.Spec.Name is not "play_music"), t => Assert.Equal("Aparelho não liberado.", t.Refuse(Args(new { }), stranger)));
+        Assert.All(tools.Where(t => t.Spec.Name is not ("play_music" or "media_control")), t => Assert.Equal("Aparelho não liberado.", t.Refuse(Args(new { }), stranger)));
+        Assert.Equal("Aparelho não liberado.", await Get("media_control").InvokeAsync(Args(new { action = "next" }), stranger, CancellationToken.None)); // o computador, só com a chave
         Assert.Equal("oi", Get("linkedin_post").RequiresApproval(Args(new { text = "oi" }))!.Details.Single().Value);
 
         var mine = new ToolContext("c", "d", "falei de café. Faz um PDF disso", "chave");

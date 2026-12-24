@@ -36,7 +36,13 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
             return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Music, query), ct);
         }) { AnswersDirectly = true, Hidden = true };
 
-        yield return Hidden("media_control", "Pausa, pula e muda o volume.", ["action", "steps"], (a, c, ct) => Order(c, new(ComputerActions.Media, a.Required("action"), Steps: a.Int("steps") ?? 0), ct));
+        // O Spotify conectado obedece de qualquer aparelho; sem ele, só o ajudante mexe na música do computador.
+        yield return new FunctionTool(Source, "media_control", "Pausa, pula e muda o volume.", Schema("action", "steps"), async (a, c, ct) =>
+        {
+            var (action, steps) = (a.Required("action"), a.Int("steps") ?? 0);
+            if (await spotify.DoAsync(action, steps * 2, ct)) return "Pronto.";
+            return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Media, action, Steps: steps), ct);
+        }) { AnswersDirectly = true, Hidden = true };
         yield return Hidden("make_folder", "Cria uma pasta.", ["name", "place"], (a, c, ct) => Order(c, new(ComputerActions.Folder, a.Required("name"), a.Str("place") ?? ""), ct));
         yield return Hidden("list_skills", "Diz quais skills a pessoa instalou.", [], (_, c, ct) => Order(c, new(ComputerActions.Skills), ct));
 
@@ -49,7 +55,7 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
             if (text.Length > LinkedInPoster.MaxText) return "Erro: o LinkedIn aceita até três mil letras. Encurta o texto e me pede de novo.";
             if (await linkedin.PostAsync(text, ct) is { } said) return said;
             // Sem conexão, a própria pessoa publica, com o texto já escrito.
-            var opened = await bridge.ComputerAsync(c.CompanionKey, new(ComputerActions.Open, "https://www.linkedin.com/feed/?shareActive=true&text=" + Uri.EscapeDataString(text)), ct);
+            var opened = await bridge.ComputerAsync(c.CompanionKey, new(ComputerActions.Open, LinkedInPoster.ShareUrl(text)), ct);
             return opened.Ok ? "Abri o LinkedIn com o texto. Confere e clica em publicar." : opened.Text;
         })
         { AnswersDirectly = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey), Topics = ["linkedin", "linked"], Asks = a => new("publicar no seu LinkedIn", [new("texto", a.Str("text") ?? "")]) };

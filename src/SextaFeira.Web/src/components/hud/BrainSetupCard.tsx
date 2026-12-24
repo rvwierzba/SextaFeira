@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useState } from 'react';
 import { Brain, X } from 'lucide-react';
 import { isApp } from '../../lib/core';
+import { receive } from '../../lib/phoneKey';
 
 const KeyScanner = lazy(() => import('./KeyScanner'));
 
@@ -24,6 +25,11 @@ export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; o
     finally { setBusy(false); }
   };
 
+  const bring = async (pass: string) => {
+    setBusy(true); setError(null);
+    try { onReady(await receive(pass)); } catch (err: any) { setError(err.message ?? String(err)); } finally { setBusy(false); }
+  };
+
   return (
     <section className="hud-panel hud-setup-card" aria-labelledby="setup-title">
       <button type="button" className="hud-card-close" onClick={onClose} aria-label="Fechar"><X size={16} /></button>
@@ -31,13 +37,13 @@ export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; o
       <p>O Google hospeda de graça o Gemma 4, um modelo muito maior do que {isApp ? 'este celular' : 'este computador'} aguenta. {ready ? 'O modelo daqui fica de reserva, para quando faltar internet ou acabar a cota do dia.' : ''}</p>
       {scanning ? (
         <Suspense fallback={<p>Abrindo a câmera...</p>}>
-          <KeyScanner onKey={k => { setScanning(false); void connect(k); }} onCancel={() => setScanning(false)} />
+          <KeyScanner onKey={k => { setScanning(false); void bring(k); }} onCancel={() => setScanning(false)} />
         </Suspense>
       ) : !canConfigure ? <p role="note">Faça isso no computador principal, em <code>http://localhost:5000</code>.</p> : (
         <form onSubmit={e => { e.preventDefault(); void connect(key); }}>
           {isApp && (
             <>
-              <p>Já cadastrou a chave no computador? Aponte a câmera e pronto.</p>
+              <p>Já configurou no computador? Aponte a câmera e trago a chave e os serviços.</p>
               <button type="button" disabled={busy} onClick={() => { setError(null); setScanning(true); }}>{busy ? 'Testando...' : 'Ler o código do computador'}</button>
               <p>Se não, crie uma:</p>
             </>
@@ -52,7 +58,7 @@ export const BrainSetupCard: React.FC<{ ready: boolean; canConfigure: boolean; o
           <button type="submit" disabled={busy || key.trim().length < 20}>{busy ? 'Testando...' : 'Conectar'}</button>
         </form>
       )}
-      <p className="hud-setup-note">No plano grátis, o Google pode guardar o texto das conversas para melhorar os produtos dele, e pessoas podem ler. Não conte segredos. O som da sua voz não vai{isApp ? '' : ', e o que vier do Gmail e dos outros serviços também não'}.</p>
+      <p className="hud-setup-note">No plano grátis, o Google pode guardar o texto das conversas para melhorar os produtos dele, e pessoas podem ler. Não conte segredos. O som da sua voz não vai, e o que vier do Gmail e dos outros serviços também não.</p>
     </section>
   );
 };

@@ -102,7 +102,7 @@ export const AppUpdateBar: React.FC<{ update: AppUpdate; call: Call; onClose: ()
 interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; otherLanguages: boolean; languagesMissing: number; hearsLanguages: boolean; googleVoice: boolean; }
 
 /** Configurações do aplicativo: só o que existe no celular. */
-export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () => void; onBrain: () => void }> = ({ call, speaker, onClose, onBrain }) => {
+export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () => void; onBrain: () => void; onServices: () => void }> = ({ call, speaker, onClose, onBrain, onServices }) => {
   const [info, setInfo] = useState<AppInfo | null>(null);
   const [name, setName] = useState('');
   const [note, setNote] = useState<string | null>(null);
@@ -126,7 +126,8 @@ export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () =
             <input id="app-name" type="text" value={name} maxLength={40} onChange={e => setName(e.target.value)} />
             <button type="submit">Salvar</button>
           </form>
-          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, {info.cloud ? 'pela internet' : 'rodando neste celular'}. O microfone só funciona com o aplicativo aberto. Lembretes e serviços, como o Gmail, ainda não chegaram aqui.</p>
+          <p className="hud-setup-note">Versão {info.version}. Modelo {info.model}, {info.cloud ? 'pela internet' : 'rodando neste celular'}. O microfone só funciona com o aplicativo aberto. Lembretes ainda não chegaram aqui.</p>
+          <button type="button" className="hud-wide-btn" onClick={onServices}>Serviços: Google, Spotify, GitHub</button>
           <button type="button" className="hud-wide-btn" onClick={onBrain}>{info.cloud ? 'Trocar a chave do Google' : 'Conectar o Gemma'}</button>
           {info.cloud && !info.backup && (
             <>

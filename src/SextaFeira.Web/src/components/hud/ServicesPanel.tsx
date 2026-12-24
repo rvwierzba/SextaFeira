@@ -1,7 +1,11 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, Plug, X } from 'lucide-react';
 import { savedCompanionKey } from '../../lib/companionKey';
 import type { ProgrammerView } from './ProgrammerCard';
+import { isApp } from '../../lib/core';
+import { receive } from '../../lib/phoneKey';
+
+const KeyScanner = lazy(() => import('./KeyScanner'));
 
 export interface ServiceInfo {
   id: string; name: string; does: string; steps: string[]; keyUrl?: string | null; callbackUrl?: string | null;
@@ -39,6 +43,7 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
   const [busy, setBusy] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
   const login = useRef<{ tab: Window; id: string } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -69,7 +74,7 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
   const go = (id: string) => { setOpen(id); setValues({}); setEditing(false); setError(null); setNote(null); };
 
   const enter = async (s: ServiceInfo) => {
-    if (!isToken(s)) {
+    if (!isToken(s) && !isApp) { // no aplicativo, quem abre o navegador é o Android
       const tab = window.open('', '_blank', 'popup,width=560,height=760');
       if (tab) { tab.opener = null; tab.document.body.textContent = 'Abrindo o login...'; login.current = { tab, id: s.id }; }
     }
@@ -87,6 +92,11 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
     finally { setBusy(''); }
   };
 
+  const bring = async (pass: string) => {
+    setScanning(false); setBusy('codigo'); setError(null); setNote('Guardando...');
+    try { setNote(await receive(pass)); await refresh(); } catch (e: any) { setNote(null); setError(e.message ?? String(e)); } finally { setBusy(''); }
+  };
+
   const enterWriter = async (id: string) => {
     setBusy(id); setNote(null);
     try { setNote((await onAct(`login:${id}`)).text); } catch { setError('Sem conexão com o núcleo.'); } finally { setBusy(''); }
@@ -94,7 +104,7 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
 
   const one = services?.find(s => s.id === open);
   const setup = !!one && one.fields.length > 0 && (!one.hasSecrets || editing);
-  const far = !['localhost', '127.0.0.1'].includes(window.location.hostname);
+  const far = !isApp && !['localhost', '127.0.0.1'].includes(window.location.hostname);
 
   return (
     <section className="hud-panel hud-setup-card hud-services-card" role="dialog" aria-labelledby="services-title">
@@ -103,7 +113,9 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
       {open !== ALL && <button type="button" className="hud-services-back" onClick={() => go(ALL)}><ArrowLeft size={14} aria-hidden /> Todos os serviços</button>}
       {!services && !error && <p role="status">Carregando...</p>}
 
-      {open === ALL && services && <>
+      {scanning && <Suspense fallback={<p>Abrindo a câmera...</p>}><KeyScanner onKey={p => void bring(p)} onCancel={() => setScanning(false)} /></Suspense>}
+      {open === ALL && services && !scanning && <>
+        {isApp && <button type="button" className="hud-wide-btn" disabled={!!busy} onClick={() => { setNote(null); setError(null); setScanning(true); }}>Trazer do computador</button>}
         <p className="hud-setup-note">Clique em entrar, autorize no site do serviço e pronto: fica guardado para as próximas vezes.</p>
         <ul className="hud-services">
           {services.map(s => (
@@ -120,7 +132,7 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
               </div>
             </li>
           ))}
-          {Object.entries(WRITERS).map(([id, w]) => {
+          {!isApp && Object.entries(WRITERS).map(([id, w]) => {
             const p = programmer?.programmers.find(x => x.id === id);
             return (
               <li key={id}>
@@ -134,7 +146,7 @@ export const ServicesPanel: React.FC<{ focus: string; programmer: ProgrammerView
             );
           })}
         </ul>
-        <button type="button" className="hud-approval-no" onClick={() => go(BACKUP)}>Cópia de segurança</button>
+        {!isApp && <button type="button" className="hud-approval-no" onClick={() => go(BACKUP)}>Cópia de segurança</button>}
       </>}
 
       {open === BACKUP && <Backup />}

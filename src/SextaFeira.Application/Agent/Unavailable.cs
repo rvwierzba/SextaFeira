@@ -36,10 +36,9 @@ public static partial class Unavailable
         var text = Intents.Prepare(said).Text;
         var thing = All.FirstOrDefault(t => t.Asked.IsMatch(text)) ?? All.FirstOrDefault(t => route is { Probability: >= Certain } && route.Topic == t.Topic);
         if (thing == null || has(thing.Tool)) return null;
-        var onComputer = !has("connect_service");
-        // No computador, só as contas têm um caminho; o resto depende do ajudante, que tem as próprias explicações.
-        if (!onComputer) return thing.Service != null ? New($"Ainda não estou conectada ao seu {thing.Service}. Para conectar, diga: conecta {thing.Service}.", $"O seu {thing.Service} continua desconectado. É só dizer \"conecta {thing.Service}\" que eu abro a tela.")
-            : thing.Topic == "whatsapp" ? New($"Ainda não consigo {thing.Cannot}.", "WhatsApp eu ainda não faço mesmo. Posso ajudar com outra coisa?") : null;
+        if (thing.Service != null && has("connect_service")) return New($"Ainda não estou conectada ao seu {thing.Service}. Para conectar, diga: conecta {thing.Service}.", $"O seu {thing.Service} continua desconectado. É só dizer \"conecta {thing.Service}\" que eu abro a tela.");
+        // No computador, o resto depende do ajudante, que tem as próprias explicações. Só o servidor tem lembretes.
+        if (has("set_reminder")) return thing.Topic == "whatsapp" ? New($"Ainda não consigo {thing.Cannot}.", "WhatsApp eu ainda não faço mesmo. Posso ajudar com outra coisa?") : null;
         return New(
             thing.Topic is "whatsapp" ? $"Ainda não consigo {thing.Cannot}." : $"Aqui no celular eu ainda não consigo {thing.Cannot}. Por enquanto, isso só funciona na versão do computador.",
             thing.Topic == "lembrete" ? "Isso eu ainda não faço no celular, e não quero prometer um aviso que não vai tocar. Posso anotar na sua lista, se você disser: coloca na lista."

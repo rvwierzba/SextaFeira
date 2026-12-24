@@ -9,6 +9,8 @@ namespace SextaFeira.Infrastructure.Tools;
 public sealed class LinkedInPoster(IHttpClientFactory http, DirectLogins logins, Microsoft.Extensions.Configuration.IConfiguration config)
 {
     public const int MaxText = 3000;
+    /// <summary>A página do LinkedIn com o texto já escrito, para a própria pessoa publicar.</summary>
+    public static string ShareUrl(string text) => "https://www.linkedin.com/feed/?shareActive=true&text=" + Uri.EscapeDataString(text);
     private static ServiceRecipe Recipe => ServiceCatalog.All.First(s => s.Id == "linkedin");
 
     /// <summary>Nulo = não está conectada.</summary>

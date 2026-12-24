@@ -41,6 +41,12 @@ internal static class AppBench
         public long MemoryOfMb(int? process) => File.Exists($"/proc/{process}/status") ? long.Parse(new string([.. File.ReadLines($"/proc/{process}/status").First(l => l.StartsWith("VmRSS:")).Where(char.IsDigit)])) / 1000 : 0;
         public void KeepAwake(bool on) { }
         public void Copy(string text) => Console.WriteLine($"── copiado ──\n{text}");
+        public void StayAlive(bool on) { }
+        public bool OpenApp(string name) => false;
+        public void MediaKey(string action) => Console.WriteLine($"tecla {action}");
+        private int _volume = 50;
+        public int Volume(int? set = null) => _volume = set ?? _volume;
+        public bool PlayInSpotify(string query) => false;
         public void Open(string url) => Console.WriteLine($"abriria {url}");
         public IReadOnlyList<PhoneExit> Exits => [];
         public SextaFeira.Infrastructure.Voice.ISystemEar? SystemEar => null;
@@ -54,7 +60,8 @@ internal static class AppBench
         var sending = new SemaphoreSlim(1, 1);
         var data = keep != null ? Directory.CreateDirectory(keep).FullName : Directory.CreateTempSubdirectory("sexta-app").FullName;
         if (speech != null && !Directory.Exists(Path.Combine(data, "models"))) Directory.CreateSymbolicLink(Path.Combine(data, "models"), Path.GetFullPath(speech));
-        using var session = new AppSession(new Brain(data, models, engine), new Desk(version), text => _ = Send(text));
+        var desk = new Desk(version);
+        using var session = new AppSession(new Brain(data, models, engine, desk), desk, text => _ = Send(text));
         async Task Send(string text)
         {
             await sending.WaitAsync();

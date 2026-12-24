@@ -1,10 +1,12 @@
-using System.Net;
 using Microsoft.AspNetCore.Mvc;
+using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Mcp;
+using SextaFeira.Infrastructure.Storage;
+using SextaFeira.WebApi.Hosting;
 
 namespace SextaFeira.WebApi.Controllers;
 
-/// <summary>Conectar e desconectar serviços externos. As chaves só entram; nenhuma resposta as devolve.</summary>
+/// <summary>Conectar e desconectar serviços externos. As chaves só entram; a única saída é o QR code para o celular.</summary>
 [ApiController]
 public sealed class ConnectionsController(ConnectionService connections, LoginCallbacks logins) : ControllerBase
 {
@@ -26,12 +28,16 @@ public sealed class ConnectionsController(ConnectionService connections, LoginCa
 
     /// <summary>Para onde o serviço devolve a pessoa depois do login.</summary>
     [HttpGet("oauth/callback")]
-    public IActionResult Callback([FromQuery] string? state, [FromQuery] string? code, [FromQuery] string? iss, [FromQuery] string? error)
+    public IActionResult Callback([FromQuery] string? state, [FromQuery] string? code, [FromQuery] string? iss, [FromQuery] string? error) =>
+        Content(logins.Answer(state, code, iss, error), "text/html; charset=utf-8");
+
+    /// <summary>Tudo o que o aplicativo precisa, para o QR code. É o único lugar que devolve as chaves, e só para este computador.</summary>
+    [HttpPost("api/connections/phone")]
+    [ResponseCache(NoStore = true)]
+    public async Task<IActionResult> ForPhone([FromServices] ISettingsStore settings, [FromServices] ConnectionStore store, [FromServices] SecretFiles files, CancellationToken ct)
     {
-        var known = logins.Complete(state, code, iss, error);
-        var text = !known ? "Este login não é mais válido. Volte e clique em entrar de novo."
-            : code != null ? "Pronto, autorizado. Pode fechar esta aba e voltar para a Sexta-Feira."
-            : error == "access_denied" ? "Você não autorizou. Nada foi conectado." : $"Login não concluído: {error ?? "sem código"}.";
-        return Content($"<!doctype html><html lang=\"pt-BR\"><meta charset=\"utf-8\"><title>Sexta-Feira</title><body style=\"font-family:sans-serif;background:#050a14;color:#cfefff;padding:2rem\"><p>{WebUtility.HtmlEncode(text)}</p>{(known && code != null ? "<script>setTimeout(()=>close(),1500)</script>" : "")}</body></html>", "text/html; charset=utf-8");
+        if (!LocalAccessMiddleware.IsThisComputer(HttpContext)) return StatusCode(StatusCodes.Status403Forbidden, new { error = "Por segurança, isto só funciona no computador onde ela roda, em http://localhost:5000." });
+        return await PhonePass.CreateAsync(settings, store, files, ct) is not { } pass ? NotFound(new { error = "Ainda não há nada cadastrado aqui para levar." })
+            : pass.Length > PhonePass.MaxBytes ? BadRequest(new { error = "São chaves demais para um código só. Cadastre no celular as que faltarem." }) : Ok(new { pass });
     }
 }

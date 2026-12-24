@@ -115,7 +115,7 @@ O modo padrão é **Automático**: tenta Groq, depois o Gemma do Google, depois 
 
 **Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Os modelos Gemini também aparecem na lista, mas a cota grátis é menor (20 pedidos por dia no 3.8 Flash, medido em 21/12/2026). Serviços pagos só são escolhidos nas configurações.
 
-**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte.
+**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte. No aplicativo, sem um modelo bom o bastante para ler, o próprio código conta os e-mails e compromissos, e a nuvem recebe a conversa sem eles.
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
@@ -146,7 +146,7 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 | Serviço | O que ela faz | Permissão pedida |
 |---|---|---|
 | Google | lê o Gmail, vê e marca na Agenda, acha, lê e guarda arquivos no Drive e no Google Docs | Gmail e Drive só leitura, mais os arquivos que ela mesma criar; eventos da Agenda |
-| Spotify | toca o que você pedir | ver e controlar a reprodução |
+| Spotify | toca o que você pedir, pausa, troca de música e muda o volume, por voz ou no miniplayer | ver e controlar a reprodução |
 | LinkedIn | publica no seu perfil, sempre com o seu "sim" | publicar; o LinkedIn não libera ler mensagens nem o feed |
 | Notion | busca, lê e cria páginas | definida pelo Notion |
 | GitHub | vê repositórios, issues e pull requests | a do token que você criar |
@@ -162,11 +162,13 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 
 **Sem conectar também funciona, em parte:** ela abre a busca no Spotify ou no YouTube, e abre o LinkedIn com o texto pronto para você publicar.
 
-O login precisa ser feito no computador onde ela roda. As chaves ficam em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
+O login precisa ser feito no computador onde ela roda. As chaves ficam cifradas em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
 
 O que você lê por ela (e-mails, agenda) não vai para o Gemma do Google: quem responde é o modelo local. Com Groq, Claude ou ChatGPT, vai para o modelo em uso.
 
 **Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
+
+**No aplicativo Android:** em **Serviços → Trazer do computador**, aponte a câmera para o QR code que o computador mostra em **Configurações → Levar para o celular**. A chave do Gemma, o Google e o GitHub já entram conectados. O acesso do Spotify muda a cada uso, então ele e o LinkedIn pedem um toque em **Entrar**. O QR code vale por 60 segundos na tela e dá acesso às suas contas: não o fotografe. Desconectar o Google no computador desconecta também o celular.
 
 **Confirmação:** em serviços conectados, só leitura roda direto. Enviar, publicar, mudar ou apagar aparece por inteiro na tela e espera o seu "sim" na fala seguinte. "Sim, mas troca o assunto" não executa. A exceção é guardar no Drive um documento que você acabou de pedir para guardar lá.
 
@@ -199,7 +201,7 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
 | `manage_list` | listas de compras, tarefas etc. |
 | `system_status` | bateria, memória e disco |
-| `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante |
+| `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante; música e volume vão direto pelo Spotify conectado, e no aplicativo quem faz é o próprio celular |
 | `create_document`, `create_image` | pesquisa e escreve um arquivo, ou gera uma imagem, pelo ajudante |
 | `linkedin_post` | publica no LinkedIn, com o seu "sim" |
 | `code_task`, `code_undo`, `code_save`, `code_apply`, `code_status` | **pede código ao Claude ou ao Antigravity** pelo [ajudante](#ajudante-o-seu-computador-por-voz) |

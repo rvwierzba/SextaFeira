@@ -13,8 +13,8 @@
     <RootNamespace>SextaFeira.Android</RootNamespace>
     <ApplicationId>br.com.sextafeira.app</ApplicationId>
     <ApplicationTitle>Sexta-feira</ApplicationTitle>
-    <ApplicationVersion>600</ApplicationVersion>
-    <ApplicationDisplayVersion>0.6.0</ApplicationDisplayVersion>
+    <ApplicationVersion>700</ApplicationVersion>
+    <ApplicationDisplayVersion>0.7.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Mudar a versão aqui e enviar para a main publica o aplicativo (.github/workflows/publicar-app.yml). ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
@@ -26,6 +26,7 @@
     <ProjectReference Include="..\SextaFeira.Application\SextaFeira.Application.csproj" />
     <PackageReference Include="Microsoft.Extensions.Http" Version="10.0.*" />
     <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.*" />
+    <PackageReference Include="ModelContextProtocol" Version="2.4.0" />
     <PackageReference Include="org.k2fsa.sherpa.onnx" Version="1.13.8" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime.Managed" Version="1.28.0" />
     <!-- O .NET aceita bibliotecas do Linux no Android, mas estas não funcionam lá: valem só as do pacote android-arm64. -->
@@ -36,9 +37,10 @@
   <!-- Os mesmos arquivos da web. A Infrastructure inteira não entra porque traz o Whisper e o que só o servidor usa. -->
   <ItemGroup>
     <Compile Include="..\SextaFeira.Infrastructure\Engines\LlamaServerEngine.cs;..\SextaFeira.Infrastructure\Engines\LlamaServerProcess.cs;..\SextaFeira.Infrastructure\Engines\ModelDownloader.cs;..\SextaFeira.Infrastructure\Engines\AppReleases.cs;..\SextaFeira.Infrastructure\Engines\WrittenJsonGuard.cs;..\SextaFeira.Infrastructure\Engines\OllamaEngine.cs;..\SextaFeira.Infrastructure\Engines\LocalEmbedder.cs;..\SextaFeira.Infrastructure\Engines\VectorCache.cs;..\SextaFeira.Infrastructure\Engines\OpenAiCompatibleEngine.cs;..\SextaFeira.Infrastructure\Engines\ThoughtFilter.cs;..\SextaFeira.Infrastructure\Engines\BrainSelector.cs" LinkBase="Comum\Engines" />
-    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\SecretBox.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\LearningStores.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
-    <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\HouseRulesTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs" LinkBase="Comum\Tools" />
+    <Compile Include="..\SextaFeira.Infrastructure\Storage\DataPaths.cs;..\SextaFeira.Infrastructure\Storage\FileMemoryStore.cs;..\SextaFeira.Infrastructure\Storage\JsonSettingsStore.cs;..\SextaFeira.Infrastructure\Storage\SecretBox.cs;..\SextaFeira.Infrastructure\Storage\SecretFiles.cs;..\SextaFeira.Infrastructure\Storage\ReminderStore.cs;..\SextaFeira.Infrastructure\Storage\LearningStores.cs;..\SextaFeira.Infrastructure\Storage\FileConversationStore.cs" LinkBase="Comum\Storage" />
+    <Compile Include="..\SextaFeira.Infrastructure\Tools\BuiltinTools.cs;..\SextaFeira.Infrastructure\Tools\PersonalTools.cs;..\SextaFeira.Infrastructure\Tools\HouseRulesTools.cs;..\SextaFeira.Infrastructure\Tools\PlaceFinder.cs;..\SextaFeira.Infrastructure\Tools\FunctionTool.cs;..\SextaFeira.Infrastructure\Tools\Calculator.cs;..\SextaFeira.Infrastructure\Tools\PublicOnlyHandler.cs;..\SextaFeira.Infrastructure\Tools\TransientRetryHandler.cs;..\SextaFeira.Infrastructure\Tools\SpotifyPlayer.cs;..\SextaFeira.Infrastructure\Tools\LinkedInPoster.cs;..\SextaFeira.Infrastructure\Tools\PhoneTools.cs" LinkBase="Comum\Tools" />
     <Compile Include="..\SextaFeira.Infrastructure\Voice\ErinomeVoice.cs;..\SextaFeira.Infrastructure\Voice\WorldVoice.cs;..\SextaFeira.Infrastructure\Voice\WorldEar.cs;..\SextaFeira.Infrastructure\Voice\PocketTts.cs;..\SextaFeira.Infrastructure\Voice\SpokenCache.cs;..\SextaFeira.Infrastructure\Voice\Pcm.cs;..\SextaFeira.Infrastructure\Voice\Percent.cs;..\SextaFeira.Infrastructure\Voice\TransducerEar.cs;..\SextaFeira.Infrastructure\Voice\LightEar.cs;..\SextaFeira.Infrastructure\Voice\PhoneEar.cs;..\SextaFeira.Infrastructure\Voice\SystemEar.cs;..\SextaFeira.Infrastructure\Voice\SystemVoice.cs;..\SextaFeira.Infrastructure\Voice\Parakeet.cs;..\SextaFeira.Infrastructure\Voice\MappedModel.cs;..\SextaFeira.Infrastructure\Voice\MelSpectrogram.cs;..\SextaFeira.Infrastructure\Voice\TransducerSplit.cs" LinkBase="Comum\Voice" />
+    <Compile Include="..\SextaFeira.Infrastructure\Mcp\*.cs" LinkBase="Comum\Mcp" />
     <Compile Include="..\SextaFeira.Infrastructure\Realtime\AssistantSessionService.cs" LinkBase="Comum\Realtime" />
   </ItemGroup>
 

@@ -22,6 +22,14 @@ public static class ExternalContent
     public static string Wrap(string text) =>
         $"{Open}\n{text.Replace("conteudo_externo", "conteudo externo", StringComparison.OrdinalIgnoreCase)}\n{Close}\n{Reminder}";
 
+    /// <summary>O texto sem a marca em volta, para o código ler.</summary>
+    public static string Unwrap(string text)
+    {
+        if (!text.StartsWith(Open + "\n", StringComparison.Ordinal)) return text;
+        var end = text.IndexOf("\n" + Close, StringComparison.Ordinal);
+        return end < 0 ? text[(Open.Length + 1)..] : text[(Open.Length + 1)..end];
+    }
+
     /// <summary>Erro de ferramenta, com ou sem a marca em volta.</summary>
     public static bool IsError(string text) => text.StartsWith("Erro", StringComparison.Ordinal) || text.StartsWith($"{Open}\nErro", StringComparison.Ordinal);
 

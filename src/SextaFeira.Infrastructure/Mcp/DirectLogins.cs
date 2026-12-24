@@ -13,8 +13,9 @@ namespace SextaFeira.Infrastructure.Mcp;
 /// <param name="Pkce">Dispensa o segredo do aplicativo: a prova é um código novo a cada login.</param>
 public sealed record DirectLogin(string AuthorizeUrl, string TokenUrl, string Host, bool Pkce);
 
-public sealed class DirectLogins(ConnectionStore store, LoginCallbacks callbacks, IHttpClientFactory http, Microsoft.Extensions.Configuration.IConfiguration config)
+public sealed class DirectLogins(ConnectionStore store, LoginCallbacks callbacks, IHttpClientFactory http, Microsoft.Extensions.Configuration.IConfiguration config, SecretFiles? files = null)
 {
+    private readonly SecretFiles _files = files ?? new();
     private static readonly TimeSpan LoginTime = TimeSpan.FromMinutes(10);
 
     private sealed class Tokens
@@ -81,7 +82,7 @@ public sealed class DirectLogins(ConnectionStore store, LoginCallbacks callbacks
         await _refreshing.WaitAsync(ct);
         try
         {
-            if (!File.Exists(FileOf(s)) || JsonSerializer.Deserialize<Tokens>(await File.ReadAllTextAsync(FileOf(s), ct)) is not { } saved) return null;
+            if (_files.Read(FileOf(s)) is not { } text || JsonSerializer.Deserialize<Tokens>(text) is not { } saved) return null;
             if (saved.ExpiresUtc > DateTime.UtcNow.AddMinutes(1)) return saved.Access;
             var (fresh, denied) = saved.Refresh is { } r ? await AskAsync(s, new() { ["grant_type"] = "refresh_token", ["refresh_token"] = r }, ct) : (null, true);
             if (fresh != null) { fresh.Refresh ??= saved.Refresh; Save(s, fresh); return fresh.Access; }
@@ -106,7 +107,7 @@ public sealed class DirectLogins(ConnectionStore store, LoginCallbacks callbacks
         return (tokens, false);
     }
 
-    private static void Save(ServiceRecipe s, Tokens tokens) => FileTokenCache.WriteFile(FileOf(s), JsonSerializer.Serialize(tokens));
+    private void Save(ServiceRecipe s, Tokens tokens) => _files.Write(FileOf(s), JsonSerializer.Serialize(tokens));
 
     private static string Random() => Url64(RandomNumberGenerator.GetBytes(48));
     private static string Url64(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');

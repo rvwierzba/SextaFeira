@@ -6,8 +6,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Application.Agent;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
+using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Realtime;
 using SextaFeira.Infrastructure.Storage;
+using SextaFeira.Infrastructure.Tools;
 using SextaFeira.Infrastructure.Voice;
 
 namespace SextaFeira.Android;
@@ -17,7 +19,7 @@ namespace SextaFeira.Android;
 public sealed record PhoneExit(DateTime WhenUtc, string Why, bool Fault, long MemoryMb);
 
 /// <summary>O que só o aparelho sabe fazer. Separado para a sessão ser testada no computador.</summary>
-public interface IPhone
+public interface IPhone : IPhoneHands
 {
     string Version { get; }
     string Name { get; }
@@ -28,7 +30,8 @@ public interface IPhone
     long MemoryOfMb(int? process);
     void KeepAwake(bool on);
     void Copy(string text);
-    void Open(string url);
+    /// <summary>Mantém o aplicativo acordado enquanto a pessoa está no navegador, entrando numa conta.</summary>
+    void StayAlive(bool on);
     void Install(string package);
     /// <summary>As últimas vezes em que o aplicativo fechou, da mais nova para a mais antiga.</summary>
     IReadOnlyList<PhoneExit> Exits { get; }
@@ -48,7 +51,7 @@ public sealed class AppSession : IScreens, IDisposable
     private const string Screen = "tela"; // só existe uma
 
     /// <summary>O que a página pode carregar: só ela mesma e as fontes. O detector de voz é WebAssembly.</summary>
-    public const string PagePolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'";
+    public const string PagePolicy = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://i.scdn.co; connect-src 'self'";
 
     private readonly Brain _brain;
     private readonly IPhone _phone;
@@ -80,6 +83,8 @@ public sealed class AppSession : IScreens, IDisposable
         _talk = new(this, () => brain.Agent, brain.Ear, new ChosenVoice(brain.Voice, () => brain.Settings.Current.Voice.GoogleVoice ? phone.SystemVoice : null), brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
             open: (_, page) => { phone.Open(page.Url); return Task.FromResult(true); }, resumeLast: false);
         brain.Settings.Changed += changed => { Emit("settingsChanged", null); _ = Task.Run(FollowSettingsAsync); };
+        brain.Services.SetupRequested += id => Emit("connectService", id);
+        brain.Logins.Login += address => { phone.StayAlive(address != null); if (address != null) phone.Open(address.AbsoluteUri); };
         _brain.Measured += s => { lock (_speeds) _speeds.Add(s); };
         _report.AppendLine($"Sexta-feira {phone.Version}, {phone.Name}; núcleos: {brain.Cores.Threads} (máscara {brain.Cores.Mask}); modelo {Brain.Model.Name}");
     }
@@ -91,6 +96,7 @@ public sealed class AppSession : IScreens, IDisposable
     public async Task StartAsync()
     {
         ReadExits();
+        _ = Task.Run(_brain.ReconnectAsync);
         if (Cloud) Model("ready", CloudReady);
         else if (!_brain.ModelReady) AskToDownload(null);
         if (!Brain.SpeechDownloaded) Speech("missing");
@@ -303,6 +309,11 @@ public sealed class AppSession : IScreens, IDisposable
             using var doc = JsonDocument.Parse(body.Length > 0 ? body : "{}");
             return doc.RootElement.TryGetProperty(name, out var v) ? v.GetString() : null;
         }
+        int Number(string name)
+        {
+            using var doc = JsonDocument.Parse(body.Length > 0 ? body : "{}");
+            return doc.RootElement.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
+        }
         switch (verb, path)
         {
             case ("GET", "/api/conversations"): return new { status = 200, body = new { items = _brain.Conversations.List() } };
@@ -316,6 +327,19 @@ public sealed class AppSession : IScreens, IDisposable
             case ("PUT", "/api/brain/gemma"):
                 var (connected, said) = await _brain.Selector.ConnectGemmaAsync(Field("key"), _life.Token);
                 return Answer(connected, said);
+            case ("GET", "/api/connections"): return new { status = 200, body = new { services = _brain.Services.List() } };
+            case ("POST", "/api/connections/receive"):
+                return await _brain.ReceiveAsync(Field("pass") ?? "", _life.Token) is { } got ? Answer(got.Ok, got.Message) : Answer(false, "Este código não é da Sexta-feira, ou veio pela metade.");
+            case ("POST" or "DELETE", _) when path.StartsWith("/api/connections/", StringComparison.Ordinal):
+                var id = path["/api/connections/".Length..];
+                if (ConnectionService.Recipes(id) == null) return new { status = 404, body = new { error = "Serviço desconhecido." } };
+                if (verb == "DELETE") { await _brain.Services.DisconnectAsync(id); return Answer(true, "Desconectado."); }
+                return await _brain.Services.ConnectAsync(id, JsonSerializer.Deserialize<Dictionary<string, string?>>(body.Length > 0 ? body : "{}")!) is { } wrong ? Answer(false, wrong) : Answer(true, "");
+            case ("GET", "/api/player"): return new { status = 200, body = new { connected = _brain.Spotify.Connected, now = await _brain.Spotify.NowAsync(_life.Token) is { } now ? now with { Volume = now.Volume ?? _phone.Volume() } : null } };
+            case ("POST", "/api/player"):
+                if (Field("action") is not ("play" or "pause" or "next" or "previous" or "volume")) return Answer(false, "Comando desconhecido.");
+                await _brain.Phone.ControlAsync(Field("action")!, Number("amount"), _life.Token);
+                return Answer(true, "");
             default: return new { status = 404, body = new { error = "Isto ainda não existe no aplicativo." } };
         }
     }

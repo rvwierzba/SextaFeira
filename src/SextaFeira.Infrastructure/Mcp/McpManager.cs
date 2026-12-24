@@ -55,6 +55,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
     private readonly IConfiguration _config;
     private readonly ConnectionStore _store;
     private readonly LoginCallbacks _logins;
+    private readonly SecretFiles _files;
     private readonly SemaphoreSlim _reloadLock = new(1, 1);
 
     private sealed class Connection
@@ -74,12 +75,13 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
     /// <summary>Endereço de retorno do login. Usa a porta do próprio servidor, que também está aberta no Docker.</summary>
     public string CallbackUrl { get; }
 
-    public McpManager(ILogger<McpManager> logger, ILoggerFactory loggerFactory, ConnectionStore store, LoginCallbacks logins, IConfiguration config)
+    public McpManager(ILogger<McpManager> logger, ILoggerFactory loggerFactory, ConnectionStore store, LoginCallbacks logins, IConfiguration config, SecretFiles? files = null)
     {
         CallbackUrl = $"http://localhost:{config["HttpPort"] ?? "5000"}/oauth/callback";
         _config = config;
         _store = store;
         _logins = logins;
+        _files = files ?? new();
         _logger = logger;
         _loggerFactory = loggerFactory;
     }
@@ -175,7 +177,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
             foreach (var s in ServiceCatalog.GoogleServices) await StopAsync(s.Id);
             foreach (var file in ServiceCatalog.GoogleServices.Select(s => TokenPath(s.Id)).Append(GoogleTokens).Where(File.Exists))
             {
-                await RevokeAsync(await new FileTokenCache(file).GetTokensAsync(CancellationToken.None));
+                await RevokeAsync(await new FileTokenCache(file, _files).GetTokensAsync(CancellationToken.None));
                 File.Delete(file);
             }
         }
@@ -186,6 +188,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
     /// <summary>Apagar daqui não basta: o Google também precisa esquecer. Sem internet, a pessoa ainda pode tirar o acesso na conta dela.</summary>
     private async Task RevokeAsync(TokenContainer? tokens)
     {
+        if (_config["KeepGoogleGrant"] == "true") return; // no celular: o mesmo acesso continua valendo no computador
         if ((tokens?.RefreshToken ?? tokens?.AccessToken) is not { Length: > 0 } token) return;
         try
         {
@@ -224,7 +227,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
         return config;
     }
 
-    private static string GoogleTokens => TokenPath(ServiceCatalog.Google);
+    internal static string GoogleTokens => TokenPath(ServiceCatalog.Google);
     private static string TokenPath(string name) => Path.Combine(DataPaths.McpTokens, Sanitize(name) + ".json");
 
     private async Task StopAsync(string name)
@@ -262,7 +265,7 @@ public sealed class McpManager : IToolProvider, IHostedService, IAsyncDisposable
                         ScopeSelector = config.Scopes is { } scopes ? _ => scopes : null,
                         AdditionalAuthorizationParameters = config.LoginParameters ?? [],
                         DynamicClientRegistration = new() { ClientName = "Sexta-Feira" },
-                        TokenCache = new FileTokenCache(config.TokenFile ?? TokenPath(name)),
+                        TokenCache = new FileTokenCache(config.TokenFile ?? TokenPath(name), _files),
                     },
                 }, config.GoogleLogin ? new HttpClient(new GoogleLoginHandler()) { Timeout = Timeout.InfiniteTimeSpan } : new HttpClient { Timeout = Timeout.InfiniteTimeSpan },
                     _loggerFactory, ownsHttpClient: true)

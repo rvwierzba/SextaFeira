@@ -8,7 +8,7 @@ namespace SextaFeira.Infrastructure.Mcp;
 /// aquele texto é mostrado na tela de configurações; estas chaves nunca saem do servidor.
 /// </summary>
 /// <param name="shared">Cadastros que já vêm com a instalação (ServiceApps:spotify:clientId): quem recebe assim só clica em entrar.</param>
-public sealed class ConnectionStore(string? path = null, Func<string, string?>? shared = null)
+public sealed class ConnectionStore(string? path = null, Func<string, string?>? shared = null, SecretFiles? files = null)
 {
     private sealed class Data
     {
@@ -18,6 +18,7 @@ public sealed class ConnectionStore(string? path = null, Func<string, string?>? 
 
     private readonly string _path = path ?? DataPaths.Connections;
     private readonly object _lock = new();
+    private readonly SecretFiles _files = files ?? new();
 
     public IReadOnlyList<ServiceRecipe> Connected() { lock (_lock) { var d = Load(); return ServiceCatalog.All.Where(s => d.Services.Contains(s.Id)).ToList(); } }
 
@@ -49,6 +50,21 @@ public sealed class ConnectionStore(string? path = null, Func<string, string?>? 
         }
     }
 
+    /// <summary>Guarda só o cadastro: falta a pessoa entrar na conta.</summary>
+    public void Keep(ServiceRecipe s, IReadOnlyDictionary<string, string?> values)
+    {
+        lock (_lock)
+        {
+            var was = Load().Services.Contains(s.Id);
+            if (Save(s, values) != null || was) return;
+            var data = Load();
+            data.Services.Remove(s.Id);
+            Write(data);
+        }
+    }
+
+    public bool HasSecrets { get { lock (_lock) return Load().Secrets.Count > 0; } }
+
     public void Remove(ServiceRecipe s)
     {
         lock (_lock)
@@ -61,7 +77,7 @@ public sealed class ConnectionStore(string? path = null, Func<string, string?>? 
         }
     }
 
-    private Data Load() => File.Exists(_path) ? JsonSerializer.Deserialize<Data>(File.ReadAllText(_path)) ?? new() : new();
+    private Data Load() => _files.Read(_path) is { } text ? JsonSerializer.Deserialize<Data>(text) ?? new() : new();
 
-    private void Write(Data data) => FileTokenCache.WriteFile(_path, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
+    private void Write(Data data) => _files.Write(_path, JsonSerializer.Serialize(data, new JsonSerializerOptions { WriteIndented = true }));
 }

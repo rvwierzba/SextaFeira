@@ -89,7 +89,8 @@ builder.Services.AddSingleton<IEnumerable<ITool>>(sp =>
         .Concat(sp.GetRequiredService<CodeTools>().Create())
         .ToList());
 
-builder.Services.AddSingleton(_ => new ConnectionStore(shared: field => builder.Configuration[$"ServiceApps:{field}"]));
+builder.Services.AddSingleton(_ => new SecretFiles());
+builder.Services.AddSingleton(sp => new ConnectionStore(files: sp.GetRequiredService<SecretFiles>(), shared: field => builder.Configuration[$"ServiceApps:{field}"]));
 builder.Services.AddSingleton<LoginCallbacks>();
 builder.Services.AddSingleton<DirectLogins>();
 builder.Services.AddSingleton<ConnectionService>();

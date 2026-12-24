@@ -1,9 +1,11 @@
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Application.Agent;
 using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
+using SextaFeira.Infrastructure.Mcp;
 using SextaFeira.Infrastructure.Storage;
 using SextaFeira.Infrastructure.Tools;
 using SextaFeira.Infrastructure.Voice;
@@ -31,6 +33,15 @@ public sealed class Brain : IDisposable
     public ErinomeVoice Voice { get; }
     public WorldVoice World { get; }
 
+    // Os mesmos serviços da web, com os acessos cifrados pelo cofre do Android.
+    private readonly McpManager _mcp;
+    private readonly SecretFiles _files;
+    private readonly ConnectionStore _store;
+    public ConnectionService Services { get; }
+    public LoopbackReturn Logins { get; }
+    public SpotifyPlayer Spotify { get; }
+    public PhoneTools Phone { get; }
+
     public ConversationAgent Agent { get; }
     public EngineRouter Router { get; }
     public BrainSelector Selector { get; }
@@ -50,7 +61,7 @@ public sealed class Brain : IDisposable
     public string ServerLog => _server.Log;
     public bool ModelReady => ModelDownloader.IsReady(Model, ModelFolder);
 
-    public Brain(string data, string models, string nativeLibraries, ISecretBox? vault = null)
+    public Brain(string data, string models, string nativeLibraries, IPhoneHands hands, ISecretBox? vault = null, IReadOnlyDictionary<string, string?>? options = null)
     {
         ModelFolder = models;
         DataPaths.Initialize(data);
@@ -75,10 +86,37 @@ public sealed class Brain : IDisposable
         Router = new EngineRouter([new GeminiEngine(_http, Settings), Local], Settings);
         Selector = new BrainSelector(Router, Settings);
         var memory = new FileMemoryStore((texts, ct) => LocalEmbedder.FromServerAsync(_http, _vectors, texts, ct), NullLogger<FileMemoryStore>.Instance);
+        // O mesmo endereço de volta da web: o cadastro feito lá serve aqui.
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>(options ?? new Dictionary<string, string?>()) { ["KeepGoogleGrant"] = "true" }).Build();
+        _files = new SecretFiles(vault);
+        _store = new ConnectionStore(files: _files);
+        var callbacks = new LoginCallbacks();
+        Logins = new LoopbackReturn(callbacks, int.Parse(config["HttpPort"] ?? "5000"));
+        _mcp = new McpManager(NullLogger<McpManager>.Instance, NullLoggerFactory.Instance, _store, callbacks, config, _files);
+        var direct = new DirectLogins(_store, callbacks, _http, config, _files);
+        Services = new ConnectionService(_store, _mcp, direct);
+        Spotify = new SpotifyPlayer(_http, direct, config);
+        Phone = new PhoneTools(hands, Spotify, new LinkedInPoster(_http, direct, config));
         var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))
-            .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).Append(Selector.CreateTool()).ToList();
-        Agent = new ConversationAgent(Router, new ToolRegistry(tools, [], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
+            .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).Append(Selector.CreateTool()).Append(Services.CreateTool()).ToList();
+        Agent = new ConversationAgent(Router, new ToolRegistry(tools, [_mcp, Phone], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
+    }
+
+    /// <summary>Religa os serviços já conectados. Nenhum login abre sozinho.</summary>
+    public Task ReconnectAsync() => _mcp.ReloadAsync(interactive: false);
+
+    /// <summary>Guarda o que veio do computador pelo QR code. Nulo se o código não é dela.</summary>
+    public async Task<(bool Ok, string Message)?> ReceiveAsync(string code, CancellationToken ct)
+    {
+        if (PhonePass.Read(code) is not { } pass) return null;
+        var brain = pass.Key != null ? await Selector.ConnectGemmaAsync(pass.Key, ct) : (true, "");
+        var (on, missing) = await pass.SaveAsync(_store, _files, ct);
+        await ReconnectAsync();
+        if (pass.Key != null && brain.Item1) on.Insert(0, "Gemma");
+        static string Join(List<string> l) => l.Count < 2 ? string.Concat(l) : $"{string.Join(", ", l[..^1])} e {l[^1]}";
+        var said = (on.Count > 0 ? $"Pronto, trouxe: {Join(on)}." : "") + (missing.Count > 0 ? $" Falta entrar na conta: {Join(missing)}. É um toque, em Serviços." : "") + (brain.Item1 ? "" : $" A chave do Gemma não serviu: {brain.Item2}");
+        return (on.Count + missing.Count > 0, said.Trim());
     }
 
     public Task DownloadAsync(IProgress<long> progress, CancellationToken ct) => new ModelDownloader(_http).EnsureAsync(Model, ModelFolder, progress, ct);
@@ -150,6 +188,7 @@ public sealed class Brain : IDisposable
             c.DefaultRequestHeaders.AcceptLanguage.ParseAdd("pt-BR,pt;q=0.9");
             c.MaxResponseContentBufferSize = 5 * 1024 * 1024;
         }).ConfigurePrimaryHttpMessageHandler(PublicOnlyHandler.Create).AddHttpMessageHandler(() => new TransientRetryHandler());
+        services.AddHttpClient("linkedin", c => c.Timeout = TimeSpan.FromSeconds(20)).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler());
         services.AddHttpClient("open-data", c =>
         {
             c.Timeout = TimeSpan.FromSeconds(15);
@@ -161,5 +200,5 @@ public sealed class Brain : IDisposable
     /// <summary>Tira os vetores da memória; o que ela aprendeu continua guardado.</summary>
     public void StopLearning() => _vectors.Stop();
 
-    public void Dispose() { Local.Dispose(); _vectors.Dispose(); Voice.Dispose(); World.Dispose(); Ear.Dispose(); }
+    public void Dispose() { Logins.Dispose(); _ = _mcp.DisposeAsync().AsTask(); Local.Dispose(); _vectors.Dispose(); Voice.Dispose(); World.Dispose(); Ear.Dispose(); }
 }

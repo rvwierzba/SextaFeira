@@ -64,7 +64,7 @@ public static class ServiceCatalog
     ];
     private static readonly string[] LinkedInSteps =
     [
-        "Abra o painel do LinkedIn e crie um aplicativo. Se ele pedir uma página de empresa, pode ser uma criada só para isso.",
+        "Abra o painel do LinkedIn e crie um aplicativo. No campo da página, escolha a que o próprio LinkedIn oferece para quem não tem empresa (Default Company Page). O texto sai no seu perfil.",
         "Em Products, ative Share on LinkedIn e Sign In with LinkedIn using OpenID Connect.",
         "Em Auth, cole o endereço de retorno abaixo e copie o Client ID e o Client Secret para cá.",
     ];
@@ -116,7 +116,7 @@ public static class ServiceCatalog
             Noise = ["viewUrl", "nextPageToken", "parentId", "owner", "commentThreads", "iconUrl"],
             Topics = ["drive", "docs", "documento", "planilha"],
         },
-        new("spotify", "Spotify", "Tocar a música, o artista ou a playlist que você pedir.", "", ["spotify", "musica"], SpotifySteps, "https://developer.spotify.com/dashboard/create",
+        new("spotify", "Spotify", "Tocar o que você pedir, pausar, trocar de música e mudar o volume.", "", ["spotify", "musica"], SpotifySteps, "https://developer.spotify.com/dashboard/create",
             [new("clientId", "Client ID")], Scopes: ["user-modify-playback-state", "user-read-playback-state"])
         { Direct = new("https://accounts.spotify.com/authorize", "https://accounts.spotify.com/api/token", "127.0.0.1", Pkce: true) },
         new("linkedin", "LinkedIn", "Publicar no seu perfil, sempre com o seu sim. O LinkedIn não deixa aplicativos lerem mensagens nem o feed.", "", ["linkedin", "linked in"], LinkedInSteps,

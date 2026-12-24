@@ -12,6 +12,7 @@ import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ServicesPanel } from './components/hud/ServicesPanel';
 import { ProgrammerCard } from './components/hud/ProgrammerCard';
 import { AppModelCard, AppSettings, AppVoiceCard, AppExtraCard, AppUpdateBar } from './components/hud/AppCards';
+import { MiniPlayer } from './components/hud/MiniPlayer';
 import { useAssistant } from './hooks/useAssistant';
 import { isApp } from './lib/core';
 
@@ -48,9 +49,9 @@ export const App: React.FC = () => {
             <Code2 size={13} /> <span className="hud-hide-mobile">{a.programmer.phase ? 'PROGRAMANDO' : 'CÓDIGO'}</span>
           </button>
         )}
-        {!isApp && <button className="hud-dock-toggle-btn" onClick={() => a.setConnecting(a.connecting ? null : 'todos')} aria-label="Serviços" aria-expanded={!!a.connecting} style={{ borderRadius: 20, padding: '7px 14px' }}>
+        <button className="hud-dock-toggle-btn" onClick={() => a.setConnecting(a.connecting ? null : 'todos')} aria-label="Serviços" aria-expanded={!!a.connecting} style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Plug size={13} /> <span className="hud-hide-mobile">SERVIÇOS</span>
-        </button>}
+        </button>
         <button className="hud-dock-toggle-btn" onClick={() => setSettingsOpen(true)} aria-label="Configurações" style={{ borderRadius: 20, padding: '7px 14px' }}>
           <Settings size={13} /> <span className="hud-hide-mobile">CONFIGURAÇÕES</span>
         </button>
@@ -96,6 +97,7 @@ export const App: React.FC = () => {
           isThinking={isThinking}
           activeProvider={engineLabel}
         />
+        <MiniPlayer hidden={settingsOpen || logOpen || !!a.connecting || !!a.approval || !!offerBrain} version={a.lastLatency} />
       </div>
 
       <HudStatusBar
@@ -113,7 +115,7 @@ export const App: React.FC = () => {
       {a.appVoice && a.askVoice && !offerBrain && !settingsOpen && !logOpen && !a.approval && (a.appModel?.phase === 'ready' || a.appModel?.phase === 'reading') && <AppVoiceCard voice={a.appVoice} call={a.callApp} onClose={() => a.setAskVoice(false)} />}
       {a.appExtra && a.askExtra && !offerBrain && a.appVoice?.phase === 'ready' && !settingsOpen && !logOpen && !a.approval && a.appModel?.phase === 'ready' && <AppExtraCard extra={a.appExtra} call={a.callApp} onClose={() => a.setAskExtra(false)} />}
       {a.appUpdate && <AppUpdateBar update={a.appUpdate} call={a.callApp} onClose={() => a.setAppUpdate(null)} />}
-      {isApp ? settingsOpen && <AppSettings call={a.callApp} speaker={a.speaker} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} setGoogleVoice={a.setGoogleVoice} devices={a.devices} deviceName={a.device.name}
+      {isApp ? settingsOpen && <AppSettings call={a.callApp} speaker={a.speaker} onClose={() => setSettingsOpen(false)} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onServices={() => { setSettingsOpen(false); a.setConnecting('todos'); }} /> : <SettingsPanel open={settingsOpen} onClose={() => { setSettingsOpen(false); a.refreshBrain(); }} speaker={a.speaker} setGoogleVoice={a.setGoogleVoice} devices={a.devices} deviceName={a.device.name}
         onPhone={() => { setSettingsOpen(false); a.setKeyToPhone(true); }} onBrain={() => { setSettingsOpen(false); a.openBrain(); }} onConnect={id => { setSettingsOpen(false); a.setConnecting(id); }} />}
     </div>
   );

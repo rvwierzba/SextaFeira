@@ -40,7 +40,7 @@ public sealed class MainActivity : Activity, IPhone
         // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
         _session = Task.Run(() =>
         {
-            var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), programs, new PhoneVault());
+            var brain = new Brain(System.IO.Path.Combine(files, "dados"), System.IO.Path.Combine(files, "modelos"), programs, this, new PhoneVault());
             return new AppSession(brain, this, text => RunOnUiThread(() => _port?.PostMessage(new WebMessage(text))));
         });
         _installAnswer = new InstallAnswer(this);
@@ -252,6 +252,50 @@ public sealed class MainActivity : Activity, IPhone
         try { StartActivity(new Intent(Intent.ActionView, Uri.Parse(uri.AbsoluteUri))); }
         catch (ActivityNotFoundException) { }
     });
+
+    // ── Mãos: abrir aplicativos, música e volume ─────────────
+
+    public void StayAlive(bool on) => RunOnUiThread(() =>
+    {
+        try { if (on) StartForegroundService(new Intent(this, typeof(LoginKeeper))); else StopService(new Intent(this, typeof(LoginKeeper))); }
+        catch (Java.Lang.IllegalStateException) { } // o Android não deixou: o login ainda termina quando a pessoa volta ao aplicativo
+    });
+
+    public bool OpenApp(string name)
+    {
+        var icons = new Intent(Intent.ActionMain).AddCategory(Intent.CategoryLauncher);
+#pragma warning disable CA1422 // a forma nova pede o Android 13
+        var apps = PackageManager!.QueryIntentActivities(icons, 0).Select(a => (Name: SextaFeira.Application.Agent.WakeWord.Normalize(a.LoadLabel(PackageManager)?.ToString() ?? ""), a.ActivityInfo!.PackageName)).Where(a => a.Name.Length > 0).ToList();
+#pragma warning restore CA1422
+        var package = apps.FirstOrDefault(a => a.Name == name).PackageName ?? apps.FirstOrDefault(a => a.Name.StartsWith(name + " ", StringComparison.Ordinal) || a.Name.Replace(" ", "") == name.Replace(" ", "")).PackageName;
+        if (package == null || PackageManager.GetLaunchIntentForPackage(package) is not { } open) return false;
+        RunOnUiThread(() => StartActivity(open));
+        return true;
+    }
+
+    private global::Android.Media.AudioManager Audio => (global::Android.Media.AudioManager)GetSystemService(AudioService)!;
+
+    public void MediaKey(string action)
+    {
+        var key = action switch { "next" => Keycode.MediaNext, "previous" => Keycode.MediaPrevious, "play" => Keycode.MediaPlay, "pause" => Keycode.MediaPause, _ => Keycode.MediaPlayPause };
+        Audio.DispatchMediaKeyEvent(new KeyEvent(KeyEventActions.Down, key));
+        Audio.DispatchMediaKeyEvent(new KeyEvent(KeyEventActions.Up, key));
+    }
+
+    public int Volume(int? set = null)
+    {
+        var max = Audio.GetStreamMaxVolume(global::Android.Media.Stream.Music);
+        if (set is { } level) Audio.SetStreamVolume(global::Android.Media.Stream.Music, (int)Math.Round(level / 100.0 * max), 0);
+        return (int)Math.Round(100.0 * Audio.GetStreamVolume(global::Android.Media.Stream.Music) / max);
+    }
+
+    public bool PlayInSpotify(string query)
+    {
+        var play = new Intent(global::Android.Provider.MediaStore.IntentActionMediaPlayFromSearch).SetPackage("com.spotify.music").PutExtra(SearchManager.Query, query).PutExtra(global::Android.Provider.MediaStore.ExtraMediaFocus, "vnd.android.cursor.item/*");
+        if (play.ResolveActivity(PackageManager!) == null) return false;
+        RunOnUiThread(() => StartActivity(play));
+        return true;
+    }
 
     // ── Atualização ───────────────────────────────────────────
 

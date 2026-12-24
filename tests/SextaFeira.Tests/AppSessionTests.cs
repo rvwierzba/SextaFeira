@@ -20,7 +20,7 @@ public sealed class AppSessionTests : IDisposable
     public AppSessionTests()
     {
         _phone = new Phone(Path.Combine(_folder, "atualizacao"));
-        _session = new AppSession(new Brain(Path.Combine(_folder, "dados"), Path.Combine(_folder, "modelos"), _folder), _phone,
+        _session = new AppSession(new Brain(Path.Combine(_folder, "dados"), Path.Combine(_folder, "modelos"), _folder, _phone), _phone,
             text => _sent.Enqueue(JsonDocument.Parse(text).RootElement.Clone()));
     }
 
@@ -36,7 +36,16 @@ public sealed class AppSessionTests : IDisposable
         public long MemoryOfMb(int? process) => 0;
         public void KeepAwake(bool on) { }
         public void Copy(string text) => Copied = text;
-        public void Open(string url) { }
+        public List<string> Opened { get; } = [];
+        public void Open(string url) => Opened.Add(url);
+        public void StayAlive(bool on) => Awake = on;
+        public bool Awake { get; private set; }
+        public bool OpenApp(string name) { if (name != "youtube") return false; Opened.Add("app:" + name); return true; }
+        public List<string> Keys { get; } = [];
+        public void MediaKey(string action) => Keys.Add(action);
+        private int _volume = 50;
+        public int Volume(int? set = null) => _volume = set ?? _volume;
+        public bool PlayInSpotify(string query) { Keys.Add("toca " + query); return true; }
         public List<PhoneExit> Closed { get; } = [];
         public IReadOnlyList<PhoneExit> Exits => Closed;
         public ISystemEar? SystemEar { get; set; }
@@ -146,6 +155,27 @@ public sealed class AppSessionTests : IDisposable
     {
         await Ask(1, "SendUtterance", Convert.ToBase64String(new byte[32000]), false);
         Assert.Contains("não está pronto", Events("notice").Single().GetString());
+    }
+
+    [Fact]
+    public async Task Servicos_e_musica_atendem_a_mesma_tela_da_web()
+    {
+        JsonElement Body(int id) => Reply(id).GetProperty("data").GetProperty("body");
+        await Ask(1, "Api", "GET", "/api/connections", "");
+        Assert.Contains(Body(1).GetProperty("services").EnumerateArray(), s => s.GetProperty("id").GetString() == "spotify");
+        await Ask(2, "Api", "POST", "/api/connections/receive", """{"pass":"lixo"}""");
+        Assert.Equal(400, Reply(2).GetProperty("data").GetProperty("status").GetInt32());
+        await Ask(3, "Api", "POST", "/api/connections/receive", JsonSerializer.Serialize(new { pass = """{"s":{"spotify":{"clientId":"abc"}}}""" }));
+        Assert.Contains("Falta entrar na conta: Spotify", Body(3).GetProperty("message").GetString());
+        await Ask(4, "Api", "POST", "/api/connections/inventado", "{}");
+        Assert.Equal(404, Reply(4).GetProperty("data").GetProperty("status").GetInt32());
+        await Ask(5, "Api", "GET", "/api/player", "");
+        Assert.Equal(JsonValueKind.Null, Body(5).GetProperty("now").ValueKind);
+        await Ask(6, "Api", "POST", "/api/player", """{"action":"volume","amount":30}"""); // sem o Spotify, é a música do celular
+        await Ask(7, "Api", "POST", "/api/player", """{"action":"next"}""");
+        await Ask(8, "Api", "POST", "/api/player", """{"action":"formatar"}""");
+        Assert.Equal((30, "next"), (_phone.Volume(), _phone.Keys.Single()));
+        Assert.Equal(400, Reply(8).GetProperty("data").GetProperty("status").GetInt32());
     }
 
     public void Dispose()

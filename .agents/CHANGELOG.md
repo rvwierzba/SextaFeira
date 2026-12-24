@@ -1,5 +1,22 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.7.0] - 2026-12-24
+
+**Novo (web e aplicativo)**
+- Google, Spotify, GitHub, LinkedIn e Notion no aplicativo, em **Serviços**. Um QR code só leva tudo do computador: a chave do Gemma, o Google e o GitHub já entram conectados; Spotify e LinkedIn pedem um toque em Entrar.
+- Miniplayer do Spotify, com capa, andamento, pausa, troca de música e volume. Os mesmos comandos por voz: "pausa", "próxima música", "aumenta o volume". O Spotify exige conta Premium.
+- No aplicativo, "abre o YouTube" abre o aplicativo instalado, e "toca Legião Urbana" funciona pelo Spotify do celular mesmo sem conectar.
+- "Lê o segundo", depois de ela listar os e-mails.
+
+**Segurança (web e aplicativo)**
+- Os acessos às contas também ficam cifrados no disco. Os antigos passam a cifrados na primeira leitura.
+- No aplicativo, e-mail e agenda são contados pelo código, sem passar pelo Gemma do Google, e ficam fora do que ele recebe depois.
+
+**Mudança (aplicativo)**
+- Enquanto você entra numa conta pelo navegador, um aviso mantém o aplicativo acordado, por no máximo três minutos.
+
+**Falta testar:** o login real de cada conta e o Spotify tocando, no celular. No emulador foi testado até a tela de login, e o miniplayer com um Spotify simulado.
+
 ## [Android 0.6.0] - 2026-12-24
 
 **Novo (web e aplicativo)**

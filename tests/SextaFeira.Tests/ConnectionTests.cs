@@ -4,6 +4,7 @@ using Xunit;
 
 namespace SextaFeira.Tests;
 
+[Collection("dados")] // a cifra usa a pasta de dados, que outros testes trocam
 public class ConnectionTests : IDisposable
 {
     private readonly string _dir = Directory.CreateTempSubdirectory("sexta-conn").FullName;

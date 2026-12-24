@@ -26,8 +26,9 @@ public static class BackupService
             {
                 using var from = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
                 using var to = zip.CreateEntry(Path.GetRelativePath(root, path).Replace('\\', '/')).Open();
-                if (Path.GetFileName(path) == "settings.json") to.Write(Encoding.UTF8.GetBytes(FileSecretBox.In(root).OpenAll(new StreamReader(from).ReadToEnd()))); // a cifra daqui não abre em outro computador
-                else from.CopyTo(to);
+                // A cifra daqui não abre em outro computador: a cópia leva o conteúdo aberto, dentro da senha dela.
+                var text = new StreamReader(from).ReadToEnd();
+                to.Write(Encoding.UTF8.GetBytes(SecretText.IsSealed(text) ? FileSecretBox.In(root).Open(text) ?? "" : Path.GetFileName(path) == "settings.json" ? FileSecretBox.In(root).OpenAll(text) : text));
             }
         var plain = memory.ToArray();
         var (salt, nonce, sealedData, tag) = (RandomNumberGenerator.GetBytes(Salt), RandomNumberGenerator.GetBytes(Nonce), new byte[plain.Length], new byte[Tag]);

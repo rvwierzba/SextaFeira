@@ -252,7 +252,9 @@ public sealed partial class ConversationAgent
         var tools = ToolSelector.Select(_tools.GetAll(), conversation.All(), topic);
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
-        if (engine.MayStudyContent && HasPrivate(conversation)) (engine, engines) = (_router.Local, new());
+        // Sem um modelo daqui que saiba ler, o código conta o que é particular, e a nuvem segue com a conversa sem essa parte.
+        var localReads = _router.Local.IsConfigured && !ModelProfile.For(_router.Local.CurrentModel).Compact;
+        if (localReads && engine.MayStudyContent && HasPrivate(conversation)) (engine, engines) = (_router.Local, new());
         var (compact, systemPrompt) = Speaks(engine); // cada modelo tem as suas instruções
         (bool, string) Speaks(IChatEngine who) => (who.IsLocal && ModelProfile.For(who.CurrentModel).Compact /* quem decide se a fala é com ela é o código */, SystemPromptBuilder.BuildStatic(settings, tools, who.CurrentModel));
         var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed || compact, approvalNote ?? chatNote, userText, pending == null && chatNote == null ? SkillLibrary.Hint($"{userText} {topic}", tools) : null);
@@ -284,6 +286,7 @@ public sealed partial class ConversationAgent
         var limit = maxSentences + 2; // fora do papo
         var claimed = false; // disse que fez sem ter feito, e já foi cobrada
         var mayClaim = !approved && approvalNote == null && chatNote == null && quick == null && !userText.Contains('?');
+        var toldPrivate = false;
         var parroted = false; // já pediu outra resposta por causa de repetição
         (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
@@ -291,11 +294,34 @@ public sealed partial class ConversationAgent
         for (var round = 0; round <= MaxToolRounds; round++)
         {
             // Leu um e-mail agora: daqui em diante, quem conta é o modelo local.
-            if (engine.MayStudyContent && HasPrivate(conversation)) Use(_router.Local);
+            if (localReads && engine.MayStudyContent && HasPrivate(conversation)) Use(_router.Local);
+            else if (!localReads && conversation.All() is [.., { Role: Roles.Tool } found] && SourceOf(found.ToolName).Length > 0 && !toldPrivate)
+            {
+                toldPrivate = true;
+                var raw = ExternalContent.Unwrap(found.Content);
+                if (found.ToolName == "gmail__search_threads" && AsksToRead(found.ToolName, userText) && FirstId(raw, userText) is { } mail && tools.FirstOrDefault(t => t.Spec.Name == "gmail__get_thread") is { } open)
+                {
+                    var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], open.Spec.Name, JsonSerializer.Serialize(new { threadId = mail }));
+                    yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
+                    var opening = Stopwatch.StartNew();
+                    var (opened, text) = await RunToolAsync(open, ParseArgs(call)!.Value, context, ct);
+                    yield return new AgentToolFinished(call.Name, opened, Preview(text), opening.Elapsed.TotalMilliseconds);
+                    conversation.Add(AgentMessage.Assistant("", [call]));
+                    conversation.Add(AgentMessage.ToolResult(call, ExternalContent.Wrap(text)));
+                    (found, raw) = (found with { ToolName = call.Name }, text);
+                }
+                var told = PrivateTalk.Tell(found.ToolName!, raw);
+                conversation.Add(AgentMessage.Assistant(told));
+                spokenText.Append(told);
+                yield return new AgentTextDelta(told);
+                yield return new AgentSentence(SpeechText.Clean(told));
+                answeredBy = "resposta direta";
+                break;
+            }
             var chatting = casual && engine.IsLocal;
             var profile = ModelProfile.For(engine.CurrentModel);
             var nudge = claimed && !fetched ? NudgeClaim : parroted ? NoParrot : reminded ? NudgeTell : nudged && !fetched && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
-            var history = HouseRules.Remind(_rules, conversation.Snapshot(HistoryLimit));
+            var history = HouseRules.Remind(_rules, engine.MayStudyContent ? PrivateTalk.Strip(conversation.Snapshot(HistoryLimit), t => SourceOf(t).Length > 0) : conversation.Snapshot(HistoryLimit));
             // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
             var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history, chatNote, compact) : WithNotes(history, nudge),
                 round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.9 : profile.ChatTemperature : engine.IsLocal && !parroted ? profile.TaskTemperature : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
@@ -633,6 +659,7 @@ public sealed partial class ConversationAgent
         var before = conversation.All().Take(mark).ToList();
         if (before is [.., { Role: Roles.User } asked, { Role: Roles.Assistant, Content: Intents.AskHour }] && Intents.Match(CompleteHour(asked.Content, userText), now, Has) is { Tool: "set_reminder" } complete)
             return complete;
+        if (Has("gmail__get_thread") && PrivateTalk.Pointed(userText, before) is { } mail) return new QuickCommands.Quick(null, "gmail__get_thread", JsonSerializer.Serialize(new { threadId = mail })) { Tell = true };
         if (Connections(userText) is { } connected) return new QuickCommands.Quick(connected);
         if (Abilities.Answer(userText, start => _tools.GetAll().Any(t => t.Spec.Name.StartsWith(start, StringComparison.Ordinal))) is { } able) return new QuickCommands.Quick(able);
         // "Não, adiciona ovos na lista": o "não" é sobre a resposta anterior; o resto é um pedido como outro qualquer.
