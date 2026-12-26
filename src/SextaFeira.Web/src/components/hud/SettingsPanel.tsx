@@ -220,20 +220,6 @@ export const SettingsPanel: React.FC<Props> = ({ open, onClose, speaker, setGoog
               </label>
               <span style={label}>Janela para continuar sem chamar de novo: {settings.voice.followUpWindowSeconds}s</span>
               <input type="range" min={5} max={90} value={settings.voice.followUpWindowSeconds} onChange={e => update('voice.followUpWindowSeconds', Number(e.target.value))} />
-              <span style={label}>Quem entende a sua fala</span>
-              <select style={input} value={settings.voice.recognizer} onChange={e => update('voice.recognizer', e.target.value)}>
-                <option value="parakeet">Parakeet (recomendado: mais preciso e rápido)</option>
-                <option value="whisper">Whisper</option>
-              </select>
-              {settings.voice.recognizer === 'whisper' && (
-                <select style={input} aria-label="Tamanho do Whisper" value={settings.voice.whisperModel} onChange={e => update('voice.whisperModel', e.target.value)}>
-                  {['tiny', 'base', 'small', 'medium', 'large-v3-turbo'].map(m => <option key={m}>{m}</option>)}
-                </select>
-              )}
-              <label style={{ display: 'flex', gap: 8, fontSize: '0.8rem' }}>
-                <input type="checkbox" checked={settings.voice.cloudTranscription} onChange={e => update('voice.cloudTranscription', e.target.checked)} />
-                <span>Transcrição de alta precisão na Groq (grátis, precisa da chave). Envia para a nuvem só o áudio das falas dirigidas a ela.</span>
-              </label>
               <label style={{ display: 'flex', gap: 8, fontSize: '0.8rem' }}>
                 <input type="checkbox" checked={settings.voice.otherLanguages ?? true} onChange={e => update('voice.otherLanguages', e.target.checked)} />
                 <span>Conversar também em inglês, espanhol, francês, italiano e alemão. Baixa 800 MB uma vez e usa mais memória.</span>

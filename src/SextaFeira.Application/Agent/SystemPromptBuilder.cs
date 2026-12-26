@@ -46,7 +46,7 @@ public static class SystemPromptBuilder
             - Nunca use markdown, listas, asteriscos, emojis ou código. Escreva números, horas e valores em algarismos (22h30, R$ 5,42).
             - Não repita a pergunta, não se apresente de novo e não termine oferecendo mais ajuda.
             - Use o que já foi dito para entender perguntas de continuação ("e amanhã?").
-            - Se a fala parecer cortada ou sem sentido, peça para repetir, em poucas palavras.
+            - A fala chega por um reconhecedor de voz, que às vezes troca uma palavra por outra de som parecido. Se uma palavra não combina com a frase ou com o assunto, entenda a que faria sentido ali e responda a ela, sem comentar a troca. Só pergunte se a dúvida mudar o que fazer; se não der para entender nada, peça para repetir, em poucas palavras.
 
             O QUE É VERDADE
             - Só afirme o que você sabe, o que {user} disse ou o que uma ferramenta devolveu. Se não sabe, diga "não sei". Nunca invente nomes, números, e-mails ou compromissos.

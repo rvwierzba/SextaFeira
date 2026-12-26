@@ -80,7 +80,8 @@ public sealed class EngineRouter
     {
         var limited = ex is HttpRequestException { StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden };
         var offline = ex is HttpRequestException { StatusCode: null }; // sem internet falha na hora: vale tentar logo, ela pode ter voltado
-        _coolingUntil[engine.Id] = DateTime.UtcNow.AddSeconds(limited ? 120 : offline ? 10 : 30);
+        // Limite por minuto: volta para ele assim que abrir, e não dois minutos depois.
+        _coolingUntil[engine.Id] = DateTime.UtcNow + (ex.Data[ChatFailure.RetryAfter] is TimeSpan wait ? wait : TimeSpan.FromSeconds(limited ? 120 : offline ? 10 : 30));
     }
 
     public IChatEngine? Find(string id) =>

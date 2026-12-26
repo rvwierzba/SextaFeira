@@ -84,6 +84,18 @@ public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> 
     public void Load()
     {
         if (_tts != null) return;
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _loading = loading.Task;
+        try { LoadNow(); }
+        finally { loading.SetResult(); }
+    }
+
+    // Quem fala logo ao abrir recebe a resposta com voz: os últimos segundos de carga cabem enquanto ela pensa.
+    private static readonly TimeSpan WaitForLoad = TimeSpan.FromSeconds(6);
+    private Task? _loading;
+
+    private void LoadNow()
+    {
         Status = "carregando voz...";
         var tts = new PocketTts(Folder, Math.Clamp(Environment.ProcessorCount / 2, 1, 4), lean: OperatingSystem.IsAndroid());
         foreach (var _ in tts.Generate("Oi, tudo bem?", _stopping.Token)) { } // a primeira geração é lenta
@@ -92,11 +104,27 @@ public sealed class ErinomeVoice(IHttpClientFactory http, ILogger<ErinomeVoice> 
         logger.LogInformation("Voz pronta: Erinome.");
     }
 
+    private async Task SpeakWhenLoadedAsync(string text, string language, Channel<byte[]> output, CancellationToken ct)
+    {
+        try
+        {
+            if (_loading is { } loading) await loading.WaitAsync(WaitForLoad, ct);
+            if (_tts != null) await foreach (var piece in Speak(text, ct, language).ReadAllAsync(ct)) output.Writer.TryWrite(piece);
+        }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException) { } // fica a legenda
+        finally { output.Writer.TryComplete(); }
+    }
+
     public ChannelReader<byte[]> Speak(string text, CancellationToken ct = default, string language = SpokenLanguage.Portuguese)
     {
         if (!SpokenLanguage.IsPortuguese(language) && world != null) return world.Speak(text, language, ct);
         var output = Channel.CreateUnbounded<byte[]>(new() { SingleReader = true, SingleWriter = true });
-        // Ainda baixando ou carregando: não segura a resposta, vai só a legenda.
+        // Ainda baixando: não segura a resposta, vai só a legenda.
+        if (_tts == null && _loading is { IsCompleted: false })
+        {
+            _ = SpeakWhenLoadedAsync(text, language, output, ct);
+            return output.Reader;
+        }
         if (_tts is not { } tts || !Regex.IsMatch(text, @"[\p{L}\p{N}]")) { output.Writer.Complete(); return output.Reader; }
         if (_spoken.Get(text) is { } ready)
         {

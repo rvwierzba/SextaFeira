@@ -95,7 +95,7 @@ O [instalador](#instalar) já faz o que segue. À mão, para o Ollama subir junt
 docker exec sextafeira-ollama sh -c "ollama pull gemma4:e2b-it-qat && ollama show --modelfile gemma4:e2b-it-qat | awk '/^FROM / && n++ {next} 1' > /tmp/voz && ollama create gemma4:e2b-voz -f /tmp/voz && ollama pull embeddinggemma:300m-qat-q4_0"
 ```
 
-Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (só se escolher o Whisper), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. O container não enxerga o seu computador: para ela mexer nele, abra o [ajudante](#ajudante-o-seu-computador-por-voz).
+Variáveis úteis: `GROQ_API_KEY`, `GEMINI_API_KEY`, `ALLOW_REMOTE_ADMIN`, `OLLAMA_URL`, `OLLAMA_MODEL`, `WHISPER_MODEL` (o tamanho do Whisper, que só entra se o Parakeet não carregar), `PUBLIC_HOSTS`, `TZ`. Os dados ficam no volume `sextafeira-data`. O container não enxerga o seu computador: para ela mexer nele, abra o [ajudante](#ajudante-o-seu-computador-por-voz).
 
 **Do Docker para o Windows:** `./start.ps1 -FromDocker` (uma vez só) para o container e traz chaves, memória, conversas e modelos para `data/`. O que já havia em `data/` vai para uma pasta `backup-...`, e o volume do Docker fica intacto. Para voltar: feche o terminal dela e rode `docker compose up -d`.
 
@@ -115,7 +115,7 @@ O modo padrão é **Automático**: tenta Groq, depois o Gemma do Google, depois 
 
 **Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Os modelos Gemini também aparecem na lista, mas a cota grátis é menor (20 pedidos por dia no 3.8 Flash, medido em 21/12/2026). Serviços pagos só são escolhidos nas configurações.
 
-**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. O áudio fica no computador, a não ser que você ligue a "Transcrição de alta precisão". Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte. No aplicativo, sem um modelo bom o bastante para ler, o próprio código conta os e-mails e compromissos, e a nuvem recebe a conversa sem eles.
+**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. Na web, o áudio fica no computador. No aplicativo, o som das falas vai para o reconhecimento do Google, a não ser que você toque em **Ouvir só no celular**. Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte. No aplicativo, sem um modelo bom o bastante para ler, o próprio código conta os e-mails e compromissos, e a nuvem recebe a conversa sem eles.
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
@@ -291,12 +291,12 @@ A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o pro
 
 ## Voz
 
-- **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3 [ajustado para o português do Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx) por Alexandre Costa Ferro Filho (CC BY 4.0; dados de treino para uso não comercial), local e na CPU (~0,4 s por frase). Uma pausa no meio da frase não atrapalha: ela ouve a fala inteira de novo. O Whisper continua disponível em **Configurações → Voz**.
+- **Reconhecimento:** NVIDIA Parakeet TDT 0.6B v3 [ajustado para o português do Brasil](https://huggingface.co/alefiury/parakeet-tdt-0.6b-v3-ptBR-TAGARELA-onnx) por Alexandre Costa Ferro Filho (CC BY 4.0; dados de treino para uso não comercial), local e na CPU (~0,4 s por frase). Uma pausa no meio da frase não atrapalha: ela ouve a fala inteira de novo. Não tem limite de uso. Medido com 20 gravações reais num Ryzen 5 5625U: 2,8% das palavras erradas, contra 10,4% do Whisper small (2,8 s por frase) e 9,7% do Whisper large-v3-turbo (24 s por frase). Com ruído de fundo, 10,4% contra 18,8% do small. Por isso não há mais escolha nas configurações.
+- **Reconhecimento no aplicativo:** o do Google, o mesmo do ditado do teclado, que escreve enquanto você fala. Ele só entra se passar numa prova com a voz dela. Sem internet, ou se ele falhar, ouve o do próprio aplicativo.
 - **Fim da fala:** depois de 0,5 s de silêncio ela já prepara a resposta. Se você voltar a falar antes de ela começar, as partes viram um pedido só; se a frase ficou no ar ("me lembra de..."), ela espera 2,2 s.
 - **Fala:** Erinome, feminina e brasileira ([Pocket TTS](https://github.com/kyutai-labs/pocket-tts) ajustado, licença CC BY 4.0). É gerada no núcleo e começa a tocar antes de a frase ficar pronta. Se falhar, aparece só a legenda.
 - **Voz do Google (opcional):** em **Configurações** dá para ouvir as duas e escolher. No aplicativo é a voz do Android, que fala sem internet. Na web só existe no Chrome, que manda o texto falado para o Google; o Firefox não tem.
 - **Outras línguas:** ela responde em inglês, espanhol, francês, italiano ou alemão se você falar assim. Quem ouve é o [Parakeet v3](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) original (CC BY 4.0) e quem fala é o [Supertonic 3](https://huggingface.co/csukuangfj2/sherpa-onnx-supertonic-3-tts-int8-2026-05-11) (pesos OpenRAIL-M), os dois locais. São mais 800 MB. Na web vem ligado; no aplicativo, ligue em **Configurações**.
-- **Transcrição de alta precisão (opcional):** refaz com o Whisper large-v3-turbo da Groq só as falas dirigidas a ela. Cada fala consome a cota gratuita de áudio.
 
 ### Como ela sabe que é com ela
 

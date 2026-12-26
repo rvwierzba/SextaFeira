@@ -99,7 +99,7 @@ export const AppUpdateBar: React.FC<{ update: AppUpdate; call: Call; onClose: ()
   );
 };
 
-interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; otherLanguages: boolean; languagesMissing: number; hearsLanguages: boolean; googleVoice: boolean; }
+interface AppInfo { version: string; model: string; cloud: boolean; backup: boolean; backupSize: number; userName: string; googleEar: boolean; ear: string; otherLanguages: boolean; languagesMissing: number; hearsLanguages: boolean; googleVoice: boolean; }
 
 /** Configurações do aplicativo: só o que existe no celular. */
 export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () => void; onBrain: () => void; onServices: () => void }> = ({ call, speaker, onClose, onBrain, onServices }) => {
@@ -141,6 +141,8 @@ export const AppSettings: React.FC<{ call: Call; speaker: Speaker; onClose: () =
             <button type="button" className="hud-approval-no" onClick={() => void hear(true)}>Ouvir a do Google</button>
           </div>
           <button type="button" className="hud-wide-btn" style={{ marginTop: 10 }} onClick={() => void change('SetGoogleVoice', !info.googleVoice)}>{info.googleVoice ? 'Voltar para a Erinome' : 'Usar a voz do Google'}</button>
+          <p className="hud-setup-note">{info.googleEar ? `Ouço com ${info.ear}. O reconhecimento do Google é o que mais acerta, e o som da sua fala vai para ele.` : `Ouço com ${info.ear}, e o som da sua fala não sai do celular.`}</p>
+          <button type="button" className="hud-wide-btn" onClick={() => void change('SetGoogleEar', !info.googleEar)}>{info.googleEar ? 'Ouvir só no celular' : 'Ouvir com o Google'}</button>
           <p className="hud-setup-note">{info.otherLanguages
             ? info.hearsLanguages
               ? 'Ouço e falo português, inglês, espanhol, francês, italiano e alemão. Em português, entendo um pouco menos os nomes.'

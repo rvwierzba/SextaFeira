@@ -107,6 +107,13 @@ public interface IChatEngine
     IAsyncEnumerable<ChatEvent> StreamChatAsync(ChatRequest request, CancellationToken ct = default);
 }
 
+/// <summary>O que uma falha de modelo conta, em <see cref="Exception.Data"/>.</summary>
+public static class ChatFailure
+{
+    /// <summary>Um <see cref="TimeSpan"/>: em quanto tempo o serviço volta a aceitar pedidos.</summary>
+    public const string RetryAfter = "espera";
+}
+
 public sealed record EngineHealth(bool Available, string Detail, IReadOnlyList<string>? Models = null);
 
 // ─────────────────────────────────────────────────────────────────────────────

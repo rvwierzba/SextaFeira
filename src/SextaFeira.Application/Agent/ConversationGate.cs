@@ -74,7 +74,8 @@ public static class ConversationGate
                 : new(GateAction.Ignore, text, Reason: "falou durante a resposta; diga \"Sexta-Feira\" para interromper");
         }
 
-        if (!c.RequireWakeWord || c.InFollowUpWindow) return new(GateAction.Respond, text);
+        // Na conversa em andamento, o que é claramente dirigido a ela não fica para o modelo julgar: ele calava "fiz uma pergunta pra você".
+        if (!c.RequireWakeWord || c.InFollowUpWindow) return new(GateAction.Respond, text, Addressed: c.InFollowUpWindow && SpeaksToHer(text));
         // Quem estava conversando não percebe que uma janela fechou: ignorar um "você está conectada?" parece defeito.
         if (c.RecentConversation && SpeaksToHer(text)) return new(GateAction.Respond, text);
         // Repetiu o que foi ignorado: era com ela.

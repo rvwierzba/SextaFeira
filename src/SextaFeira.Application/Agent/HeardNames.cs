@@ -22,7 +22,7 @@ public static partial class HeardNames
     [GeneratedRegex(@"\b(?:e?spot[iy]?f+(?:y|ai|e)?|e?spotif+)\b", Opt)] private static partial Regex Spotify();
     [GeneratedRegex(@"\b(?:wh?ats|uats|uots|uótis|uátis)[ -]?(?:app?|zap)\b", Opt)] private static partial Regex WhatsApp();
     [GeneratedRegex(@"\b(?:you[ -]?tube|iutub[ei]?)\b", Opt)] private static partial Regex YouTube();
-    [GeneratedRegex(@"\bgu?it[ -]?(?:hub|rub|hab|rab)\b", Opt)] private static partial Regex GitHub();
+    [GeneratedRegex(@"\b(?:gu?|b)it[ -]?(?:hub|rub|hab|rab)\b", Opt)] private static partial Regex GitHub();
     [GeneratedRegex(@"\bcor[ií]n(?:tins|tinas|tians|thians|tianos)\b", Opt)] private static partial Regex Corinthians();
     [GeneratedRegex(@"\bbaixa king\b", Opt)] private static partial Regex Baixaki();
     [GeneratedRegex(@"\be[ -]?mail(s?)\b", Opt)] private static partial Regex Mail();

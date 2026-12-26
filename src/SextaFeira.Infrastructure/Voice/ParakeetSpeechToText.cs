@@ -11,7 +11,7 @@ namespace SextaFeira.Infrastructure.Voice;
 /// <summary>
 /// Reconhecimento de fala padrão: NVIDIA Parakeet TDT 0.6B v3 ajustado para o português do Brasil (TAGARELA), no
 /// processador, 100% local e gratuito. Comparado ao original com tests/SextaFeira.Evals --ears.
-/// Se não carregar, ou se o usuário preferir, quem transcreve é o Whisper.
+/// Se não carregar, quem transcreve é o Whisper. Não é uma escolha da pessoa: nas gravações dela, ele erra mais e demora sete vezes mais.
 /// </summary>
 public sealed class ParakeetSpeechToText(IHttpClientFactory http, ISettingsStore settings, WhisperSpeechToText whisper, WorldVoice voice, ILogger<ParakeetSpeechToText> logger)
     : ISpeechToText, IHostedService, IDisposable
@@ -23,7 +23,7 @@ public sealed class ParakeetSpeechToText(IHttpClientFactory http, ISettingsStore
     private string _status = "carregando";
     private bool _failed;
 
-    private bool UseWhisper => _failed || settings.Current.Voice.Recognizer == "whisper";
+    private bool UseWhisper => _failed;
     public bool IsReady => UseWhisper ? whisper.IsReady : _recognizer != null;
     public bool IsFast => !UseWhisper;
     public string Status => UseWhisper ? $"Whisper: {whisper.Status}" : _status;

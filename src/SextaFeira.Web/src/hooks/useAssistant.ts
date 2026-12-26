@@ -69,6 +69,7 @@ export function useAssistant() {
   const [askExtra, setAskExtra] = useState(isApp);
   const [askVoice, setAskVoice] = useState(isApp); // mostrar o pedido de baixar a voz
   const voiceRef = useRef<AppDownload | null>(null);
+  const earRef = useRef({ ready: false, live: false }); // só no aplicativo: o microfone não espera a voz dela
   const [appUpdate, setAppUpdate] = useState<AppUpdate | null>(null);
   const [brain, setBrain] = useState<{ ready: boolean; cloud: boolean; canConfigure: boolean; canShareKey: boolean } | null>(null);
   const [askBrain, setAskBrain] = useState(() => localStorage.getItem(LATER) === null); // oferecer o Gemma até a pessoa fechar
@@ -207,8 +208,11 @@ export function useAssistant() {
       if (v.setup || (before !== null && news !== before && news !== '')) setProgrammerOpen(true);
     });
     hub.on('connectService', (id: string) => setConnecting(id));
+    hub.on('appEar', (e: { ready: boolean; live: boolean }) => {
+      if (e.ready && !earRef.current.ready && !busyRef.current && !micRef.current?.active) setStatusText('Pronta. Toque no microfone para conversar.');
+      earRef.current = e;
+    });
     hub.on('appVoice', (v: AppDownload) => {
-      if (v.phase === 'ready' && voiceRef.current && voiceRef.current.phase !== 'ready' && !busyRef.current && !micRef.current?.active) setStatusText('Voz pronta. Toque no microfone para conversar.');
       voiceRef.current = v;
       setAppVoice(v);
     });
@@ -275,9 +279,9 @@ export function useAssistant() {
   // ── Microfone ───────────────────────────────────────────────────────────
   const startMic = useCallback(async () => {
     setMicError(null);
-    if (isApp && voiceRef.current?.phase !== 'ready') {
+    if (isApp && !earRef.current.ready) {
       setAskVoice(true); // falta baixar, ou está baixando: o cartão mostra
-      if (voiceRef.current?.phase === 'loading') setStatusText('Carregando a voz. Só um instante...');
+      if (voiceRef.current?.phase === 'loading') setStatusText('Abrindo o ouvido. Só um instante...');
       return;
     }
     speakerRef.current?.unlock();
@@ -295,6 +299,9 @@ export function useAssistant() {
           const hub = hubRef.current;
           if (hub?.state === CONNECTED) hub.send('SendPartial', pcmToBase64(pcm)).catch(() => {});
         },
+        isLive: () => isApp && earRef.current.live,
+        onAudio: (pcm, first) => { hubRef.current?.send('SendAudio', pcmToBase64(pcm), first).catch(() => {}); },
+        onDrop: () => { hubRef.current?.send('DropAudio').catch(() => {}); },
         onPause: pcm => {
           const hub = hubRef.current;
           if (hub?.state === CONNECTED) hub.send('SendPause', pcmToBase64(pcm)).catch(() => {});

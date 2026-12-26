@@ -125,6 +125,16 @@ public class GemmaTests
         Assert.Equal(why, await SystemEarExam.RunAsync(ear, new Voice(), default));
     }
 
+    [Theory]
+    [InlineData(0, true)] // só o tempo de o serviço acordar
+    [InlineData(1, false)]
+    public async Task Na_prova_so_a_segunda_frase_mede_a_rapidez(int slow, bool passes)
+    {
+        var next = 0;
+        var ear = new Ear(() => { if (next == slow) Thread.Sleep(2700); return SystemEarExam.Phrases[next++]; });
+        Assert.Equal(passes, await SystemEarExam.RunAsync(ear, new Voice(), default) == null);
+    }
+
     [Fact]
     public void Mudar_a_taxa_do_som_guarda_a_duracao_e_o_tom()
     {
@@ -190,10 +200,21 @@ public class GemmaTests
         public event Action<AssistantSettings>? Changed;
     }
 
-    private sealed class Ear(Func<string> hears) : ISystemEar
+    internal sealed class Ear(Func<string> hears, string name = "de teste", bool online = false) : ISystemEar
     {
+        public string Name => name;
+        public bool Online => online;
         public Task<string?> PrepareAsync(CancellationToken ct) => Task.FromResult<string?>(null);
-        public Task<string> ListenAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct) => Task.FromResult(hears());
+        public ISystemListening Open(Action<string>? partial = null) { Opened++; return new One(this, partial); }
+        public int Opened { get; private set; }
+        public int Bytes { get; private set; }
+        private sealed class One(Ear ear, Action<string>? partial) : ISystemListening
+        {
+            public void Write(ReadOnlyMemory<byte> pcm) { ear.Bytes += pcm.Length; partial?.Invoke("que horas"); }
+            public Task<string> FinishAsync(CancellationToken ct) => Task.FromResult(ear.Heard());
+            public void Cancel() { }
+        }
+        private string Heard() => hears();
     }
 
     private sealed class Voice : ITextToSpeech

@@ -47,13 +47,26 @@ internal static class EarReport
         return 0;
     }
 
-    /// <summary>Terminando em ":sherpa", a pasta abre pelo sherpa-onnx; em ":leve", como no celular.</summary>
+    /// <summary>"whisper:small" é o Whisper desse tamanho. Terminando em ":sherpa", a pasta abre pelo sherpa-onnx; em ":leve", como no celular.</summary>
     private static Func<float[], string> Open(string ear)
     {
+        if (ear.StartsWith("whisper:"))
+        {
+            var whisper = new WhisperSpeechToText(new WhisperOnly(ear[8..]), Microsoft.Extensions.Logging.Abstractions.NullLogger<WhisperSpeechToText>.Instance);
+            whisper.PrepareAsync().Wait();
+            return s => whisper.TranscribeAsync(Pcm.FromFloat(s)).Result.Text;
+        }
         if (ear.EndsWith(":sherpa")) { var other = TransducerEar.Load(ear[..^7]); return s => TransducerEar.Decode(other, s); }
         var lean = ear.EndsWith(":leve");
         var parakeet = new Parakeet(lean ? ear[..^5] : ear, lean);
         return s => parakeet.Listen(s);
+    }
+
+    private sealed class WhisperOnly(string size) : Domain.Agent.ISettingsStore
+    {
+        public Domain.Agent.AssistantSettings Current { get; } = new() { Voice = { WhisperModel = size } };
+        public Task SaveAsync(Domain.Agent.AssistantSettings s, CancellationToken ct = default) => Task.CompletedTask;
+        public event Action<Domain.Agent.AssistantSettings>? Changed { add { } remove { } }
     }
 
     /// <summary>--say frases.txt --voice pasta --folder saída: grava as frases na voz da Erinome, para ouvir palavras que ninguém gravou.</summary>

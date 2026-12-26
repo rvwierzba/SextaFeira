@@ -105,6 +105,7 @@ public static class ServiceCatalog
                 ["update_event"] = "Altera um compromisso, pelo id que veio de list_events.",
                 ["delete_event"] = "Apaga um compromisso, pelo id que veio de list_events.",
             },
+            Parameters = ["summary", "startTime", "endTime", "allDay", "location", "description", "attendeeEmails", "recurrenceData", "fullText", "eventId"],
         },
         new("drive", "Google Drive", "Achar e ler seus arquivos e documentos, e guardar os que ela criar. Não apaga nem muda os que já existem.", "https://drivemcp.googleapis.com/mcp/v1",
             ["drive", "google docs", "google documentos", "google planilhas", "docs"], GoogleSteps, GoogleSetup, GoogleFields, "google", [GoogleScope + "drive.readonly", GoogleScope + "drive.file"], "list_recent_files")

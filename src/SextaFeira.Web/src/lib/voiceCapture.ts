@@ -6,6 +6,7 @@ const PARTIAL_EVERY_FRAMES = 16; // ~0,5 s
 const PARTIAL_MAX_FRAMES = 312;  // a legenda provisória usa só os últimos ~10 s
 const PRE_ROLL_FRAMES = 13;      // ~400 ms
 const PAUSE_FRAMES = 6;          // ~200 ms sem voz: já vale entender o que foi dito
+const LIVE_FRAMES = 4;           // ~130 ms por pedaço ao vivo
 const FRAME_MS = 32; // 512 amostras a 16 kHz
 
 /**
@@ -24,6 +25,7 @@ export class VoiceCapture {
   private overSpeaker = false;
   private strict = false;
   private starting = false;
+  private live: Float32Array[] | null = null; // som ainda não enviado ao ouvido que escuta ao vivo
 
   constructor(private readonly opts: MicCaptureOptions) {}
 
@@ -74,11 +76,13 @@ export class VoiceCapture {
       minSpeechMs: 250,
       submitUserSpeechOnPause: true,
       onFrameProcessed: (p, frame) => { this.onFrame(frame); this.collectPartial(frame, p.isSpeech > 0.35); },
-      onSpeechStart: () => { this.inSpeech = true; this.overSpeaker = this.opts.isAssistantSpeaking?.() ?? false; this.framesInSpeech = 0; this.quiet = 0; this.paused = false; },
+      onSpeechStart: () => { this.startLive(); this.inSpeech = true; this.overSpeaker = this.opts.isAssistantSpeaking?.() ?? false; this.framesInSpeech = 0; this.quiet = 0; this.paused = false; },
       onSpeechRealStart: () => this.opts.onSpeechStart?.(1),
-      onVADMisfire: () => { this.inSpeech = false; },
+      onVADMisfire: () => { this.inSpeech = false; if (this.live) { this.live = null; this.opts.onDrop?.(); } },
       onSpeechEnd: audio => {
         this.inSpeech = false;
+        this.sendLive();
+        this.live = null;
         this.opts.onUtterance(toPcm16([audio]), audio.length / 16, this.overSpeaker, this.paused);
         this.paused = false;
       },
@@ -105,14 +109,27 @@ export class VoiceCapture {
     }
   }
 
+  /** Começa pelo que já foi dito antes de o detector ter certeza: sem isso, some a primeira sílaba. */
+  private startLive() {
+    this.live = this.opts.isLive?.() ? [] : null;
+    if (this.live) this.opts.onAudio?.(toPcm16(this.heard), true);
+  }
+
+  private sendLive() {
+    if (!this.live?.length) return;
+    this.opts.onAudio?.(toPcm16(this.live), false);
+    this.live = [];
+  }
+
   private collectPartial(frame: Float32Array, voiced: boolean) {
     this.heard.push(frame.slice());
+    if (this.live && this.inSpeech && this.live.push(frame.slice()) >= LIVE_FRAMES) this.sendLive();
     const max = this.inSpeech ? MAX_UTTERANCE_MS / FRAME_MS + PRE_ROLL_FRAMES : PRE_ROLL_FRAMES;
     if (this.heard.length > max) this.heard.splice(0, this.heard.length - max);
     // Na pausa não envia: a transcrição final já vem e não pode ficar esperando a provisória.
-    if (this.inSpeech && voiced && !this.overSpeaker && this.framesInSpeech > 0 && this.framesInSpeech % PARTIAL_EVERY_FRAMES === 0)
+    if (this.inSpeech && !this.live && voiced && !this.overSpeaker && this.framesInSpeech > 0 && this.framesInSpeech % PARTIAL_EVERY_FRAMES === 0)
       this.opts.onPartial?.(toPcm16(this.heard.slice(-PARTIAL_MAX_FRAMES)));
-    if (!this.inSpeech) return;
+    if (!this.inSpeech || this.live) return;
     this.quiet = voiced ? 0 : this.quiet + 1;
     if (voiced) this.paused = false;
     if (this.quiet === PAUSE_FRAMES && !this.overSpeaker && this.framesInSpeech * FRAME_MS > 400) { this.paused = true; this.opts.onPause?.(toPcm16(this.heard)); }
@@ -124,6 +141,7 @@ export class VoiceCapture {
     const vad = this.vad;
     this.vad = null;
     this.inSpeech = false;
+    if (this.live) { this.live = null; this.opts.onDrop?.(); }
     this.strict = false;
     this.heard = [];
     void vad?.destroy().catch(() => {});

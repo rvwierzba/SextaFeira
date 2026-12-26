@@ -50,6 +50,13 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     /// <summary>Modelos que pensam mais demoram mesmo; correr contra eles cedo anularia a escolha do usuário.</summary>
     protected virtual TimeSpan PatienceFor(string model) => HedgeDelay;
 
+    /// <summary>Quanto o modelo aceita ler por minuto. Nulo: não há limite conhecido.</summary>
+    protected virtual int? TokensPerMinute(string model) => null;
+    private readonly MinuteBudget _budget = new();
+
+    /// <summary>Cabe neste minuto? Perguntar antes sai mais barato do que ser recusado.</summary>
+    private bool Fits(string model, int tokens) => TokensPerMinute(model) is not { } limit || _budget.Used(model) + tokens <= limit;
+
     protected const string AuthorField = "_modelo";
     private static readonly HttpRequestOptionsKey<string> ModelOption = new("modelo");
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, DateTime> _avoidUntil = new();
@@ -95,6 +102,10 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
         error.Contains("credits are depleted", StringComparison.OrdinalIgnoreCase) || error.Contains("prepayment credits", StringComparison.OrdinalIgnoreCase) ? Quota.NoCredit
         : System.Text.RegularExpressions.Regex.IsMatch(error, @"limit: 0\b") ? Quota.None
         : error.Contains("PerDay", StringComparison.OrdinalIgnoreCase) ? Quota.Day : Quota.Minute;
+
+    /// <summary>O Google diz em quantos segundos o limite do minuto abre.</summary>
+    internal static TimeSpan? RetryAfter(string error) =>
+        System.Text.RegularExpressions.Regex.Match(error, @"""retryDelay"":\s*""(\d+)(\.\d+)?s""") is { Success: true } m ? TimeSpan.FromSeconds(Math.Min(int.Parse(m.Groups[1].Value) + 1, 90)) : null;
 
     private (string Key, DateTime Until, IReadOnlyList<string> Models)? _models;
 
@@ -247,14 +258,17 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
     /// </summary>
     private async Task<HttpResponseMessage> ConnectAsync(HttpClient client, ChatRequest request, string key, CancellationToken ct)
     {
+        // Cada modelo tem o seu limite: quando o escolhido enche o minuto, o outro atende.
+        var tokens = MinuteBudget.Estimate(BuildBody(request, Config.Model).ToJsonString().Length);
         var waiting = new Queue<string>(BackupModels.Prepend(Config.Model).Distinct(StringComparer.OrdinalIgnoreCase)
-            .OrderBy(m => _avoidUntil.TryGetValue(m, out var until) && until > DateTime.UtcNow ? 1 : 0));
+            .OrderBy(m => _avoidUntil.TryGetValue(m, out var until) && until > DateTime.UtcNow ? 2 : Fits(m, tokens) ? 0 : 1));
         var running = new Dictionary<Task<HttpResponseMessage>, (string Model, CancellationTokenSource Cts)>();
         Exception? first = null;
 
         void Launch()
         {
             var model = waiting.Dequeue();
+            _budget.Spend(model, tokens);
             var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(TimeSpan.FromSeconds(20)); // só até a resposta começar; o corpo em streaming não tem limite
             running.Add(SendAsync(client, request, model, key, cts.Token), (model, cts));
@@ -266,7 +280,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             while (running.Count > 0)
             {
                 var any = Task.WhenAny(running.Keys);
-                if (waiting.Count > 0 && running.Count < 3 && await Task.WhenAny(any, Task.Delay(PatienceFor(Config.Model), ct)) != any)
+                if (waiting.Count > 0 && running.Count < 3 && Fits(waiting.Peek(), tokens) && await Task.WhenAny(any, Task.Delay(PatienceFor(Config.Model), ct)) != any)
                 {
                     ct.ThrowIfCancellationRequested();
                     Launch();
@@ -289,9 +303,10 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
                         ex = new HttpRequestException($"{DisplayName} ({model}) demorou demais para responder.", ex, System.Net.HttpStatusCode.GatewayTimeout);
                     // Chave recusada ou pedido inválido: trocar de modelo não resolve.
                     if (ex is HttpRequestException { StatusCode: { } code } && (int)code is not (404 or 408 or 429 or >= 500)) throw ex;
-                    first ??= ex;
+                    // Todos no limite: vale o que abre primeiro.
+                    if (first == null || ex.Data[ChatFailure.RetryAfter] is TimeSpan sooner && first.Data[ChatFailure.RetryAfter] is TimeSpan later && sooner < later) first = ex;
                     RememberRefusal(model, key, ex);
-                    _avoidUntil[model] = DateTime.UtcNow.AddMinutes(ex.Data[QuotaField] is Quota.None or Quota.Day ? 60 : 1);
+                    _avoidUntil[model] = DateTime.UtcNow + (ex.Data[ChatFailure.RetryAfter] is TimeSpan pause ? pause : TimeSpan.FromMinutes(ex.Data[QuotaField] is Quota.None or Quota.Day ? 60 : 1));
                     if (running.Count == 0 && waiting.Count > 0) Launch();
                 }
             }
@@ -322,6 +337,7 @@ public abstract class OpenAiCompatibleEngine : IChatEngine
             var err = await response.Content.ReadAsStringAsync(ct);
             var error = new HttpRequestException($"{DisplayName} ({model}) {(int)response.StatusCode}: {Truncate(err)}", null, response.StatusCode);
             if (response.StatusCode == System.Net.HttpStatusCode.TooManyRequests) error.Data[QuotaField] = QuotaOf(err);
+            if (error.Data[QuotaField] is Quota.Minute && RetryAfter(err) is { } pause) error.Data[ChatFailure.RetryAfter] = pause;
             throw error;
         }
     }
@@ -461,6 +477,7 @@ public sealed class GeminiEngine : OpenAiCompatibleEngine
             : null;
     }
     protected override bool SupportsTemperature(string model) => true;
+    protected override int? TokensPerMinute(string model) => IsGemma(model) ? 16000 : null; // a cota que o próprio Google informa no erro 429
     protected override TimeSpan PatienceFor(string model) =>
         model.Contains("flash", StringComparison.OrdinalIgnoreCase) ? HedgeDelay : IsGemma(model) ? TimeSpan.FromSeconds(3) : TimeSpan.FromSeconds(8);
 

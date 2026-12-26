@@ -375,7 +375,7 @@ public sealed class DirectLoginTests : IDisposable
     {
         var spotify = Get("spotify");
         var (logins, back, net) = Start("spotify", ("clientId", "meu-id"));
-        _answer = (_, body) => body.Contains("grant_type=authorization_code") ? Json(new { access_token = "a1", refresh_token = "r1", expires_in = 0 }) : Json(new { access_token = "a2", expires_in = 3600 });
+        _answer = (_, body) => body.Contains("grant_type=authorization_code") ? Json(new { access_token = "a1", refresh_token = "renovacao-1", expires_in = 0 }) : Json(new { access_token = "a2", expires_in = 3600 });
         logins.Start(spotify);
         var url = logins.Describe(spotify).LoginUrl!;
         Assert.Contains("redirect_uri=http%3A%2F%2F127.0.0.1%3A5000%2Foauth%2Fcallback", url); // o Spotify recusa "localhost"
@@ -385,10 +385,10 @@ public sealed class DirectLoginTests : IDisposable
         Assert.Contains("code_verifier=", _asked[0]); Assert.DoesNotContain("client_secret", _asked[0]);
 
         Assert.Equal("a2", await logins.TokenAsync(spotify, CancellationToken.None)); // o primeiro já tinha vencido
-        Assert.Contains("refresh_token=r1", _asked[1]);
+        Assert.Contains("refresh_token=renovacao-1", _asked[1]);
         var kept = Path.Combine(_dir, "mcp-tokens", "spotify.json");
-        Assert.DoesNotContain("r1", File.ReadAllText(kept)); // cifrado no disco
-        Assert.Contains("r1", new SecretFiles().Read(kept)); // não veio outro: vale o antigo
+        Assert.DoesNotContain("renovacao-1", File.ReadAllText(kept)); // cifrado no disco
+        Assert.Contains("renovacao-1", new SecretFiles().Read(kept)); // não veio outro: vale o antigo
 
         _answer = (r, _) => r.Method == HttpMethod.Get ? Json(new { tracks = new { items = new[] { new { uri = "spotify:track:1", name = "Tempo Perdido", artists = new[] { new { name = "Legião Urbana" } } } } } }) : new(HttpStatusCode.NoContent);
         var played = await new SpotifyPlayer(net, logins, new ConfigurationBuilder().Build()).PlayAsync("tempo perdido", CancellationToken.None);

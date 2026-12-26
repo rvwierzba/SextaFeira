@@ -49,7 +49,7 @@ internal static class AppBench
         public bool PlayInSpotify(string query) => false;
         public void Open(string url) => Console.WriteLine($"abriria {url}");
         public IReadOnlyList<PhoneExit> Exits => [];
-        public SextaFeira.Infrastructure.Voice.ISystemEar? SystemEar => null;
+        public IReadOnlyList<SextaFeira.Infrastructure.Voice.ISystemEar> SystemEars => [];
         public SextaFeira.Infrastructure.Voice.ISystemVoice? SystemVoice => null;
         public void Install(string package) => Console.WriteLine($"instalaria {package} ({new FileInfo(package).Length} bytes)");
     }

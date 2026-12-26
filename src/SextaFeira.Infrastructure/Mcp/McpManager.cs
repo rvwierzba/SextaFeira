@@ -398,7 +398,7 @@ internal sealed class McpTool : ITool
             ? tool.JsonSchema
             : JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement;
         var description = recipe?.Tools?.GetValueOrDefault(tool.Name) ?? tool.Description;
-        Spec = new ToolSpec(name, string.IsNullOrWhiteSpace(description) ? tool.Name : description, KeepParameters(schema, recipe?.Parameters));
+        Spec = new ToolSpec(name, string.IsNullOrWhiteSpace(description) ? tool.Name : description, Slim(KeepParameters(schema, recipe?.Parameters)));
         Topics = recipe?.Topics ?? [];
     }
 
@@ -442,6 +442,38 @@ internal sealed class McpTool : ITool
         if (allowed == null || JsonNode.Parse(schema.GetRawText()) is not JsonObject root || root["properties"] is not JsonObject properties) return schema;
         foreach (var name in properties.Select(p => p.Key).Where(k => !allowed.Contains(k)).ToList()) properties.Remove(name);
         return JsonSerializer.SerializeToElement(root);
+    }
+
+    private const int DescriptionChars = 200;
+    // O que só serve a quem programa; o modelo não usa.
+    private static readonly string[] Useless = ["x-google-enum-descriptions", "readOnly", "deprecated", "format", "title", "default", "examples", "$schema"];
+
+    /// <summary>
+    /// Só o que o modelo precisa para chamar. O da agenda tem 10 mil letras para marcar um evento, e vai junto a cada fala:
+    /// no Gemma, duas falas gastavam o limite do minuto.
+    /// </summary>
+    internal static JsonElement Slim(JsonElement schema)
+    {
+        if (JsonNode.Parse(schema.GetRawText()) is not JsonObject root) return schema;
+        root.Remove("description");
+        Trim(root);
+        if (!root.Where(p => p.Key != "$defs").Any(p => p.Value?.ToJsonString().Contains("#/$defs/", StringComparison.Ordinal) == true)) root.Remove("$defs");
+        return JsonSerializer.SerializeToElement(root);
+
+        static void Trim(JsonNode? node)
+        {
+            if (node is JsonArray list) { foreach (var item in list) Trim(item); return; }
+            if (node is not JsonObject o) return;
+            foreach (var (key, value) in o.ToList())
+            {
+                // Dentro de "properties" as chaves são nomes de campos: um campo pode se chamar "title".
+                if (key is "properties" or "$defs" && value is JsonObject fields) { foreach (var (_, field) in fields.ToList()) Trim(field); continue; }
+                if (Useless.Contains(key)) o.Remove(key);
+                else if (key == "description" && value is JsonValue text && text.TryGetValue<string>(out var said) && said.Length > DescriptionChars)
+                    o[key] = said[..(said.LastIndexOf(' ', DescriptionChars) is > 0 and var at ? at : DescriptionChars)].TrimEnd(',', ';', '.', ' ') + ".";
+                else Trim(value);
+            }
+        }
     }
 
     private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

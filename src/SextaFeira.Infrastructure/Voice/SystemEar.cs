@@ -3,13 +3,37 @@ using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Infrastructure.Voice;
 
-/// <summary>O reconhecimento de fala que já vem no aparelho: não ocupa memória do aplicativo.</summary>
+/// <summary>Um reconhecimento de fala que já vem no aparelho: não ocupa memória do aplicativo.</summary>
 public interface ISystemEar
 {
-    /// <summary>Vê se dá para usar sem mandar o som para fora do aparelho. Nulo se dá; senão, o motivo.</summary>
+    string Name { get; }
+    /// <summary>O som vai para a internet. É o que mais acerta, e só entra se a pessoa não desligou.</summary>
+    bool Online { get; }
+    /// <summary>Vê se dá para usar. Nulo se dá; senão, o motivo.</summary>
     Task<string?> PrepareAsync(CancellationToken ct);
+    /// <summary>Começa a ouvir. Recebe o som aos pedaços, enquanto a pessoa fala, e conta o que já entendeu.</summary>
+    ISystemListening Open(Action<string>? partial = null);
+}
+
+/// <summary>Uma fala sendo ouvida.</summary>
+public interface ISystemListening
+{
     /// <summary>PCM 16-bit mono 16 kHz.</summary>
-    Task<string> ListenAsync(ReadOnlyMemory<byte> pcm, CancellationToken ct);
+    void Write(ReadOnlyMemory<byte> pcm);
+    /// <summary>A pessoa terminou: devolve a frase inteira.</summary>
+    Task<string> FinishAsync(CancellationToken ct);
+    void Cancel();
+}
+
+public static class SystemEars
+{
+    /// <summary>Ouve um som que já está inteiro.</summary>
+    public static async Task<string> ListenAsync(this ISystemEar ear, ReadOnlyMemory<byte> pcm, CancellationToken ct)
+    {
+        var listening = ear.Open();
+        listening.Write(pcm);
+        return await listening.FinishAsync(ct);
+    }
 }
 
 /// <summary>
@@ -36,7 +60,8 @@ public static class SystemEarExam
             try { heard = await ear.ListenAsync(pcm, limit.Token); }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return "não respondeu"; }
             if (Alike(phrase, heard) < Enough) return heard.Length == 0 ? "não entendeu nada" : "entendeu errado";
-            if (watch.Elapsed > Slow) return $"levou {watch.Elapsed.TotalSeconds:0.0} s";
+            // A primeira também acorda o serviço, o que leva uns 3 s e não se repete: só a seguinte mede a rapidez.
+            if (phrase != Phrases[0] && watch.Elapsed > Slow) return $"levou {watch.Elapsed.TotalSeconds:0.0} s";
         }
         return null;
     }

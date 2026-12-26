@@ -19,6 +19,11 @@ export interface MicCaptureOptions {
   onPause?: (pcm16: Int16Array) => void;
   /** Trecho dito até agora, enquanto a pessoa ainda fala, para a legenda aparecer na hora. */
   onPartial?: (pcm16: Int16Array) => void;
+  /** O aparelho ouve ao vivo: o som vai aos pedaços, desde a primeira sílaba, no lugar da legenda provisória e da pausa. */
+  isLive?: () => boolean;
+  onAudio?: (pcm16: Int16Array, first: boolean) => void;
+  /** Era só um barulho: larga o que foi enviado por onAudio. */
+  onDrop?: () => void;
   onSpeechStart?: (strength: number) => void;
   onLevel?: (level: number) => void;
   /** Retorna true enquanto a assistente está falando (o VAD fica mais exigente para não ouvir o alto-falante). */
@@ -75,7 +80,7 @@ export class MicCapture {
   private preRoll: Float32Array[] = [];
   private current: Float32Array[] = [];
   private readonly preRollFrames = Math.round(300 / FRAME_MS);
-  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onPause' | 'onPartial' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
+  private readonly opts: Required<Omit<MicCaptureOptions, 'onSpeechStart' | 'onPause' | 'isLive' | 'onAudio' | 'onDrop' | 'onPartial' | 'onLevel' | 'isAssistantSpeaking'>> & MicCaptureOptions;
 
   constructor(options: MicCaptureOptions) {
     this.opts = { endSilenceMs: 800, maxUtteranceMs: 28000, ...options };

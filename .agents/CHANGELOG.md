@@ -1,5 +1,26 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.9.0] - 2026-12-26
+
+**Reconhecimento de voz**
+- No aplicativo, quem ouve agora é o reconhecimento do Google, o mesmo do ditado do teclado: o texto aparece enquanto você fala. Só entra depois de passar numa prova; sem internet, ou se falhar, vale o do próprio aplicativo. Para nada sair do celular: **Configurações → Ouvir só no celular**.
+- Na web, só o Parakeet, sem escolha nas configurações. Nas mesmas 20 gravações reais ele errou 2,8% das palavras, contra 10,4% do Whisper small e 9,7% do Whisper large-v3-turbo, que levou 24 s por frase. Roda no computador e não tem limite de uso. O Whisper ficou só de emergência, se o Parakeet não carregar.
+- Saiu a "Transcrição de alta precisão" da Groq, que tinha cota.
+- Palavra trocada por outra de som parecido: ela procura a que faz sentido na conversa antes de responder.
+- Uma fala sem o nome dela, logo depois de uma resposta, é ignorada menos vezes.
+
+**Cota do Gemma (web e aplicativo)**
+- O plano grátis lê 16 mil tokens por minuto. Um pedido chegava a 11 mil, quase tudo descrição de ferramenta. Agora vai só o que o assunto pede, e os dois modelos Gemma se revezam antes de a cota estourar.
+- Com a cota cheia, ela espera até 20 s em vez de acordar o modelo local, que é a reserva de emergência.
+
+**Abertura**
+- O microfone do aplicativo não espera mais a voz carregar.
+- "Não consegui carregar a voz" aparecia ao fechar o aplicativo no meio da carga. Agora ela tenta de novo sozinha e só avisa na segunda falha de verdade.
+
+**Medido no emulador, com voz sintética:** microfone livre 0,4 s depois de abrir (era de 5 a 9 s), a partir da segunda abertura de cada versão; texto pronto até 0,8 s depois da última palavra; sem internet, cerca do mesmo tempo com o ouvido do aplicativo.
+
+**Falta testar:** num celular de verdade, com voz de gente, barulho e o microfone dele.
+
 ## [Android 0.8.0] - 2026-12-24
 
 **Novo (web e aplicativo)**

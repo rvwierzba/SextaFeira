@@ -27,9 +27,9 @@ public sealed record AgentIgnored : AgentEvent;
 public sealed partial class ConversationAgent
 {
     private const int MaxToolRounds = 6;
-    private const int MaxHistoryMessages = 24;
+    private const int MaxHistoryMessages = 14; // a nuvem cobra a conversa inteira do limite por minuto, a cada fala
     private const int MaxLocalHistoryMessages = 16; // modelo pequeno se perde em conversa longa, e relê o que sobra a cada corte
-    private const int MaxToolOutputChars = 4000;
+    private const int MaxToolOutputChars = 3000;
     private const int MaxLocalToolOutputChars = 1800; // no processador, cada mil caracteres lidos custam uns 8 segundos
     private const int MaxCodeOutputChars = 12000;
 
@@ -253,12 +253,17 @@ public sealed partial class ConversationAgent
         // A experiência com um pedido quase igual vale mais que o classificador: pode ter vindo de uma correção.
         if (close != null && Topics.Of(close.Experience.Tool) is { } learned) route = route! with { Topic = learned, Probability = 1 };
         var topic = !followUp && route is { Probability: >= Sure } && Topics.IsTask(route.Topic) ? Topics.Word(route.Topic) : "";
-        var tools = ToolSelector.Select(_tools.GetAll(), conversation.All(), topic);
+        // Mesmo sem certeza: se o ouvido trocou a palavra, o sentido da frase ainda aponta o assunto, e oferecer à toa custa pouco.
+        var suspicion = route is { Probability: >= 0.2f } && Topics.IsTask(route.Topic) ? $"{topic} {Topics.Word(route.Topic)}" : topic;
+        var every = ToolSelector.Select(_tools.GetAll(), conversation.All(), topic);
+        var chatty = pending == null && !foreign && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, every, conversation.All().Take(mark).ToList()));
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
         // Sem um modelo daqui que saiba ler, o código conta o que é particular, e a nuvem segue com a conversa sem essa parte.
         var localReads = _router.Local.IsConfigured && !ModelProfile.For(_router.Local.CurrentModel).Compact;
         if (localReads && engine.MayStudyContent && HasPrivate(conversation)) (engine, engines) = (_router.Local, new());
+        IReadOnlyList<ITool> Offered(IChatEngine who) => who.IsLocal ? every : ToolSelector.Lean(every, conversation.All(), suspicion, chat: chatty);
+        var tools = Offered(engine);
         var (compact, systemPrompt) = Speaks(engine); // cada modelo tem as suas instruções
         (bool, string) Speaks(IChatEngine who) => (who.IsLocal && ModelProfile.For(who.CurrentModel).Compact /* quem decide se a fala é com ela é o código */, SystemPromptBuilder.BuildStatic(settings, tools, who.CurrentModel));
         var contextNote = SystemPromptBuilder.BuildContextNote(memories, addressed || compact, approvalNote ?? chatNote, userText, pending == null && chatNote == null ? SkillLibrary.Hint($"{userText} {topic}", tools) : null);
@@ -273,7 +278,7 @@ public sealed partial class ConversationAgent
         var nudged = false;
         var (fetched, reminded) = (false, false); // fetched: uma ferramenta já rodou nesta fala
         var recent = Parrot.Recent(conversation.All().Take(mark).ToList());
-        var casual = pending == null && !foreign && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, tools, conversation.All().Take(mark).ToList()));
+        var casual = chatty;
         var ran = new HashSet<string>(); // o que já rodou nesta fala
         var casualPrompt = SmallTalk.Prompt(settings, compact);
         // Pediu clima, e-mail ou agenda. Sem ter buscado, o modelo pequeno responde de cabeça: chegou a inventar a temperatura.
@@ -290,7 +295,7 @@ public sealed partial class ConversationAgent
         var limit = maxSentences + 2; // fora do papo
         var claimed = false; // disse que fez sem ter feito, e já foi cobrada
         var mayClaim = !approved && approvalNote == null && chatNote == null && quick == null && !userText.Contains('?');
-        var toldPrivate = false;
+        var (toldPrivate, waitedQuota) = (false, false);
         var parroted = false; // já pediu outra resposta por causa de repetição
         (IChatEngine Engine, Exception Error)? cloudFailure = null;
         var spokenText = new StringBuilder();
@@ -327,7 +332,7 @@ public sealed partial class ConversationAgent
             var nudge = claimed && !fetched ? NudgeClaim : parroted ? NoParrot : reminded ? NudgeTell : nudged && !fetched && round > 0 ? needs != null ? NudgeFetch : Nudge : null;
             var history = HouseRules.Remind(_rules, engine.MayStudyContent ? PrivateTalk.Strip(conversation.Snapshot(HistoryLimit), t => SourceOf(t).Length > 0) : conversation.Snapshot(HistoryLimit));
             // Repetiu no papo: responde só à última fala. É o histórico que puxa a repetição, e um aviso acabava falado.
-            var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history, chatNote, compact) : WithNotes(history, nudge),
+            var request = new ChatRequest(chatting ? casualPrompt : systemPrompt, chatting ? SmallTalk.Messages(parroted ? history.TakeLast(1).ToList() : history, chatNote, compact) : WithNotes(engine.IsLocal ? history : OnlyLastNote(history), nudge),
                 round < MaxToolRounds && !chatting ? toolSpecs : [], Temperature: chatting ? parroted ? 0.9 : profile.ChatTemperature : engine.IsLocal && !parroted ? profile.TaskTemperature : 0.6, Casual: chatting); // modelo pequeno inventa menos com pouca variação
             var splitter = new SentenceSplitter();
             var roundText = new StringBuilder();
@@ -397,8 +402,9 @@ public sealed partial class ConversationAgent
                         case ToolCallsRequested t:
                             toolCalls = [.. toolCalls ?? [], .. t.Calls];
                             break;
-                        case ChatCompleted { Model: { } used }:
-                            answeredBy = used; // o reserva pode ter respondido no lugar do escolhido
+                        case ChatCompleted done:
+                            answeredBy = done.Model ?? answeredBy; // o reserva pode ter respondido no lugar do escolhido
+                            if (!engine.IsLocal) _logger.LogInformation("{Model} respondeu em {Ms:0} ms, com {Tools} ferramentas oferecidas.", done.Model ?? engine.CurrentModel, total.Elapsed.TotalMilliseconds, request.Tools.Count);
                             break;
                         case EngineStateCaptured s:
                             engineState = s;
@@ -466,6 +472,15 @@ public sealed partial class ConversationAgent
             if (failure != null)
             {
                 _logger.LogWarning(failure, "Engine {Engine} falhou.", engine.Id);
+                // Só o limite do minuto: acordar o modelo do aparelho levaria mais tempo do que esperar.
+                if (roundText.Length == 0 && !waitedQuota && !engine.IsLocal && failure.Data[ChatFailure.RetryAfter] is TimeSpan pause && pause <= PatientFor && !(engines.TryPeek(out var spare) && await spare.IsLoadedAsync(ct)))
+                {
+                    (waitedQuota, answeredBy) = (true, null);
+                    if (!waitSaid && pause > TimeSpan.FromSeconds(3)) { waitSaid = true; yield return new AgentSentence("Só um instante."); }
+                    await Task.Delay(pause, ct);
+                    round--;
+                    continue;
+                }
                 _router.ReportFailure(engine, failure);
                 if (!engine.IsLocal) cloudFailure ??= (engine, failure);
                 // Passa para o próximo cérebro se esta rodada ainda não disse nada (ferramentas já executadas continuam valendo).
@@ -636,6 +651,8 @@ public sealed partial class ConversationAgent
         void Use(IChatEngine other)
         {
             (engine, answeredBy) = (other, null);
+            tools = Offered(other);
+            if (toolSpecs.Count > 0) toolSpecs = tools.Select(t => t.Spec).ToList();
             (compact, systemPrompt) = Speaks(other);
             casualPrompt = SmallTalk.Prompt(settings, compact);
         }
@@ -894,6 +911,15 @@ public sealed partial class ConversationAgent
             _logger.LogDebug(ex, "Memória indisponível");
             return [];
         }
+    }
+
+    private static readonly TimeSpan PatientFor = TimeSpan.FromSeconds(20);
+
+    /// <summary>As notas antigas (hora, dicas) só servem ao modelo local, que não pode ver o começo mudar.</summary>
+    private static List<AgentMessage> OnlyLastNote(IReadOnlyList<AgentMessage> history)
+    {
+        var last = history.ToList().FindLastIndex(m => m.Role == Roles.User);
+        return history.Select((m, i) => i < last && m.Note != null ? m with { Note = null } : m).ToList();
     }
 
     /// <summary>Junta a cada fala a nota do momento em que foi dita (hora, memórias).</summary>

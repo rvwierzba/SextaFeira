@@ -48,7 +48,7 @@ public sealed class AppSessionTests : IDisposable
         public bool PlayInSpotify(string query) { Keys.Add("toca " + query); return true; }
         public List<PhoneExit> Closed { get; } = [];
         public IReadOnlyList<PhoneExit> Exits => Closed;
-        public ISystemEar? SystemEar { get; set; }
+        public IReadOnlyList<ISystemEar> SystemEars { get; set; } = [];
         public ISystemVoice? SystemVoice => null;
         public void Install(string package) => throw new InvalidOperationException("não devia instalar");
     }
@@ -101,16 +101,70 @@ public sealed class AppSessionTests : IDisposable
     }
 
     [Fact]
-    public void Se_o_aplicativo_fechou_carregando_a_voz_espera_a_pessoa_pedir()
+    public void Fechar_no_meio_da_carga_nao_e_defeito_e_so_a_segunda_queda_para_de_tentar()
+    {
+        SpeechFiles();
+        File.WriteAllText(Path.Combine(DataPaths.Root, "carregando-voz"), "");
+        _phone.Closed.Add(new(DateTime.UtcNow, "UserRequested", false, 900));
+        _ = _session.StartAsync(); // a pessoa fechou cedo: carrega de novo, sem reclamar
+        Assert.Equal("loading", Events("appVoice").First().GetProperty("phase").GetString());
+    }
+
+    [Theory]
+    [InlineData(false, "loading")]
+    [InlineData(true, "error")]
+    public void Queda_de_verdade_tenta_mais_uma_vez_e_depois_espera_a_pessoa(bool second, string phase)
+    {
+        SpeechFiles();
+        File.WriteAllText(Path.Combine(DataPaths.Root, "carregando-voz"), "");
+        if (second) File.WriteAllText(Path.Combine(DataPaths.Root, "voz-caiu"), "");
+        _phone.Closed.Add(new(DateTime.UtcNow, "LowMemory", true, 1700));
+        _ = _session.StartAsync();
+        Assert.Equal(phase, Events("appVoice").First().GetProperty("phase").GetString());
+    }
+
+    [Fact]
+    public async Task Microfone_abre_com_o_ouvido_ja_aprovado_mesmo_que_a_voz_nao_carregue()
+    {
+        SpeechFiles(); // arquivos vazios: nem a voz nem o ouvido leve carregam
+        var ear = new GemmaTests.Ear(() => "que horas são", online: true);
+        _phone.SystemEars = [ear];
+        File.WriteAllText(Path.Combine(DataPaths.Root, "ouvido-aprovado"), "0.2.0 de teste");
+        _ = _session.StartAsync();
+        for (var wait = 0; wait < 300 && !Events("appVoice").Any(v => v.GetProperty("phase").GetString() == "error"); wait++) await Task.Delay(20);
+        Assert.Contains("Pode falar comigo", Events("appVoice").Last().GetProperty("message").GetString());
+        Assert.True(Events("appEar").Last().GetProperty("ready").GetBoolean());
+        Assert.True(Events("appEar").Last().GetProperty("live").GetBoolean());
+        await Ask(1, "SendAudio", Convert.ToBase64String(new byte[6400]), true);
+        await Ask(2, "SendAudio", Convert.ToBase64String(new byte[3200]), false);
+        Assert.Equal((1, 9600), (ear.Opened, ear.Bytes));
+        Assert.Equal("que horas", Events("partial").Last().GetString()); // a legenda sai enquanto a pessoa fala
+        await Ask(3, "SetGoogleEar", false); // com o Google desligado, o som não vai mais para ele
+        Assert.False(Events("appEar").Last().GetProperty("live").GetBoolean());
+        await Ask(4, "SendAudio", Convert.ToBase64String(new byte[3200]), true);
+        Assert.Equal(1, ear.Opened);
+    }
+
+    [Fact]
+    public async Task Ouvido_ao_vivo_que_falha_descansa_e_volta_o_daqui()
+    {
+        using var phone = new PhoneEar();
+        var ear = new GemmaTests.Ear(() => throw new InvalidOperationException("sem internet"));
+        phone.UseSystem(ear);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => phone.FinishLiveAsync(phone.OpenLive(_ => { })!, 3));
+        Assert.Null(phone.OpenLive(_ => { }));
+        // A mesma fala é ouvida de novo pelo ouvido daqui (que este teste não carrega), sem insistir no que falhou.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => phone.TranscribeAsync(new byte[3200]));
+        Assert.Equal(1, ear.Opened);
+    }
+
+    private static void SpeechFiles()
     {
         foreach (var (folder, files) in new[] { (ErinomeVoice.Folder, ErinomeVoice.Files), (LightEar.Folder, LightEar.Files) })
         {
             Directory.CreateDirectory(folder);
             foreach (var f in files) { using var empty = File.Create(Path.Combine(folder, f.FileName)); empty.SetLength(f.Size); }
         }
-        File.WriteAllText(Path.Combine(DataPaths.Root, "carregando-voz"), "");
-        _ = _session.StartAsync();
-        Assert.Equal("error", Events("appVoice").Single().GetProperty("phase").GetString()); // não tentou carregar sozinho
     }
 
     [Fact]
@@ -181,7 +235,12 @@ public sealed class AppSessionTests : IDisposable
     public void Dispose()
     {
         _session.Dispose();
+        // A carga em andamento apaga a marca dela ao parar; já com a pasta do teste seguinte, apagaria a dele.
+        for (var i = 0; i < 100 && Events("appVoice").LastOrDefault() is { ValueKind: JsonValueKind.Object } v && v.GetProperty("phase").GetString() == "loading" && File.Exists(Path.Combine(DataPaths.Root, "carregando-voz")); i++) Thread.Sleep(50);
         DataPaths.Initialize(_before);
-        Directory.Delete(_folder, recursive: true);
+        // A carga da voz pode ainda estar largando um arquivo.
+        for (var i = 0; ; i++)
+            try { Directory.Delete(_folder, recursive: true); return; }
+            catch (IOException) when (i < 50) { Thread.Sleep(100); }
     }
 }

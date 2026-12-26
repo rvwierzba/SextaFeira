@@ -15,6 +15,27 @@ public static class ToolSelector
     private static readonly string[] CodeStems =
         ["codigo", "programa", "autoprogram", "compil", "commit", "refator", "bug", "repositorio", "backend", "frontend", "hud", "reinici", "implement"];
 
+    // Bem largos de propósito: oferecer à toa custa pouco; faltar a agenda faz ela dizer que não sabe.
+    private static readonly Dictionary<string, string[]> ServiceStems = new()
+    {
+        ["mcp:gmail"] = ["email", "mail", "gmail", "correio", "mensage", "remetent", "inbox", "caixa", "assunto", "respond", "receb", "chegou"],
+        ["mcp:agenda"] = ["agenda", "agend", "calend", "compromiss", "reuni", "evento", "marc", "desmarc", "remarc", "encontr", "consulta", "hoje", "amanha", "semana", "feira", "segunda", "terca", "quarta", "quinta", "sexta", "sabado", "domingo", "horario", "livre", "ocupad", "dia", "mes"],
+    };
+
+    /// <summary>
+    /// Para o modelo da nuvem, que não guarda o começo do pedido e cobra tudo de novo do limite por minuto: só o que a fala
+    /// pode usar. O modelo local faz o contrário (<see cref="Select"/>): lista sempre igual, lida uma vez.
+    /// </summary>
+    /// <param name="chat">O classificador tem certeza de que é papo.</param>
+    public static IReadOnlyList<ITool> Lean(IReadOnlyList<ITool> selected, IReadOnlyList<AgentMessage> history, string topicWord = "", bool chat = false)
+    {
+        var inUse = history.TakeLast(8).SelectMany(m => m.ToolCalls ?? []).Select(c => c.Name).ToHashSet();
+        if (chat && inUse.Count == 0) return selected.Where(t => t.Spec.Name is "web_search" or "remember").ToList();
+        var words = WakeWord.Normalize(string.Join(' ', history.Where(m => m.Role == Roles.User).TakeLast(2).Select(m => m.Content).Append(topicWord))).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var sources = selected.Where(t => inUse.Contains(t.Spec.Name)).Select(t => t.Source).ToHashSet();
+        return selected.Where(t => !ServiceStems.TryGetValue(t.Source, out var stems) || sources.Contains(t.Source) || words.Any(w => stems.Any(s => w.StartsWith(s, StringComparison.Ordinal)))).ToList();
+    }
+
     public static IReadOnlyList<ITool> Select(IReadOnlyList<ITool> all, IReadOnlyList<AgentMessage> history, string topicWord = "")
     {
         var recentUser = history.Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content);

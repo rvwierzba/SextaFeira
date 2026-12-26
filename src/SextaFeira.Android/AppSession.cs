@@ -35,8 +35,8 @@ public interface IPhone : IPhoneHands
     void Install(string package);
     /// <summary>As últimas vezes em que o aplicativo fechou, da mais nova para a mais antiga.</summary>
     IReadOnlyList<PhoneExit> Exits { get; }
-    /// <summary>O reconhecimento de fala do aparelho. Nulo se não há.</summary>
-    ISystemEar? SystemEar { get; }
+    /// <summary>Os reconhecimentos de fala do aparelho, do que mais acerta para o que menos.</summary>
+    IReadOnlyList<ISystemEar> SystemEars { get; }
     /// <summary>A voz do aparelho. Nula se não há.</summary>
     ISystemVoice? SystemVoice { get; }
 }
@@ -62,8 +62,10 @@ public sealed class AppSession : IScreens, IDisposable
     private readonly List<EngineSpeed> _speeds = [];
     private readonly List<string> _used = [];
     private long _asked;
+    private readonly long _opened = Stopwatch.GetTimestamp();
     private TimeSpan? _spoke; // da fala entendida ao primeiro som da resposta
     private AppModelState _speech = new("missing", 0, Brain.SpeechSize, 0, null);
+    private bool _hears; // já dá para ligar o microfone
     private AppModelState _extra = new("none", 0, 0, 0, null);
     private AppModelState _model = new("loading", 0, Brain.Model.Size, 0, null);
     private AppUpdateState _update = new("none", "", 0, 0, null, null);
@@ -100,7 +102,7 @@ public sealed class AppSession : IScreens, IDisposable
         if (Cloud) Model("ready", CloudReady);
         else if (!_brain.ModelReady) AskToDownload(null);
         if (!Brain.SpeechDownloaded) Speech("missing");
-        else if (File.Exists(LoadingSpeech) && !TriedBestEar) Speech("error", "Da última vez, o aplicativo fechou enquanto carregava a voz. Pode ter faltado memória: feche outros aplicativos antes de tentar.");
+        else if (FellLoadingSpeech()) Speech("error", "O aplicativo caiu duas vezes carregando a voz, por falta de memória. Feche outros aplicativos antes de tentar.");
         else await LoadSpeechAsync();
         if (!Cloud && _brain.ModelReady) await LoadAsync();
         await LoadExtrasAsync();
@@ -187,7 +189,7 @@ public sealed class AppSession : IScreens, IDisposable
     {
         if (Brain.SpeechDownloaded && _brain.Ear.IsReady)
         {
-            if (!_brain.OtherLanguages) await TrySystemEarAsync(); // o do Android só ouve português
+            if (!_brain.OtherLanguages) await TrySystemEarsAsync(); // o do Android só ouve português
             if (!_brain.Ear.IsSystem) await Task.Run(LoadBestEar);
         }
         var all = _brain.BestEarDownloaded && Brain.LearningDownloaded;
@@ -217,6 +219,7 @@ public sealed class AppSession : IScreens, IDisposable
         await _brain.Settings.SaveAsync(settings, _life.Token);
         _brain.Ear.UseSystem(null);
         _askedSystemEar = false;
+        Hearing();
         File.Delete(LightOnly); // é outro ouvido: vale tentar, mesmo que o anterior não tenha servido
         if (on && !_brain.BestEarDownloaded)
         {
@@ -232,20 +235,101 @@ public sealed class AppSession : IScreens, IDisposable
 
     private bool _askedSystemEar;
 
-    /// <summary>O reconhecimento do Android, se ele provar que entende português sem mandar o som para fora.</summary>
-    private async Task TrySystemEarAsync()
+    /// <summary>
+    /// O reconhecimento do Android, se ele provar que entende português. O que passou nesta versão entra direto nas próximas
+    /// aberturas: a prova leva segundos, e o resultado não muda.
+    /// </summary>
+    private async Task TrySystemEarsAsync()
     {
-        if (_askedSystemEar || _phone.SystemEar is not { } ear) return;
+        if (_askedSystemEar) return;
         _askedSystemEar = true;
+        foreach (var ear in Ears)
+        {
+            try
+            {
+                var watch = Stopwatch.StartNew();
+                var why = await ear.PrepareAsync(_life.Token) ?? await SystemEarExam.RunAsync(ear, _brain.Voice, _life.Token);
+                _report.AppendLine($"ouvido {ear.Name}: {why ?? "passou na prova"} ({Seconds(watch.Elapsed)})");
+                if (why != null) continue;
+                await File.WriteAllTextAsync(PassedEar, Passed(ear), _life.Token);
+                _brain.Ear.UseSystem(ear);
+                Hearing();
+                return;
+            }
+            catch (OperationCanceledException) { return; }
+            catch (Exception ex) { _report.AppendLine($"ouvido {ear.Name}: {ex.GetType().Name}: {ex.Message}"); }
+        }
+        // Pode ter sido só a internet: sem outra chance, ficaria com o ouvido mais fraco até fechar o aplicativo.
+        if (++_exams < 4 && Ears.Any(e => e.Online)) _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(ExamAgain, _life.Token); } catch (OperationCanceledException) { return; }
+            if (_brain.OtherLanguages || _brain.Ear.IsSystem) return;
+            _askedSystemEar = false;
+            await TrySystemEarsAsync();
+        });
+    }
+
+    private int _exams;
+    internal static TimeSpan ExamAgain { get; set; } = TimeSpan.FromMinutes(1.5);
+
+    private IEnumerable<ISystemEar> Ears => _phone.SystemEars.Where(e => !e.Online || _brain.Settings.Current.Voice.GoogleEar);
+    private static string PassedEar => Path.Combine(DataPaths.Root, "ouvido-aprovado");
+    private string Passed(ISystemEar ear) => $"{_phone.Version} {ear.Name}";
+
+    /// <summary>O ouvido que já passou na prova nesta versão. Assim o microfone abre na hora, sem esperar nenhum modelo.</summary>
+    private async Task UseKnownEarAsync()
+    {
+        if (_brain.OtherLanguages || !File.Exists(PassedEar)) return;
+        var known = await File.ReadAllTextAsync(PassedEar, _life.Token);
+        if (Ears.FirstOrDefault(e => Passed(e) == known) is not { } ear) return;
         try
         {
-            var watch = Stopwatch.StartNew();
-            var why = await ear.PrepareAsync(_life.Token) ?? await SystemEarExam.RunAsync(ear, _brain.Voice, _life.Token);
-            if (why == null) _brain.Ear.UseSystem(ear);
-            _report.AppendLine($"ouvido do Android: {why ?? "passou na prova"} ({Seconds(watch.Elapsed)})");
+            if (await ear.PrepareAsync(_life.Token) is { } why) { _report.AppendLine($"ouvido {ear.Name}: {why}"); return; }
+            _askedSystemEar = true;
+            _brain.Ear.UseSystem(ear);
+            Hearing();
+            _report.AppendLine($"microfone livre em {Seconds(Stopwatch.GetElapsedTime(_opened))}, com o ouvido {ear.Name}");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { _report.AppendLine($"ouvido do Android: {ex.GetType().Name}: {ex.Message}"); }
-        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is not OperationCanceledException) { _report.AppendLine($"ouvido {ear.Name}: {ex.GetType().Name}: {ex.Message}"); }
+    }
+
+    private string EarName => _brain.Ear.SystemName ?? (_brain.Ear.Best != null ? "o ouvido grande" : "o ouvido leve");
+
+    /// <summary>Conta à tela se o microfone já pode ser ligado e se o som deve vir ao vivo.</summary>
+    private void Hearing()
+    {
+        _hears = _brain.Ear.IsReady;
+        Emit("appEar", new { ready = _hears, live = _brain.Ear.IsSystem });
+    }
+
+    // ── A fala, ao vivo ───────────────────────────────────────
+
+    private ISystemListening? _live;
+
+    private void Listen(byte[] pcm, bool first)
+    {
+        if (first)
+        {
+            Interlocked.Exchange(ref _live, null)?.Cancel(); // antes de abrir: o Android só ouve uma coisa por vez
+            Volatile.Write(ref _live, _brain.Ear.OpenLive(text => Emit("partial", HeardNames.Fix(text))));
+        }
+        Volatile.Read(ref _live)?.Write(pcm);
+    }
+
+    private void Understand(byte[] pcm, bool overSpeaker, bool paused)
+    {
+        var live = Interlocked.Exchange(ref _live, null);
+        if (!CanAnswer()) { live?.Cancel(); return; }
+        _ = Task.Run(async () =>
+        {
+            Task<TranscriptionResult>? heard = null;
+            if (live != null)
+            {
+                heard = _brain.Ear.FinishLiveAsync(live, pcm.Length / 32000.0);
+                _ = heard.ContinueWith(t => { lock (_report) _report.AppendLine(t.IsCompletedSuccessfully ? $"ouviu {Seconds(TimeSpan.FromSeconds(pcm.Length / 32000.0))} de fala; texto {Seconds(t.Result.Elapsed)} depois do fim" : $"o ouvido ao vivo falhou: {t.Exception?.InnerException?.Message}"); }, TaskScheduler.Default);
+            }
+            await _talk.HandleUtteranceAsync(Screen, pcm, overSpeaker, paused, heard);
+        });
     }
 
     /// <summary>O aplicativo voltou para a frente: procura versão nova de tempos em tempos.</summary>
@@ -278,15 +362,18 @@ public sealed class AppSession : IScreens, IDisposable
                 await _talk.RegisterAsync(Screen, arg(0), arg(1), "phone");
                 Emit("appModel", _model);
                 Emit("appVoice", _speech);
+                Hearing();
                 Emit("appExtra", _extra);
                 Emit("appUpdate", _update);
                 return null;
             case "SendText": if (CanAnswer()) await _talk.HandleTextAsync(Screen, arg(0)); return null;
             case "SpeechStarted": _talk.SpeechStarted(Screen); return null;
+            case "SendAudio": Listen(Convert.FromBase64String(arg(0)), first: arg(1) == "True"); return null;
+            case "DropAudio": Interlocked.Exchange(ref _live, null)?.Cancel(); return null;
             case "SendPartial": _ = Task.Run(() => _talk.HandlePartialAsync(Screen, Convert.FromBase64String(arg(0)))); return null;
-            case "SendUtterance": if (CanAnswer()) _ = Task.Run(() => _talk.HandleUtteranceAsync(Screen, Convert.FromBase64String(arg(0)), arg(1) == "True")); return null;
+            case "SendUtterance": Understand(Convert.FromBase64String(arg(0)), overSpeaker: arg(1) == "True", paused: false); return null;
             case "SendPause": _talk.HandlePause(Screen, Convert.FromBase64String(arg(0))); return null;
-            case "SendPausedUtterance": if (CanAnswer()) _ = Task.Run(() => _talk.HandleUtteranceAsync(Screen, Convert.FromBase64String(arg(0)), overSpeaker: false, paused: true)); return null;
+            case "SendPausedUtterance": Understand(Convert.FromBase64String(arg(0)), overSpeaker: false, paused: true); return null;
             case "PlaybackFinished": _talk.PlaybackFinished(Screen); return null;
             case "SetMicState":
                 Awake(mic: arg(0) == "True"); // com o microfone ligado, a tela apagando cortaria a conversa
@@ -304,7 +391,7 @@ public sealed class AppSession : IScreens, IDisposable
             case "DownloadUpdate": _ = Task.Run(DownloadUpdateAsync); return null;
             case "InstallUpdate": InstallUpdate(); return null;
             case "CopyReport": _phone.Copy($"{Report()}{(arg(0) is { Length: > 0 and < 300 } screen ? $"tela: {screen}\n" : "")}"); return "Medidas copiadas. As conversas não vão junto.";
-            case "AppInfo": return new { version = _phone.Version, model = _brain.Router.ResolveActive().CurrentModel, cloud = Cloud, backup = _brain.ModelReady, backupSize = Brain.Model.Size, userName = _brain.Settings.Current.UserName, otherLanguages = _brain.OtherLanguages, languagesMissing = _brain.LanguagesMissing, hearsLanguages = HearsLanguages, googleVoice = _brain.Settings.Current.Voice.GoogleVoice };
+            case "AppInfo": return new { version = _phone.Version, model = _brain.Router.ResolveActive().CurrentModel, cloud = Cloud, backup = _brain.ModelReady, backupSize = Brain.Model.Size, userName = _brain.Settings.Current.UserName, otherLanguages = _brain.OtherLanguages, languagesMissing = _brain.LanguagesMissing, hearsLanguages = HearsLanguages, googleVoice = _brain.Settings.Current.Voice.GoogleVoice, googleEar = _brain.Settings.Current.Voice.GoogleEar, ear = EarName };
             case "SaveName":
                 var settings = JsonSettingsStore.Clone(_brain.Settings.Current);
                 settings.UserName = arg(0).Trim() is { Length: <= 40 } name ? name : arg(0).Trim()[..40];
@@ -318,6 +405,15 @@ public sealed class AppSession : IScreens, IDisposable
                 chosen.Voice.GoogleVoice = google;
                 await _brain.Settings.SaveAsync(chosen, _life.Token);
                 return google ? "Pronto. Agora falo com a voz do Google." : "Pronto. Voltei para a Erinome.";
+            case "SetGoogleEar":
+                var ears = JsonSettingsStore.Clone(_brain.Settings.Current);
+                ears.Voice.GoogleEar = arg(0) == "True";
+                await _brain.Settings.SaveAsync(ears, _life.Token);
+                _brain.Ear.UseSystem(null);
+                _askedSystemEar = false;
+                Hearing();
+                await LoadExtrasAsync();
+                return ears.Voice.GoogleEar ? _brain.Ear.IsSystem ? $"Pronto. Agora ouço com {EarName}." : "O reconhecimento do Google não respondeu neste celular. Continuo com o meu." : "Pronto. O som da sua fala não sai mais do celular.";
             case "SetLanguages": return await SetLanguagesAsync(arg(0) == "True");
             case "Api": return await ApiAsync(arg(0), arg(1), arg(2));
             default: return null; // o que é só da web: ajudante, localização do navegador
@@ -411,6 +507,8 @@ public sealed class AppSession : IScreens, IDisposable
                 FreeMemory();
                 if (Cloud && _brain.Local.IsAwake && _brain.Local.Unused > TimeSpan.FromMinutes(3) && _brain.Router.ResolveActive() is { IsLocal: false }) _brain.Local.Sleep();
                 if (!Cloud && _model.Phase != "ready") continue;
+                // Com o Gemma, a abertura é de quem fala: o aprendizado liga outro programa e disputa o processador.
+                if (Cloud && Stopwatch.GetElapsedTime(_opened) < TimeSpan.FromSeconds(60)) continue;
                 if (_brain.Local.IsAwake && _talk.PrefetchPending) await _talk.PrefetchAsync(_life.Token);
                 else await LearnAsync();
             }
@@ -546,21 +644,53 @@ public sealed class AppSession : IScreens, IDisposable
                 BestEarFell(_phone.Version);
                 _report.AppendLine($"ouvido grande: o aplicativo fechou ao carregar, {(OnlyLight(_phone.Version) ? "fiquei com o leve" : "tento mais uma vez")}");
             }
-            if (!_brain.Ear.IsReady) Speech("loading");
+            Speech("loading");
+            await UseKnownEarAsync();
             await File.WriteAllTextAsync(LoadingSpeech, "");
             var (watch, before) = (Stopwatch.StartNew(), _phone.FreeMemoryMb);
-            if (!_brain.Ear.IsReady) await Task.Run(_brain.Ear.LoadLight);
-            var ear = watch.Elapsed;
-            await Task.Run(_brain.Voice.Load);
-            if (_speech.Phase != "ready") _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
+            for (var again = false; ; again = true)
+            {
+                try
+                {
+                    // Primeiro o ouvido: a pessoa já pode falar enquanto a voz carrega.
+                    if (_brain.Ear.SecondsForFour == 0) await Task.Run(_brain.Ear.LoadLight);
+                    if (!_hears) _report.AppendLine($"microfone livre em {Seconds(Stopwatch.GetElapsedTime(_opened))}, com o ouvido leve");
+                    Hearing();
+                    var ear = watch.Elapsed;
+                    await Task.Run(_brain.Voice.Load);
+                    _report.AppendLine($"ouvido: {Seconds(ear)} para carregar, {_brain.Ear.SecondsForFour.ToString("0.00", Br)} s para ouvir 4 s; voz: {Seconds(watch.Elapsed - ear)}; memória livre: {before} MB antes, {_phone.FreeMemoryMb} MB depois; aplicativo {_phone.MemoryOfMb(Environment.ProcessId)} MB");
+                    break;
+                }
+                catch (Exception ex) when (!again && !_life.IsCancellationRequested)
+                {
+                    Note("carregar a voz (tento de novo)", ex);
+                    GC.Collect();
+                    await Task.Delay(TimeSpan.FromSeconds(1.5), _life.Token);
+                }
+            }
+            File.Delete(FellSpeech);
             Speech("ready");
         }
-        catch (Exception ex) { Note("carregar a voz", ex); Speech("error", "Toque em \"Copiar medidas\" e me mande o texto: ele diz o motivo."); }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { Note("carregar a voz", ex); Speech("error", (_hears ? "Pode falar comigo mesmo assim: respondo por escrito. " : "") + "Se continuar, toque em \"Copiar medidas\" e me mande o texto."); }
         finally { File.Delete(LoadingSpeech); _busySpeech = 0; }
     }
 
-    /// <summary>Existe só durante o carregamento. Se sobrou, o Android fechou o aplicativo no meio: carregar sozinho de novo viraria um ciclo.</summary>
+    /// <summary>
+    /// Existe só durante o carregamento. Sobra quando a pessoa fecha o aplicativo cedo, e aí não é defeito, ou quando o Android
+    /// o derruba. Só na segunda queda de verdade ela para de tentar sozinha, para não virar um ciclo.
+    /// </summary>
     private static string LoadingSpeech => Path.Combine(DataPaths.Root, "carregando-voz");
+    private static string FellSpeech => Path.Combine(DataPaths.Root, "voz-caiu");
+
+    private bool FellLoadingSpeech()
+    {
+        if (!File.Exists(LoadingSpeech) || TriedBestEar || _phone.Exits.FirstOrDefault() is not { Fault: true }) return false;
+        if (File.Exists(FellSpeech)) return true;
+        File.WriteAllText(FellSpeech, "");
+        _report.AppendLine("o aplicativo caiu carregando a voz; tento de novo");
+        return false;
+    }
 
     private void Awake(int download = 0, bool? mic = null)
     {

@@ -61,7 +61,6 @@ public sealed class AssistantSessionService
     private readonly ConcurrentDictionary<string, DeviceInfo> _devices = new();
     private readonly object _turnLock = new();
     private readonly FileConversationStore _conversations;
-    private readonly Func<byte[], Task<string?>>? _secondEar;
     private readonly Func<DeviceInfo, AgentShow, Task<bool>>? _open;
     private Turn? _activeTurn;
     private Task _lastTurnTask = Task.CompletedTask;
@@ -85,14 +84,13 @@ public sealed class AssistantSessionService
 
     public Conversation Conversation { get; private set; }
 
-    /// <param name="secondEar">Segunda transcrição, só de falas dirigidas a ela. Nulo: não há.</param>
     /// <param name="open">Abre a página no aparelho. Falso, ou sem isto: a própria tela tenta.</param>
     /// <param name="resumeLast">Volta para a última conversa ao ligar; no celular começa outra, que abre mais rápido.</param>
     public AssistantSessionService(IScreens screens, Func<ConversationAgent> agent, ISpeechToText stt, ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations,
-        ILogger<AssistantSessionService> logger, Func<byte[], Task<string?>>? secondEar = null, Func<DeviceInfo, AgentShow, Task<bool>>? open = null, bool resumeLast = true)
+        ILogger<AssistantSessionService> logger, Func<DeviceInfo, AgentShow, Task<bool>>? open = null, bool resumeLast = true)
     {
         (_screens, _agent, _stt, _tts, _settings, _logger) = (screens, agent, stt, tts, settings, logger);
-        (_conversations, _secondEar, _open) = (conversations, secondEar, open);
+        (_conversations, _open) = (conversations, open);
         Conversation = (resumeLast && conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
     }
 
@@ -231,20 +229,26 @@ public sealed class AssistantSessionService
     }
 
     private int _partialBusy;
+    private CancellationTokenSource? _partialStop;
 
     /// <summary>Legenda provisória. Uma de cada vez, e nunca enquanto há fala completa esperando transcrição.</summary>
     public async Task HandlePartialAsync(string connectionId, byte[] pcm16)
     {
         if (pcm16.Length < MinUtteranceBytes || !_stt.IsReady || !_stt.IsFast) return;
         if (_slots.Values.Any(s => s.Busy) || Interlocked.Exchange(ref _partialBusy, 1) == 1) return;
+        using var stop = new CancellationTokenSource();
         try
         {
-            var text = HeardNames.Fix((await _stt.TranscribeAsync(pcm16)).Text.Trim());
+            Volatile.Write(ref _partialStop, stop);
+            var text = HeardNames.Fix((await _stt.TranscribeAsync(pcm16, stop.Token)).Text.Trim());
             if (text.Length > 0) await _screens.OneAsync(connectionId, "partial", text);
         }
         catch (Exception ex) { _logger.LogDebug(ex, "Falha na legenda provisória"); }
-        finally { Volatile.Write(ref _partialBusy, 0); }
+        finally { Interlocked.CompareExchange(ref _partialStop, null, stop); Volatile.Write(ref _partialBusy, 0); }
     }
+
+    /// <summary>A pessoa parou de falar: a legenda provisória não pode atrasar a leitura que vale.</summary>
+    private void DropPartial() { try { Interlocked.Exchange(ref _partialStop, null)?.Cancel(); } catch (ObjectDisposedException) { } }
 
     /// <summary>
     /// A pessoa fez uma pausa curta: entende o que já foi dito enquanto o microfone espera para ver se acabou. Se acabou, a
@@ -258,6 +262,7 @@ public sealed class AssistantSessionService
         {
             if (slot.Busy) return;
             slot.Early?.Stop.Cancel();
+            DropPartial();
             var stop = new CancellationTokenSource();
             slot.Early = new(stop, _stt.TranscribeAsync(pcm16, stop.Token));
             _ = slot.Early.Result.ContinueWith(t => _ = t.Exception, TaskScheduler.Default); // largada: ninguém espera por ela
@@ -265,8 +270,10 @@ public sealed class AssistantSessionService
     }
 
     /// <param name="paused">Só veio silêncio depois do último <see cref="HandlePause"/>: vale o que ele entendeu.</param>
-    public async Task HandleUtteranceAsync(string connectionId, byte[] pcm16, bool overSpeaker, bool paused = false)
+    /// <param name="live">O que foi entendido enquanto a pessoa falava, no aparelho que ouve ao vivo.</param>
+    public async Task HandleUtteranceAsync(string connectionId, byte[] pcm16, bool overSpeaker, bool paused = false, Task<TranscriptionResult>? live = null)
     {
+        DropPartial();
         if (pcm16.Length < MinUtteranceBytes) { if (_devices.TryGetValue(connectionId, out var d)) d.TalkingUntilUtc = DateTime.MinValue; return; }
         // Quando a pessoa COMEÇOU a falar: é isso que vale para a janela de continuação, não a hora em que a transcrição ficou pronta.
         var startedUtc = DateTime.UtcNow.AddSeconds(-pcm16.Length / 32000.0);
@@ -275,7 +282,7 @@ public sealed class AssistantSessionService
         lock (slot)
         {
             (early, slot.Early) = (slot.Early, null);
-            if (!paused || slot.Busy) { early?.Stop.Cancel(); early = null; }
+            if (!paused || live != null || slot.Busy) { early?.Stop.Cancel(); early = null; }
             if (_devices.TryGetValue(connectionId, out var device)) device.TalkingUntilUtc = DateTime.MinValue;
             if (slot.Busy)
             {
@@ -291,9 +298,9 @@ public sealed class AssistantSessionService
         Utterance? next = new(pcm16, startedUtc, overSpeaker);
         while (next is { } item)
         {
-            try { await ProcessUtteranceAsync(connectionId, item.Pcm, item.StartedUtc, item.OverSpeaker, early?.Result); }
+            try { await ProcessUtteranceAsync(connectionId, item.Pcm, item.StartedUtc, item.OverSpeaker, live ?? early?.Result, reads: live == null); }
             catch (Exception ex) { _logger.LogWarning(ex, "Falha ao processar fala"); }
-            early = null; // valia só para a primeira
+            (early, live) = (null, null); // valiam só para a primeira
             lock (slot)
             {
                 next = slot.Pending;
@@ -306,7 +313,7 @@ public sealed class AssistantSessionService
     /// <summary>Depois que a janela fecha, por quanto tempo uma pergunta ou pedido ainda vale sem o nome.</summary>
     private static readonly TimeSpan RecentConversation = TimeSpan.FromMinutes(2);
 
-    private async Task ProcessUtteranceAsync(string connectionId, byte[] pcm16, DateTime startedUtc, bool overSpeaker, Task<TranscriptionResult>? early = null)
+    private async Task ProcessUtteranceAsync(string connectionId, byte[] pcm16, DateTime startedUtc, bool overSpeaker, Task<TranscriptionResult>? early = null, bool reads = true)
     {
         if (!_devices.TryGetValue(connectionId, out var device)) return;
 
@@ -380,17 +387,10 @@ public sealed class AssistantSessionService
                 return;
         }
 
-        // Só daqui para baixo a fala é com ela; só então o áudio pode ir para a transcrição na nuvem (se ativada).
         var finalText = decision.Text;
-        if (_secondEar != null && await _secondEar(pcm16) is { Length: > 0 } better)
-        {
-            WakeWord.TryStrip(better, voice.WakeWords, out var command);
-            if (command.Length > 0) finalText = command;
-        }
-
         var continues = decision.Action == GateAction.Continue ? active : null;
         string? whole = null;
-        if (continues != null && SpokenPieces.Join(continues.Pcm, pcm16) is { } joined)
+        if (reads && continues != null && SpokenPieces.Join(continues.Pcm, pcm16) is { } joined)
         {
             WakeWord.TryStrip(HeardNames.Fix((await _stt.TranscribeAsync(joined)).Text.Trim()), voice.WakeWords, out var full);
             whole = SpokenPieces.Best(full, continues.Text, finalText);

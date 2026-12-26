@@ -51,23 +51,20 @@ public sealed class CloudEngineSettings
 
 public sealed class VoiceSettings
 {
-    /// <summary>Quem transcreve a fala: "parakeet" (mais preciso e rápido) ou "whisper".</summary>
-    public string Recognizer { get; set; } = "parakeet";
-
-    /// <summary>Modelo Whisper local: tiny, base, small, medium, large-v3-turbo.</summary>
+    /// <summary>Só na web, e só se o Parakeet não carregar. Tamanhos do Whisper: tiny, base, small, medium, large-v3-turbo.</summary>
     public string WhisperModel { get; set; } = "small";
-
-    /// <summary>
-    /// Refaz com o Whisper large-v3-turbo da Groq (gratuito) a transcrição das falas dirigidas à assistente.
-    /// Desligado por padrão porque envia esse áudio para a nuvem. Conversas ignoradas nunca saem do computador.
-    /// </summary>
-    public bool CloudTranscription { get; set; } = false;
 
     /// <summary>Ouve e fala outras línguas. Baixa mais 800 MB e usa mais memória: no celular começa desligado (nulo = o padrão de cada aparelho).</summary>
     public bool? OtherLanguages { get; set; }
 
     /// <summary>Só no aplicativo: falar com a voz do Google que vem no Android. Na web a escolha é de cada navegador.</summary>
     public bool GoogleVoice { get; set; }
+
+    /// <summary>
+    /// Só no aplicativo: ouvir com o reconhecimento do Google, ao vivo, pela internet. É o que mais acerta, mas o som da fala
+    /// vai para o Google. Desligado, o som não sai do celular.
+    /// </summary>
+    public bool GoogleEar { get; set; } = true;
 
     public List<string> WakeWords { get; set; } = ["sexta-feira", "sexta feira", "sexta", "sextafeira", "friday"];
 

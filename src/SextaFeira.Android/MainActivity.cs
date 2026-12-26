@@ -35,7 +35,7 @@ public sealed class MainActivity : Activity, IPhone
         SetContentView(_root);
         var files = FilesDir!.AbsolutePath; // pasta interna: só o aplicativo lê, e o modelo carrega mais rápido
         var programs = ApplicationInfo!.NativeLibraryDir!;
-        SystemEar = new AndroidEar(ApplicationContext!);
+        SystemEars = AndroidEar.All(ApplicationContext!);
         SystemVoice = new AndroidVoice(ApplicationContext!);
         // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
         _session = Task.Run(() =>
@@ -74,6 +74,9 @@ public sealed class MainActivity : Activity, IPhone
 
     private void ShowScreen()
     {
+#if EMULADOR
+        WebView.SetWebContentsDebuggingEnabled(true); // só no teste: deixa o computador conversar com a tela
+#endif
         _web = new WebView(this);
         _web.SetBackgroundColor(Color.ParseColor("#040814"));
         var s = _web.Settings;
@@ -95,7 +98,14 @@ public sealed class MainActivity : Activity, IPhone
     {
         var ports = _web!.CreateWebMessageChannel()!;
         _port = ports[0];
-        _port.SetWebMessageCallback(new Messages(text => _ = Task.Run(async () => await (await _session).ReceiveAsync(text))));
+        // Em ordem: o som da fala chega aos pedaços, e trocado de lugar vira outra frase.
+        var inbox = System.Threading.Channels.Channel.CreateUnbounded<string>(new() { SingleReader = true });
+        _port.SetWebMessageCallback(new Messages(text => inbox.Writer.TryWrite(text)));
+        _ = Task.Run(async () =>
+        {
+            var session = await _session;
+            await foreach (var text in inbox.Reader.ReadAllAsync()) _ = session.ReceiveAsync(text); // começa em ordem; não espera a resposta
+        });
         _web.PostWebMessage(new WebMessage("sexta", [ports[1]]), Uri.Parse(Origin)!);
     }
 
@@ -195,7 +205,7 @@ public sealed class MainActivity : Activity, IPhone
     public bool UnmeteredNetwork => GetSystemService(ConnectivityService) is ConnectivityManager { IsActiveNetworkMetered: false };
     public long FreeDisk => new StatFs(FilesDir!.AbsolutePath).AvailableBytes;
 
-    public ISystemEar? SystemEar { get; private set; }
+    public IReadOnlyList<ISystemEar> SystemEars { get; private set; } = [];
     public ISystemVoice? SystemVoice { get; private set; }
 
     public IReadOnlyList<PhoneExit> Exits
