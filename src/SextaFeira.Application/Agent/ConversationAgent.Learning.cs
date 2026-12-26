@@ -91,8 +91,6 @@ public sealed partial class ConversationAgent
             case "documento" when Has("create_document"): return (new(null, "create_document", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
             case "imagem" when Has("create_image"): return (new(null, "create_image", JsonSerializer.Serialize(new { request = said.Trim() })), null, null);
             case "skills" when Has("list_skills"): return (new(null, "list_skills", "{}"), null, null);
-            // "Dá pra colocar um sambinha?": o assunto ela pegou; o nome da coisa, só se sobrar algo depois do verbo.
-            case "musica" or "abrir" when Has("play_music") && Intents.Rest(route.Topic, said) is { } rest: return (rest, null, null);
             default:
                 return default;
         }
@@ -115,6 +113,9 @@ public sealed partial class ConversationAgent
     // Só separa o assunto do resto da frase; quem percebe que é para depois é o classificador.
     [GeneratedRegex(@"[,.;]?\s*\b(?:(?:e|mas) )?(?:(?:depois|ai) )?(?:me|te) (?:avis|cham|cont|fal|diz|diga|mostr)\w*\b.*$|\b(?:ai )?(?:em segundo plano|por tras|com calma)\b,?|\benquanto (?:isso|a gente conversa|eu [^,]*)\b,?|\bnao precisa ser agora\b,?(?: mas\b)?", RegexOptions.CultureInvariant)]
     private static partial Regex Around();
+    /// <summary>"Pesquisa isso em segundo plano", "e depois me conta": tem mais do que uma busca aí.</summary>
+    internal static bool ForLater(string said) => Around().IsMatch(Intents.Fold(said.Normalize(NormalizationForm.FormC)));
+
     // "Tá, deixa eu", "não,", "eu quero que você": o que vem antes do verbo.
     private const string Before = @"^[\s,.]*(?:(?:ei|oi|ta|ta bom|ok|beleza|entao|agora|cara|mano|bom|nao|sim|e|por favor|sexta(?:[- ]feira)?)\b[\s,.!]*)*(?:deixa eu |(?:eu )?quero que (?:voce|vc) |(?:voce |vc )?(?:pode|consegue|poderia) |vai |me )*";
     [GeneratedRegex(Before + @"(?:pesquis|procur|busc|busqu|descobr|investig|da uma pesquisad|ve\b|olh)\w*(?: (?:ai|aqui|isso|pra mim|para mim|na internet|no google))*(?: (?:sobre|por))?\b[\s,:]*", RegexOptions.CultureInvariant)]
@@ -127,7 +128,7 @@ public sealed partial class ConversationAgent
         return has("web_search") && PlainSearch().IsMatch(text) && !Around().IsMatch(text) && Query(said) is { Length: >= 3 } query
             ? Now(query) : null;
     }
-    private static QuickCommands.Quick Now(string query) => new(null, "web_search", JsonSerializer.Serialize(new { query }, Readable)) { Tell = true, Show = true };
+    internal static QuickCommands.Quick Now(string query) => new(null, "web_search", JsonSerializer.Serialize(new { query }, Readable)) { Tell = true, Show = true };
     private static readonly JsonSerializerOptions Readable = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     [GeneratedRegex(Before + @"(?:pesquis(?:a|e|ar)|(?:procur(?:a|e|ar)|busc(?:a|ar)|busque|da uma (?:pesquisad|olhad)a)(?=.*\b(?:google|internet|web)\b))\b(?!.*\b(?:e-?mails?|agenda|drive|pasta|arquivos?|documento|planilha|codigo|cri[ae]|escrev\w+|salv[ae]|mand[ae]|envi[ae]|abr[ae]|faz|faca)\b)", RegexOptions.CultureInvariant)]
     private static partial Regex PlainSearch();

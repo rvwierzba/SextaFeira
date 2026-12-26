@@ -43,9 +43,10 @@ if (engine.Id != "ollama") settings.Current.ActiveEngine = engine.Id;
 
 using var vectors = Option("--vectors") is { } gguf ? new LlamaServerProcess(Option("--server")!, gguf, FastCores.Detect(), ServerRole.Vectors) : null;
 if (vectors != null) await vectors.StartAsync(new PlainHttp());
-var embedder = vectors == null ? new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance) : new LocalEmbedder((texts, ct) => LocalEmbedder.FromServerAsync(new PlainHttp(), vectors, texts, ct), NullLogger<LocalEmbedder>.Instance);
+var embedder = vectors == null ? new LocalEmbedder(ollama, NullLogger<LocalEmbedder>.Instance, Option("--cache") is { } cache ? new VectorCache(cache, () => "embeddinggemma") : null) : new LocalEmbedder((texts, ct) => LocalEmbedder.FromServerAsync(new PlainHttp(), vectors, texts, ct), NullLogger<LocalEmbedder>.Instance);
 var learner = new Learner(embedder, new MemoryLearning(), NullLogger<Learner>.Instance);
 if (args.Contains("--experience")) return await ExperienceReport.RunAsync(engine, settings, embedder, Option("--arm"), Option("--set")); // --arm com | sem, --set b | c
+if (Option("--actions") is { } proof) return await ActionReport.RunAsync(learner, embedder, proof, Option("--train"), args.Contains("--errors"), args);
 if (args.Contains("--learner")) return await LearnerReport.RunAsync(learner);
 
 var plain = args.Contains("--plain");

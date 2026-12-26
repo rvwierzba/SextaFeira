@@ -420,7 +420,7 @@ public class LearningAgentTests
     [Fact]
     public async Task Clima_inventado_nao_e_falado_e_o_codigo_consulta()
     {
-        var spoken = await SayAsync("preciso levar guarda-chuva?", await LearnerAsync(), [new TextDelta("Agora fazem 35 graus. Aproveite o sol!")], [new TextDelta("Faz 24 graus.")]);
+        var spoken = await SayAsync("guarda-chuva levar preciso", await LearnerAsync(), [new TextDelta("Agora fazem 35 graus. Aproveite o sol!")], [new TextDelta("Faz 24 graus.")]);
         Assert.Equal(["get_weather"], _ran);
         Assert.Equal("Faz vinte e quatro graus.", spoken);
     }

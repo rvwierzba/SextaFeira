@@ -9,7 +9,7 @@ namespace SextaFeira.Infrastructure.Engines;
 /// </summary>
 public sealed class VectorCache(string path, Func<string> model)
 {
-    private const int Max = 3000, KeySize = 16;
+    private const int Max = 4000, KeySize = 16;
     private readonly object _lock = new();
     private readonly Dictionary<string, float[]> _vectors = [];
     private string? _loaded;

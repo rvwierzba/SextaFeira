@@ -33,6 +33,12 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 - O Gemma pode pedir `page_do`, mas não confirmar, ler nem abrir por ela; depois de ler texto de fora, pede o "sim".
 - A imagem e o teclado só vão para telas com a chave do ajudante, e nada disso é gravado. O navegador do ajudante escuta numa porta sorteada, só neste computador: outro programa seu poderia comandá-lo. Por isso as contas da pessoa ficam fora dele.
 
+## Modelinho de ações
+
+- Só escolhe entre ações reversíveis e passa pelas mesmas travas: `HouseRules` (o que a pessoa proibiu), `Refuse` e o "sim".
+- Frase com negação ou com dois pedidos nunca é dele (`Intents.Delicate`).
+- Lê apenas a fala da pessoa, nunca texto de e-mail ou página. Não treina com o uso e não guarda nada.
+
 ## Os três princípios de agentes
 
 - **Quem manda é uma pessoa:** ação sensível só roda depois do "sim" na fala seguinte, com os dados mostrados.

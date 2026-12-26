@@ -1,5 +1,15 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.11.0] - 2026-12-26
+
+**Entende pedido em fala solta (web e aplicativo)**
+- "Bota um Tim Maia pra gente dançar", "tá alto demais isso aí", "acabou o café, anota na lista": antes só o verbo certo na frase certa funcionava, e o resto gastava o Gemma. Agora um modelinho próprio, treinado só para isso, separa a ação e o dado em menos de um milésimo de segundo, sem internet.
+- Faz tocar, pausar, trocar de faixa, volume, abrir, pesquisar, clima e pôr na lista. Sem certeza, o pedido segue para o Gemma.
+- Na prova com 150 pedidos que ele nunca viu, ela resolvia 10 sozinha e passou a resolver 76. Em troca, 13 saíram com a ação ou o dado errado (eram 5). Nos 50 que não eram pedido, agiu à toa em 1 (eram 2).
+- "Abre o olho com esse vendedor" deixou de abrir um site.
+
+**Falta testar:** com fala de verdade. As frases do treino e da prova foram escritas por IA.
+
 ## [Android 0.10.0] - 2026-12-26
 
 **Uma janela de navegador dentro dela (web e aplicativo)**

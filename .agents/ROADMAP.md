@@ -17,6 +17,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 9 | Agente autônomo: vários passos num pedido só | pedido pelo usuário; não começou |
 | 10 | Modelo escolhido conforme o aparelho | pedido pelo usuário; viável, não começou |
 | 11 | Conversar com outros aparelhos: Bluetooth, TV, som | pedido pelo usuário; viável em parte, não começou |
+| 12 | Modelos pequenos, um por tarefa | o primeiro (fala em ação) está pronto; os próximos dependem de como ele se sai com fala real |
 
 ## Limites que moldam o plano
 

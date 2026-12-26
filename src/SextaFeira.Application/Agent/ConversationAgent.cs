@@ -171,6 +171,8 @@ public sealed partial class ConversationAgent
         var foreign = !SpokenLanguage.IsPortuguese(language);
         AgentSentence? Say(string raw) => SpokenLanguage.Detect(raw, language) is var spoken && SpeechText.Clean(raw, SpokenLanguage.IsPortuguese(spoken)) is { Length: > 0 } clean ? new(clean, spoken) : null;
         var quick = approved || foreign ? null : Understand(conversation, mark, userText);
+        bool Has(string tool) => _tools.GetAll().Any(t => t.Spec.Name == tool);
+        if (quick != null) quick = ActionTalk.Check(quick, ActionModel.Ready.Guess(userText));
         if (quick != null) _pending = pending = null; // mudou de assunto: o que esperava o sim fica para trás
         var route = pending == null && !foreign && _learner != null ? await _learner.RouteAsync(userText, ct) : null;
         string? chatNote = null;
@@ -196,6 +198,9 @@ public sealed partial class ConversationAgent
                 && _tools.GetAll().FirstOrDefault(t => t.Spec.Name == reflex.Tool) is { } known && Reads(reflex.Tool) && (quick == null || reflex.Taught))
                 (quick, lesson) = (new QuickCommands.Quick(null, reflex.Tool, reflex.Arguments) { Tell = !known.AnswersDirectly, Show = quick?.Show == true && reflex.Tool == "web_search" }, reflex.Taught ? ExperienceMemory.Meaning(reflex) : null);
         }
+        // Pedido em fala solta ("bota aquela do Tim Maia aí"): o modelinho separa a ação e o dado, sem gastar o modelo de linguagem.
+        if (quick == null && chatNote == null && pending == null && !approved && !foreign && !followUp && userText.Length <= 160
+            && ActionTalk.Read(ActionModel.Ready.Guess(userText, route?.Vector), userText, Has) is { } loose && !ActionTalk.Disagrees(route, loose)) quick = loose;
         if (quick != null)
         {
             var reply = quick.Reply;

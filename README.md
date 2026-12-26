@@ -143,6 +143,8 @@ Uma versão nova só entra se passar numa prova fixa de 94 frases, contra o mode
 
 Medido com seis apelidos inventados, corrigidos uma vez: sem essa memória, os dois modelos acertam no máximo 1 de 6 depois; com ela, o Gemma acerta 5 ou 6 e o modelo escolhido para o celular, 6. É um teste pequeno; os detalhes estão em [ARCHITECTURE.md](.agents/ARCHITECTURE.md).
 
+**Fala solta:** não precisa decorar comando. "Bota um Tim Maia pra gente dançar" ou "tá alto demais isso aí" são entendidos por um modelo pequeno, treinado só para transformar fala em ação. Vem com o programa, roda no próprio aparelho e não gasta a cota do Gemma. Quando ele não tem certeza, quem decide é o Gemma.
+
 ## Serviços
 
 Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **Entrar**, faz o login no site do próprio serviço e autoriza. Uma vez só: o acesso fica guardado e se renova. Ela nunca vê a sua senha.

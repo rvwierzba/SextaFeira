@@ -63,13 +63,6 @@ public class ComputerIntentsTests
     public void Nao_confunde(string said) => Assert.False(Run(said)?.StartsWith("open_") == true || Run(said)?.StartsWith("create_") == true || Run(said)?.StartsWith("play_") == true, Run(said));
 
     [Theory]
-    [InlineData("musica", "dá pra botar um sambinha?", "play_music")]
-    [InlineData("abrir", "será que você abre o Word aí?", "open_on_computer")]
-    [InlineData("abrir", "te proíbo de abrir meu Gmail", null)]
-    [InlineData("musica", "não quero que você coloque rock", null)]
-    public void Assunto_aprendido_so_vira_acao_se_foi_pedido(string topic, string said, string? tool) => Assert.Equal(tool, Intents.Rest(topic, said)?.Tool);
-
-    [Theory]
     [InlineData("faz um relatório em PDF sobre café", "pdf", "", "", false)]
     [InlineData("monta uma planilha e salva no meu Google Drive", "xlsx", "", "", true)]
     [InlineData("escreve com o Gemini um documento e põe na área de trabalho", "docx", "area de trabalho", "antigravity", false)]

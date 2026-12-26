@@ -9,12 +9,14 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="SextaFeira.Tests" />
+    <InternalsVisibleTo Include="SextaFeira.Evals" />
     <InternalsVisibleTo Include="SextaFeira.Companion" />
   </ItemGroup>
 
   <ItemGroup>
     <EmbeddedResource Include="Agent\Skills\*.md" LogicalName="skill.%(Filename)" />
     <EmbeddedResource Include="Agent\Learning\exemplos.txt" LogicalName="learning.exemplos" />
+    <EmbeddedResource Include="Agent\Learning\acoes.bin" LogicalName="learning.acoes" />
   </ItemGroup>
 
   <ItemGroup>

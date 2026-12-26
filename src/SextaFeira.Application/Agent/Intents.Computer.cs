@@ -102,28 +102,19 @@ public static partial class Intents
         return original.Trim(' ', ',', '.', '!', '?');
     }
 
-    private static QuickCommands.Quick PlayWhat(string what) =>
+    internal static QuickCommands.Quick PlayWhat(string what) =>
         Without(PlayExtra(), what) is { Length: > 1 } query ? Tool("play_music", new { query }) : Tool("media_control", new { action = "play_pause", steps = 0 });
 
-    private static QuickCommands.Quick? OpenWhat(string what)
+    internal static QuickCommands.Quick? OpenWhat(string what)
     {
         var name = Without(OpenExtra(), what);
         name = Regex.Replace(name, @"^(?:site|p[aá]gina)(?: (?:da )?(?:web|internet))?(?: oficial)?(?: d[aeo])? ", "site ", RegexOptions.IgnoreCase);
         return name.Length > 1 ? Tool("open_on_computer", new { what = name }) : null;
     }
 
-    [GeneratedRegex(@"\b(?:toca|tocar|toque|coloca|colocar|coloque|bota|botar|poe|por|ouvir|escutar|rolar|solta|soltar) (?<what>.+)$", Opt)] private static partial Regex AnyPlay();
-    [GeneratedRegex(@"\b(?:abre|abrir|abra|entra(?: n[ao])?|entrar(?: n[ao])?|acessa|acessar|inicia|iniciar|executa|roda|rodar) (?<what>.+)$", Opt)] private static partial Regex AnyOpen();
 
     [GeneratedRegex(@"\b(?:nao|nunca|jamais|proib\w*|sem)\b", Opt)] private static partial Regex Forbids();
 
-    /// <summary>Quando foi o aprendizado que entendeu o assunto: só falta separar o nome da coisa.</summary>
-    internal static QuickCommands.Quick? Rest(string topic, string said)
-    {
-        var (text, original) = Prepare(said);
-        if (Forbids().IsMatch(text)) return null; // "te proíbo de abrir meu Gmail" não abre nada
-        if (OnComputer(text, original, _ => true) is { } known) return known;
-        var m = (topic == "musica" ? AnyPlay() : AnyOpen()).Match(text);
-        return !m.Success ? null : topic == "musica" ? PlayWhat(Slice(original, m.Groups["what"])) : NotOpen().IsMatch(m.Groups["what"].Value) ? null : OpenWhat(Slice(original, m.Groups["what"]));
-    }
+    /// <summary>"Não abre isso", ou dois pedidos juntos: não é para o código resolver.</summary>
+    internal static bool Delicate(string said) => Prepare(said).Text is var text && (Forbids().IsMatch(text) || TwoRequests().IsMatch(text));
 }

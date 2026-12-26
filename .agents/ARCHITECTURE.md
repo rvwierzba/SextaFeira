@@ -128,6 +128,25 @@ Vetor da frase (EmbeddingGemma, ~30 ms) → regressão logística (`SoftmaxClass
 - **Medir:** `dotnet run -c Release --project tests/SextaFeira.Evals -- --learner`.
 - Orientação nova nunca vai nas instruções fixas: invalidava a leitura e a resposta seguinte levava 20 s.
 
+### Fala solta em ação (`Learning/ActionModel`)
+
+Um modelo especializado em uma tarefa só, igual na web e no aplicativo: ação (regressão logística sobre as palavras e, quando há, o vetor da frase) e dado (marcação palavra por palavra, CRF linear). Treina em segundos no processador e vai pronto no programa (`acoes.bin`, menos de 1 MB).
+
+- **Ordem:** o código exato primeiro; `ActionTalk.Check` só pode vetar ("abre o olho"). Depois o assunto (`FollowAsync`) e, se ninguém resolveu, `ActionTalk.Read`. Sem certeza (0,7), sem folga na marcação (4) ou se o classificador de assunto discorda, segue para o modelo de linguagem.
+- **Só ações que não estragam nada** se ela entender errado. E-mail, agenda, apagar e enviar ficam fora, e contam como "nada" no treino.
+- **Dados:** `acoes.txt` (cerca de 3 mil frases; o dado entre `[ ]`, a lista entre `{ }`). A prova é `tests/SextaFeira.Evals/acoes-prova.txt`, nunca treina, e um teste confere isso.
+- **Mudou os exemplos?** Treine e copie o `acoes.bin` para `Learning/`: `dotnet run -c Release --project tests/SextaFeira.Evals -- --actions tests/SextaFeira.Evals/acoes-prova.txt --train src/SextaFeira.Application/Agent/Learning/acoes.txt --bake`, com o Ollama ao alcance (`--url`). Para ajustar limites, use `--cross`, não a prova.
+
+| 150 pedidos soltos, 50 que não são pedido | Certo | Errado | Passa ao Gemma | Agiu à toa |
+|---|---|---|---|---|
+| Só o código | 10 | 5 | 137 | 2 |
+| Código + modelinho | 76 | 13 | 62 | 1 |
+| Código + modelinho, sem o modelo de vetores | 81 | 13 | 57 | 1 |
+
+"Errado" inclui dado com palavra a mais ("racionais urgente"). De um treino para outro, o resultado varia uns 5 pedidos, e alguns exemplos foram acrescentados depois de ver erros da prova: a taxa do dia a dia pode ser menor.
+
+**Não foi preciso** ajustar um modelo de linguagem pronto (LoRA num SmolLM2 ou BERTimbau): exige PyTorch e um modelo a mais em cada aparelho. É o próximo candidato se a fala real mostrar que falta entendimento.
+
 ### Experiência (`Learning/ExperienceMemory`)
 
 O classificador aprende o que a pessoa quer; a experiência aprende **como ela mesma deve trabalhar**. Guarda, por pedido, a ferramenta e os dados que resolveram, com acertos e erros (`data/experiences.json`, até 300).

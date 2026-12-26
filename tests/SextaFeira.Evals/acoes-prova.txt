@@ -1,0 +1,200 @@
+tocar | aí, tô a fim de um [sertanejo] agora
+tocar | [tim maia] no talo
+tocar | ô, será que cê consegue botar [evidências do chitãozinho] pra mim
+tocar | mano, preciso ouvir [racionais] urgente
+tocar | minha filha quer aquela [baby shark] de novo, coitado de mim
+tocar | põe um som aí
+tocar | sabe o que ia cair bem? uma [bossa nova] bem baixinha
+tocar | me deu uma saudade danada de [roupa nova]
+tocar | bora de [pagode anos noventa] que o churrasco começou
+tocar | faz tempo que não escuto [legião urbana], né
+tocar | solta aquela playlist [foco total]
+tocar | quero nem saber, hoje é dia de [marília mendonça]
+tocar | tipo, alguma coisa pra animar essa faxina
+tocar | ai meu deus, [ana castela], vai, por favor
+tocar | coloca [asa branca], não, pera, coloca [xote das meninas]
+tocar | cê num quer me alegrar com um [forró pé de serra] não
+tocar | tá muito quieto aqui em casa, bota uma musiquinha
+tocar | [alceu valença] pra gente, visse
+tocar | queria dormir ouvindo [som de chuva]
+tocar | dá o play em alguma coisa
+tocar | bah, me larga um [engenheiros do hawaii] aí, tchê
+tocar | o que eu queria mesmo era [djavan]
+tocar | uai, num tem [milton nascimento] aí pra nóis não
+tocar | manda ver no [funk carioca] que eu vou malhar
+tocar | se não for pedir muito, um [roberto carlos] das antigas
+tocar | hmm, hoje combina com [jazz instrumental]
+tocar | liga a música pra mim, fazendo favor
+tocar | aquela do raul, [maluco beleza], bota ela
+tocar | preciso de trilha sonora, surpreende eu
+tocar | e se rolasse um [charlie brown jr] enquanto eu lavo o carro
+tocar | toca [anitta]
+tocar | vai, qualquer coisa que dê pra dançar
+pausar | peraí, segura a música que chegou gente
+pausar | dá um tempinho nisso aí, tô no telefone
+pausar | chega, pode parar o som
+pausar | shh, silêncio um minutinho por favor
+pausar | pausa aí rapidão
+pausar | ô, desliga essa música que o nenê dormiu
+pausar | congela aí que eu já volto
+proxima | ah não, essa é chata, passa
+proxima | pula, pula, pula
+proxima | tem como ir pra seguinte
+proxima | já deu dessa aí, né, manda outra
+proxima | próxima
+proxima | essa eu num aguento mais, troca
+proxima | bora pra frente que essa não
+anterior | volta aquela que acabou de passar
+anterior | peraí, a de antes era melhor, retorna
+anterior | música anterior, por favor
+anterior | ih, pulei sem querer, traz ela de volta
+anterior | quero a que tava tocando antes dessa
+volume_mais | tá baixinho demais, num escuto nada
+volume_mais | aumenta isso aí, meu filho
+volume_mais | mais alto que essa é braba
+volume_mais | sobe um pouco o som, vai
+volume_mais | dá um gás nesse volume
+volume_mais | cê pode falar pra caixinha gritar mais um tiquinho
+volume_mais | no máximo, bora
+volume_menos | nossa, que barulheira, abaixa
+volume_menos | um pouquinho mais baixo, se der
+volume_menos | os vizinhos vão reclamar, maneira aí no som
+volume_menos | diminui o volume
+volume_menos | tá estourando meu ouvido isso
+volume_menos | deixa só de fundo, bem de leve
+volume_menos | menos, menos, a vó tá descansando
+abrir | abre o [youtube] pra mim
+abrir | quero dar uma olhada no [mercado livre]
+abrir | cadê o [whatsapp], bota ele na tela
+abrir | entra lá no [g1] rapidinho
+abrir | ô, me leva pro [netflix]
+abrir | preciso mexer no [excel] agora
+abrir | será que cê abre o [instagram] aí
+abrir | deixa eu ver o [globo esporte]
+abrir | bora de [google maps], tô perdido
+abrir | o [spotify], abre ele, só abre
+abrir | tipo, aquele site da [amazon], sabe
+abrir | vai no [gov.br] que eu tenho que resolver um negócio
+abrir | tô querendo fuçar a [shopee]
+abrir | inicia a [calculadora]
+abrir | num acho o ícone da [câmera], chama ela pra mim
+abrir | mostra o [telegram] aí, fazendo favor
+abrir | acessa a [wikipédia]
+abrir | hora de trabalhar, né, sobe o [slack]
+abrir | dá um pulo no site da [magazine luiza]
+abrir | queria entrar no [linkedin] pra ver umas vagas
+abrir | liga o [waze] que a gente já tá saindo
+abrir | face não, o outro, o [tiktok]
+abrir | bloco de notas... isso, o [bloco de notas], abre
+abrir | me põe na [twitch]
+abrir | quero ver meu [pinterest]
+abrir | pode carregar a página do [reclame aqui]
+pesquisar | dá um google em [receita de pão de queijo]
+pesquisar | procura na internet [como tirar mancha de vinho] pra mim
+pesquisar | ô, pesquisa aí [passagem pra fortaleza]
+pesquisar | vê na net o que falam sobre [jejum intermitente]
+pesquisar | queria que cê buscasse [preço do ipva em minas] online
+pesquisar | joga no google [sintomas de dengue]
+pesquisar | cê consegue caçar na internet [horário do jogo do flamengo]
+pesquisar | faz uma busca por [curso de violão de graça]
+pesquisar | tô curioso, procura [história do pelourinho] na web
+pesquisar | pesquisa [tabela fipe], por favor
+pesquisar | dá uma fuçada na internet atrás de [pousada em paraty]
+pesquisar | num sei fazer isso não, busca no google [nó de gravata]
+pesquisar | me acha na net [modelo de currículo simples]
+pesquisar | bora ver online [quanto tá o dólar]
+pesquisar | pra mim, sabe, pesquisar sobre [energia solar residencial]
+pesquisar | procura lá [letra de trem bala]
+pesquisar | tem como olhar na internet [se banana prende o intestino]
+pesquisar | manda uma pesquisa de [fone bluetooth bom e barato]
+pesquisar | o google deve saber [como podar roseira], olha lá pra mim
+pesquisar | investiga na web aí [concurso dos correios]
+pesquisar | eu queria, hã, informações da internet sobre [vacina da gripe]
+pesquisar | pesquisa na internet sobre [aurora boreal]
+clima | será que preciso de guarda-chuva em [recife]?
+clima | ô, vai chover hoje
+clima | como tá o tempo lá em [porto alegre]
+clima | tá um bafo danado, quantos graus tá fazendo
+clima | posso estender roupa ou vai molhar tudo
+clima | levo casaco pra [gramado] ou num precisa
+clima | previsão do tempo pra amanhã
+clima | cê acha que dá praia em [ubatuba] no sábado
+clima | em [manaus] tá muito quente agora?
+clima | vou de moto, corro risco de pegar água no caminho
+clima | esse fim de semana esfria, será
+clima | me fala a temperatura de [curitiba], por favor
+clima | tem chance de temporal hoje à noite
+clima | oxe, e em [salvador], o sol vai aparecer
+clima | antes de sair, o céu vai fechar ou não
+clima | qual a máxima de [goiânia] na quinta
+clima | [belo horizonte], chove ou não chove
+clima | é dia de bermuda ou de blusa
+clima | minha mãe mora em [campo grande], como que tá o clima por lá
+clima | a umidade do ar em [brasília] tá muito baixa hoje?
+lista | bota [leite, pão e ovos] nas {compras}
+lista | acabou o [café], anota aí
+lista | não deixa eu esquecer de comprar [ração pro cachorro], põe na lista
+lista | na lista do {mercado}, coloca [detergente]
+lista | ô, inclui [carvão e sal grosso] na lista do {churrasco}
+lista | escreve aí [protetor solar] na {viagem}
+lista | precisa de [fralda], joga na listinha
+lista | adiciona [arroz] na lista
+lista | tipo, lista de {farmácia}, né, [dipirona e curativo]
+lista | marca [papel higiênico] pra próxima ida no mercado, na lista
+lista | minha lista de {presentes} tá faltando [meia pro vô], acrescenta
+lista | [tomate, cebola, alho], tudo pra lista
+lista | ah, e mais [pilha], põe lá
+lista | cria um item [trocar a lâmpada] nas {tarefas}
+lista | mete [cerveja] na lista da {festa}, pelo amor
+lista | anota pra feira: [mamão e couve]
+lista | enfia aí nas {compras} um [amaciante]
+nada | adoro esse som, cara
+nada | choveu pra caramba ontem
+nada | abre o olho com esse vendedor, viu
+nada | amanhã eu toco no assunto com ela
+nada | para com isso, menino
+nada | você já ouviu falar do tim maia?
+nada | abri o site ontem e não funcionou
+nada | não precisa tocar nada
+nada | não abre isso não
+nada | qual é a capital da austrália
+nada | manda um e-mail pro suporte dizendo que vou atrasar
+nada | tenho alguma reunião na agenda amanhã de manhã
+nada | me lembra de tomar o remédio às oito
+nada | põe um timer de dez minutos pro macarrão
+nada | quanto que dá quinze por cento de duzentos e quarenta
+nada | o que cê acha de eu cortar o cabelo curtinho
+nada | esse filme que a gente viu é bom demais, né não
+nada | fazer lista é coisa de gente organizada, eu num sou
+nada | o tempo passa voando, rapaz
+nada | minha vizinha toca violino muito mal, coitada
+nada | bom dia, dormiu bem?
+nada | quem inventou o avião, hein
+nada | tô com um frio na barriga por causa da entrevista
+nada | ele abriu uma padaria lá no bairro
+nada | a próxima vez eu levo bolo
+nada | o aluguel vai aumentar de novo, acredita
+nada | baixa a cabeça e segue a vida, é o que dizia meu pai
+nada | pode deixar a pesquisa pra lá, já descobri
+nada | li meus e-mails e tem um monte de propaganda
+nada | conta uma piada aí
+nada | como se diz saudade em inglês
+nada | o show de sábado foi uma chuva de gente
+nada | eu parei de fumar faz um mês
+nada | volta e meia eu penso nisso
+nada | a lista de convidados já tá enorme, socorro
+nada | meu filho quer ser cantor, vê se pode
+nada | que horas são
+nada | não é pra aumentar nada, tá ótimo assim
+nada | quando é que cai a páscoa ano que vem
+nada | tem novidade no meu e-mail
+nada | tô morrendo de fome, e você, come alguma coisa?
+nada | cancela o compromisso de sexta à tarde
+nada | por que o céu é azul
+nada | aquela música que tocou no casamento me fez chorar
+nada | ontem pesquisei a tarde inteira e não achei nada
+nada | obrigada, viu, cê é um amor
+nada | me ajuda a pensar num nome pro meu gato
+nada | nem vem colocar coisa na lista que eu já comprei tudo
+nada | o clima lá no escritório tá pesado
+nada | se eu sair às sete e levar quarenta minutos, chego que horas
