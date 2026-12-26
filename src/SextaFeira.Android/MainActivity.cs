@@ -25,6 +25,8 @@ public sealed class MainActivity : Activity, IPhone
     private WebMessagePort? _port;
     private FrameLayout _root = null!;
     private InstallAnswer _installAnswer = null!;
+    private PageWebView _window = null!;
+    public SextaFeira.Domain.Agent.IPageShell Page => _window;
 
     protected override void OnCreate(Bundle? saved)
     {
@@ -37,6 +39,7 @@ public sealed class MainActivity : Activity, IPhone
         var programs = ApplicationInfo!.NativeLibraryDir!;
         SystemEars = AndroidEar.All(ApplicationContext!);
         SystemVoice = new AndroidVoice(ApplicationContext!);
+        _window = new PageWebView(this, _root);
         // Fora da thread da tela: montar o cérebro ali congelava o aplicativo por segundos na abertura.
         _session = Task.Run(() =>
         {
@@ -52,8 +55,24 @@ public sealed class MainActivity : Activity, IPhone
         _ = Task.Run(async () => await (await _session).StartAsync());
     }
 
-    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _ = Task.Run(async () => (await _session).Resumed()); }
-    protected override void OnPause() { _web?.OnPause(); base.OnPause(); }
+    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _window.Resume(); _ = Task.Run(async () => (await _session).Resumed()); }
+    protected override void OnPause() { _web?.OnPause(); _window.Pause(); base.OnPause(); }
+
+    /// <summary>O voltar do celular fecha o painel aberto; sem painel, volta a página e, na primeira, fecha a janela.</summary>
+#pragma warning disable CS0672, CA1422 // a forma nova pede o Android 13
+    public override void OnBackPressed()
+    {
+        if (_web == null) { base.OnBackPressed(); return; }
+        _web.EvaluateJavascript("(()=>{const b=[...document.querySelectorAll('[aria-label=\"Fechar\"]')].filter(e=>e.offsetParent).pop();b?.click();return !!b})()",
+            new Answer(closed => { if (closed != "true" && !_window.GoBack()) base.OnBackPressed(); }));
+    }
+
+    private sealed class Answer(Action<string?> then) : Java.Lang.Object, IValueCallback
+    {
+        public void OnReceiveValue(Java.Lang.Object? value) => then(value?.ToString());
+    }
+
+#pragma warning restore CS0672, CA1422
 
     /// <summary>O Android avisa que vai fechar aplicativos: solta o que é extra antes.</summary>
     public override void OnTrimMemory(TrimMemory level)
@@ -66,6 +85,7 @@ public sealed class MainActivity : Activity, IPhone
     {
         UnregisterReceiver(_installAnswer);
         if (_session.IsCompletedSuccessfully) _session.Result.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
+        _window.Close();
         _web?.Destroy();
         base.OnDestroy();
     }
@@ -146,6 +166,7 @@ public sealed class MainActivity : Activity, IPhone
         public override bool OnRenderProcessGone(WebView? view, RenderProcessGoneDetail? detail)
         {
             activity._port = null;
+            activity._window.Close();
             activity._root.RemoveAllViews();
             view?.Destroy();
             activity.ShowScreen();

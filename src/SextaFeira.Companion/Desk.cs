@@ -4,6 +4,7 @@ using System.Runtime.Versioning;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Pages;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Companion;
@@ -19,6 +20,16 @@ public sealed partial class Desk(Places places, SkillShelf skills)
 {
     /// <summary>O último arquivo que ela criou, para "abre o documento".</summary>
     public string? LastMade { get; set; }
+
+    /// <summary>A janela de navegador dentro dela. Falso: não deu, e a página abre no navegador da pessoa.</summary>
+    public Func<string, CancellationToken, Task<bool>>? Window { get; set; }
+
+    /// <summary>O que depende da conta da pessoa abre no navegador dela, onde ela já entrou.</summary>
+    private async Task VisitAsync(string url, CancellationToken ct)
+    {
+        if (Window != null && !PageRules.Personal(url) && await Window(url, ct)) return;
+        Start(url);
+    }
 
     private static readonly Dictionary<string, (string Name, string Url)> Sites = new()
     {
@@ -64,7 +75,7 @@ public sealed partial class Desk(Places places, SkillShelf skills)
     private async Task<CompanionReply> OpenAsync(string what, CancellationToken ct)
     {
         if (what.Length > 2000) return new(false, "Esse endereço é grande demais.");
-        if (AsAddress(what) is { } uri) { Start(uri.AbsoluteUri); return new(true, $"Abri {uri.Host}."); }
+        if (AsAddress(what) is { } uri) { await VisitAsync(uri.AbsoluteUri, ct); return new(true, $"Abri {uri.Host}."); }
         var name = WakeWord.Normalize(what);
         if (name is "documento" or "arquivo" or "imagem" or "foto" or "relatorio" or "planilha" or "pdf" or "ele" or "ela" or "ultimo documento" or "ultimo arquivo")
         {
@@ -76,7 +87,7 @@ public sealed partial class Desk(Places places, SkillShelf skills)
         if (onlySite) name = Regex.Replace(name, "^site (d[aeo] )?", "");
         var apps = onlySite ? [] : await AppsAsync(ct);
         if (Match(name, apps, exact: true) is { } same) return Launch(same);
-        if (Sites.TryGetValue(name, out var site)) { Start(site.Url); return new(true, $"Abri o {site.Name}."); }
+        if (Sites.TryGetValue(name, out var site)) { await VisitAsync(site.Url, ct); return new(true, $"Abri o {site.Name}."); }
         if (!onlySite && name.Length > 0 && places.Find(name) is { } folder && (name.StartsWith("pasta ") || Directory.Exists(folder.Path)))
         {
             Directory.CreateDirectory(folder.Path);
@@ -96,7 +107,7 @@ public sealed partial class Desk(Places places, SkillShelf skills)
             Start("spotify:search:" + query);
             return new(true, $"Abri {what.Trim()} no Spotify. É só dar o play.");
         }
-        Start("https://www.youtube.com/results?search_query=" + query);
+        await VisitAsync("https://www.youtube.com/results?search_query=" + query, ct);
         return new(true, $"Procurei {what.Trim()} no YouTube. É só escolher.");
     }
 

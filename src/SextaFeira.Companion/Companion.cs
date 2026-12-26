@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Microsoft.AspNetCore.SignalR.Client;
+using SextaFeira.Application.Agent.Pages;
 using SextaFeira.Domain.Agent;
 
 namespace SextaFeira.Companion;
@@ -8,7 +9,7 @@ namespace SextaFeira.Companion;
 /// A ponte: é o ajudante que se conecta à Sexta-Feira, nunca o contrário, então nenhuma porta se abre neste computador.
 /// Aceita só estas ordens, e um trabalho por vez.
 /// </summary>
-public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnlyList<IProgrammerCli> programmers, Updater updater, Desk desk, Places places, SkillShelf skills, Action<string> log) : IAsyncDisposable
+public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnlyList<IProgrammerCli> programmers, Updater updater, Desk desk, Places places, SkillShelf skills, Action<string> log, PageBrowser? browser = null) : IAsyncDisposable
 {
     private readonly HubConnection _hub = new HubConnectionBuilder().WithUrl(new Uri(server, "/hubs/companion")).Build();
     private readonly Channel<(string Method, object Argument)> _outbox = Channel.CreateUnbounded<(string, object)>();
@@ -29,6 +30,17 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
 
         var maker = new Maker(programmers, () => _known, places, desk, skills);
         _hub.On<ComputerOrder, CompanionReply>("computer", order => ComputerAsync(order, ct));
+        if (browser != null)
+        {
+            var page = new PageDriver(browser);
+            desk.Window = async (url, stop) => (await PageAsync(page, new(PageActions.Open, url), stop)).Ok;
+            _hub.On<PageOrder, PageReply>("page", order => PageAsync(page, order, ct));
+            _hub.On<PageInput>("pageInput", browser.InputAsync);
+            _hub.On<double, double>("pagePlace", (width, height) => browser.Place(0, 0, width, height));
+            browser.Changed += view => Tell("Page", view);
+            // Espera a entrega antes da próxima: numa rede lenta a imagem pula quadros em vez de atrasar.
+            browser.Frame = jpeg => _hub.State == HubConnectionState.Connected ? _hub.InvokeAsync("PageFrame", jpeg, ct) : Task.CompletedTask;
+        }
         _hub.On<MakeJob, CompanionReply>("make", job => Task.FromResult(Make(maker, job, ct)));
 
         _known = await CheckAsync(ct);
@@ -44,6 +56,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
                 {
                     await _hub.StartAsync(ct);
                     await HelloAsync(ct);
+                    if (browser is { View.Open: true }) Tell("Page", browser.View);
                     log("Conectado à Sexta-Feira.");
                     waiting = false;
                     if (first) { first = false; await connected(); }
@@ -63,7 +76,7 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         }
     }
 
-    private Task HelloAsync(CancellationToken ct) => _hub.InvokeAsync("Hello", new CompanionHello(key, Environment.MachineName, _known, runner.Last?.Result, runner.Phase, _repository), ct);
+    private Task HelloAsync(CancellationToken ct) => _hub.InvokeAsync("Hello", new CompanionHello(key, Environment.MachineName, _known, runner.Last?.Result, runner.Phase, _repository, browser != null), ct);
 
     private async Task<IReadOnlyList<Programmer>> CheckAsync(CancellationToken ct) => await Task.WhenAll(programmers.Select(p => p.CheckAsync(ct)));
 
@@ -91,6 +104,17 @@ public sealed class Companion(Uri server, string key, JobRunner runner, IReadOnl
         {
             log($"Falha: {ex.Message}");
             return new(false, "O computador não deixou eu fazer isso.");
+        }
+    }
+
+    private async Task<PageReply> PageAsync(PageDriver page, PageOrder order, CancellationToken ct)
+    {
+        log($"página: {order.Action}"); // o que a pessoa escreve nela não aparece aqui
+        try { return await page.DoAsync(order, ct); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or System.Net.WebSockets.WebSocketException or HttpRequestException or TimeoutException or InvalidOperationException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            log($"Falha: {ex.Message}");
+            return new(false, "O navegador do computador não respondeu.");
         }
     }
 

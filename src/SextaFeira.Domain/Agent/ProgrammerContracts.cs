@@ -11,7 +11,7 @@ public sealed record Programmer(string Id, string Name, string State, string Det
 
 /// <param name="Key">Segredo do ajudante. Só um aparelho que também o tem pode pedir mudanças.</param>
 /// <param name="Phase">O que está fazendo agora; nulo se está livre.</param>
-public sealed record CompanionHello(string Key, string Machine, IReadOnlyList<Programmer> Programmers, CodeResult? Last, string? Phase, string? Repository = null);
+public sealed record CompanionHello(string Key, string Machine, IReadOnlyList<Programmer> Programmers, CodeResult? Last, string? Phase, string? Repository = null, bool Pages = false);
 
 /// <param name="Forbidden">Pastas e arquivos em que a pessoa proibiu mexer.</param>
 public sealed record CodeJob(string Id, string Programmer, string Request, IReadOnlyList<string> Forbidden);

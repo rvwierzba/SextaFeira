@@ -507,3 +507,28 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   .hud-player-what { flex-basis: 80px; }
   .hud-player-volume { order: 5; flex-basis: 100%; }
 }
+
+/* ── Janela de navegador ── */
+.hud-page { position: absolute; top: 72px; right: 24px; z-index: 28; width: min(46vw, 820px); height: min(62vh, 640px); box-sizing: border-box; display: flex; flex-direction: column; overflow: hidden; border: 1px solid rgba(0, 240, 255, 0.4); border-radius: 8px; background: #040e1e; }
+.hud-page[hidden] { display: none; }
+.hud-page.wide { left: 24px; width: auto; height: calc(100vh - 250px); }
+.hud-page header { flex: none; display: flex; align-items: center; gap: 2px; padding: 2px 4px; border-bottom: 1px solid rgba(0, 240, 255, 0.25); }
+.hud-page button { flex: none; width: 38px; height: 38px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: #d8f4ff; cursor: pointer; }
+.hud-page button:hover { background: rgba(0, 240, 255, 0.15); }
+.hud-page button:focus-visible { outline: 2px solid #00f0ff; outline-offset: -2px; }
+.hud-page-where { flex: 1; min-width: 0; padding: 0 6px; line-height: 1.2; }
+.hud-page-where strong, .hud-page-where span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.hud-page-where strong { font-size: 0.95rem; }
+.hud-page-where span { color: #9fc3d8; font-size: 0.82rem; }
+.hud-page-body { flex: 1; min-height: 0; position: relative; background: #fff; }
+.hud-page-body img { position: absolute; inset: 0; width: 100%; height: 100%; }
+.hud-page-body img:not([src]) { visibility: hidden; }
+.hud-page-body textarea { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; margin: 0; padding: 0; border: 0; resize: none; overflow: hidden; opacity: 0; cursor: default; touch-action: none; }
+.hud-page:focus-within { border-color: #00f0ff; }
+.hud-page-busy { animation: hud-page-spin 1s linear infinite; }
+@keyframes hud-page-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .hud-page-busy { animation: none; } }
+@media (max-width: 720px) {
+  .hud-page { top: 128px; left: 12px; right: 12px; width: auto; height: 44vh; } /* abaixo dos botões do topo */
+  .hud-page.wide { left: 4px; right: 4px; height: calc(100vh - 320px); }
+}

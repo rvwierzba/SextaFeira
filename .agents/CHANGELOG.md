@@ -1,5 +1,19 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.10.0] - 2026-12-26
+
+**Uma janela de navegador dentro dela (web e aplicativo)**
+- "Abre o site do Mercado Livre" mostra a página numa janela dentro da Sexta-feira. Você usa com a mão, com o mouse ou por voz: "desce", "volta", "pesquisa cadeira nesse site", "clica em ofertas", "abre o primeiro resultado", "lê a notícia", "fecha a página".
+- Com a página aberta, esses pedidos não precisam do nome dela, e o código resolve sem gastar o Gemma.
+- Não achou onde clicar? Ela põe números na página, e você diz qual.
+- Botão de comprar, enviar ou apagar pede o seu "sim". Senha, código e cartão ela não escreve.
+- Banco, e-mail, redes sociais e serviços com login abrem no seu navegador ou aplicativo, como antes.
+- Na web, a janela precisa do ajudante aberto e do Edge ou Chrome instalado. Sem isso, a página abre em outra aba.
+- Textos longos são falados frase por frase: antes, a voz levava quase dez segundos para começar.
+- No aplicativo, o "voltar" do celular volta a página e fecha o painel aberto. No Android 16 em diante, ele saía do aplicativo.
+
+**Falta testar:** por voz num celular de verdade; no emulador, os pedidos foram escritos.
+
 ## [Android 0.9.3] - 2026-12-26
 
 - Na web, abrir um site não depende mais do ajudante: a página abre no próprio navegador. Se ele bloquear a janela, aparece um botão. Programas e pastas continuam precisando do ajudante.

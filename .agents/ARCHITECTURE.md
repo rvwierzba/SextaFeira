@@ -68,6 +68,18 @@ Programa à parte, fora do container, que se conecta **ao** servidor em `/hubs/c
 
 Servidor → ajudante (com resposta): `start(CodeJob)`, `undo`, `save`, `publish(id)`, `apply`, `login(id)`, `computer(ComputerOrder)`, `make(MakeJob)`. Ajudante → servidor: `Hello`, `Made`, `Phase`, `Programmers`, `Changed`, `Finished`, `Notice`.
 
+## Janela de navegador
+
+O mesmo cérebro nas duas versões; só muda o navegador (`IPageShell`).
+
+- **Pedidos:** `Pages/PageTalk` (fala → ordem, só com a janela aberta) → `Tools/PageTools` → `IPageWindow` → `Pages/PageDriver` → `Pages/PageScript`, o único código que roda dentro da página.
+- **Aplicativo:** `PageWebView`, um segundo WebView por cima da esfera, no espaço que `PageWindow.tsx` reserva e informa por `PagePlace`.
+- **Web:** `PageBrowser`, no ajudante, comanda o Edge ou o Chrome por CDP. A imagem vai por `pageFrame` (até 12 por segundo, e a próxima só depois da entrega); mouse e teclado voltam por `PageInput`. Um iframe não serve: de 14 sites populares, 10 recusam.
+- O navegador é comum, com perfil próprio em `data/ajudante/navegador` e a janela fora da tela. No modo sem janela (`--headless`), o Google pedia captcha e o Mercado Livre vinha em branco.
+- Se o Google desconfiar da rede, a mesma busca vai para o DuckDuckGo (`PageRules.Instead`).
+- `PageRules.Personal` lista o que continua abrindo no navegador da pessoa. O Google também recusa login dentro de WebView.
+- `ConversationGate` aceita sem o nome dela o que `PageTalk` reconhece.
+
 ## Protocolo SignalR (`/hubs/assistant`)
 
 Cliente → servidor: `Register(deviceId, name, kind)`, `SetMicState(bool)`, `SendUtterance(base64 PCM16 16 kHz)`, `SendText(text)`, `Interrupt()`, `PlaybackFinished()`, `NewConversation()`, `OpenConversation(id)`, `PairCompanion(key)`, `CodeAction("undo"|"save"|"apply"|"login:<id>")`.

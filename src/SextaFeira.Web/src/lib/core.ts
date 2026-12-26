@@ -7,6 +7,7 @@ export const isApp = navigator.userAgent.includes('SextaFeiraApp/');
 export interface Hub {
   readonly state: string;
   on(event: string, handler: (data: any) => void): void;
+  off?(event: string): void;
   invoke(method: string, ...args: unknown[]): Promise<any>;
   send(method: string, ...args: unknown[]): Promise<void>;
   start(): Promise<void>;

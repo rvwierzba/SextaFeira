@@ -34,7 +34,9 @@ public sealed record GateContext(
     /// <summary>A janela já fechou, mas a última resposta dela por este dispositivo foi há pouco.</summary>
     bool RecentConversation = false,
     /// <summary>A última fala ignorada, se foi agora há pouco.</summary>
-    string LastIgnored = "");
+    string LastIgnored = "",
+    /// <summary>Há uma página aberta na janela dela, e a fala é um pedido sobre ela ("desce", "clica em esportes").</summary>
+    bool ForPage = false);
 
 /// <summary>Decide, sem LLM e de forma testável, o que fazer com cada fala transcrita.</summary>
 public static class ConversationGate
@@ -61,6 +63,9 @@ public static class ConversationGate
             return command.Length == 0 || WakeWord.IsOnlyFiller(command)
                 ? new(GateAction.Acknowledge, text, true)
                 : new(GateAction.Respond, command, true);
+
+        // Quem está lendo uma página não repete o nome dela a cada rolagem.
+        if (c.ForPage && Resemblance(WakeWord.Normalize(text).Split(' ', StringSplitOptions.RemoveEmptyEntries), c.SpokenNow) < 0.35) return new(GateAction.Respond, text, Addressed: true);
 
         if (c.TurnActive && c.CanContinueTurn && !c.HeardOverSpeaker) return new(GateAction.Continue, text);
 

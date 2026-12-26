@@ -75,6 +75,8 @@ A Sexta-Feira tem duas partes:
 - **Núcleo** (servidor .NET 10 + Whisper, e Ollama se quiser): roda em **Windows, Linux e macOS** (x64 e ARM, inclusive Apple Silicon e Raspberry Pi 5), ou em **Docker**. Fica num computador da casa: PC, Mac, mini PC, NAS ou servidor.
 - **Dispositivos** (HUD no navegador): qualquer aparelho com navegador moderno, ou seja **Android, iPhone/iPad, Windows, macOS, Linux**, TV ou tablet. Eles só capturam o áudio e falam a resposta; o pesado roda no núcleo.
 
+O **aplicativo Android** não precisa do núcleo e instala do Android 11 em diante. Os testes automáticos rodam no 16; no 17, foi usado num celular de verdade. O ouvido do Google exige o 13; nos anteriores, ela usa o ouvido dela.
+
 | Como rodar o núcleo | Comando | Reconhecimento de voz |
 |---|---|---|
 | Windows | `./start.ps1` | GPU (Vulkan) ou CPU |
@@ -220,6 +222,7 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `manage_list` | listas de compras, tarefas etc. |
 | `system_status` | bateria, memória e disco |
 | `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante; música e volume vão direto pelo Spotify conectado, e no aplicativo quem faz é o próprio celular |
+| `page_do`, `page_confirm`, `pagina__ler`, `page_summary` | operam a [janela de navegador](#janela-de-navegador), só com uma página aberta |
 | `create_document`, `create_image` | pesquisa e escreve um arquivo, ou gera uma imagem, pelo ajudante |
 | `linkedin_post` | publica no LinkedIn, com o seu "sim" |
 | `painel__itens`, `painel__item`, `painel__sobre`, `painel__abrir` | o [painel de automações](#painel-de-automações) por voz |
@@ -291,6 +294,25 @@ A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o pro
 | "só mexo no computador" ou "só mudo o código a pedido de um aparelho liberado" | `./ajudante.ps1 -Parear` e use o navegador que abrir |
 | "Nenhum programador está pronto" | use os botões que aparecem na tela para entrar na conta |
 | ela roda em outro computador | `./ajudante.ps1 -Servidor https://IP:5001`; "aplicar" só funciona onde está o Docker dela |
+
+## Janela de navegador
+
+Peça um site e ele abre dentro dela, onde você também pode clicar e digitar. No aplicativo já vem pronto. Na web, precisa do [ajudante](#ajudante-o-seu-computador-por-voz) aberto e do Edge ou do Chrome instalado; sem eles, a página abre em outra aba.
+
+| Você diz | Ela faz |
+|---|---|
+| "desce", "sobe um pouco", "vai pro topo", "volta" | anda pela página |
+| "clica em Esportes", "abre o primeiro resultado" | clica |
+| "mostra os números", "clica no 7" | numera o que dá para clicar |
+| "pesquisa tênis azul nesse site" | usa a busca do próprio site |
+| "escreve Joinville no campo cidade" | preenche |
+| "lê a página", "continua" | lê em voz alta |
+| "resume essa notícia" | conta em poucas frases |
+| "aumenta a janela", "fecha a página" | muda ou fecha a janela |
+
+Com a página aberta, não precisa dizer "Sexta-feira" antes. Comprar, enviar e apagar pedem o seu "sim". Senha, código e cartão quem digita é você. Banco, e-mail, redes sociais e o que mais depende da sua conta abrem no seu navegador, onde você já entrou.
+
+O que a página mostra não vai para o Gemma. Só no "resume" ela busca a versão pública da mesma página, sem os seus logins, e manda essa.
 
 ## Voz
 

@@ -12,6 +12,7 @@ import { ApprovalCard } from './components/hud/ApprovalCard';
 import { ServicesPanel } from './components/hud/ServicesPanel';
 import { ProgrammerCard } from './components/hud/ProgrammerCard';
 import { AppModelCard, AppSettings, AppVoiceCard, AppExtraCard, AppUpdateBar } from './components/hud/AppCards';
+import { PageWindow } from './components/hud/PageWindow';
 import { MiniPlayer } from './components/hud/MiniPlayer';
 import { useAssistant } from './hooks/useAssistant';
 import { isApp } from './lib/core';
@@ -86,6 +87,7 @@ export const App: React.FC = () => {
           </div>
         </section>
       )}
+      {a.pageView?.open && <PageWindow view={a.pageView} hub={a.hub} hidden={settingsOpen || logOpen || !!a.connecting || !!a.approval || !!offerBrain || a.programmerOpen || a.keyToPhone || a.askPlace} />}
       {a.approval && <ApprovalCard request={a.approval} onAnswer={a.sendText} />}
 
       <div className="hud-subtitles-anchor">

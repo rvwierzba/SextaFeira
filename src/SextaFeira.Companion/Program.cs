@@ -35,7 +35,9 @@ IReadOnlyList<IProgrammerCli> programmers = [new ClaudeCli(shared), new Antigrav
 var runner = new JobRunner(new Workspace(root), programmers, new ProjectChecks(root, state), state, () => shelf.Lend(shared));
 var places = new Places();
 var desk = new Desk(places, shelf);
-await using var companion = new Companion(server, key, runner, programmers, new Updater(root, server), desk, places, shelf, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {text}"));
+await using var browser = PageBrowser.Find() is { } program ? new PageBrowser(program, Path.Combine(state, "navegador")) : null;
+if (browser != null) AppDomain.CurrentDomain.ProcessExit += (_, _) => browser.Close(); // fechar a janela do ajudante não deixa o navegador para trás
+await using var companion = new Companion(server, key, runner, programmers, new Updater(root, server), desk, places, shelf, text => Console.WriteLine($"{DateTime.Now:HH:mm:ss}  {text}"), browser);
 
 using var stop = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };

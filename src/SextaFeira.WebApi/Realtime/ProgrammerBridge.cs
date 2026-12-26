@@ -11,9 +11,12 @@ namespace SextaFeira.WebApi.Realtime;
 /// Liga os pedidos de código ao ajudante que roda no computador da pessoa. O servidor atende a rede local sem senha; por
 /// isso, quem pede precisa ter a mesma chave do ajudante, que só ele entrega ao navegador.
 /// </summary>
-public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge, IComputerBridge, IRemoteProgrammer
+public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubContext<AssistantHub> screens) : IProgrammerBridge, IComputerBridge, IRemoteProgrammer, IPageWindow
 {
-    private sealed record Link(string ConnectionId, CompanionHello Hello);
+    private sealed record Link(string ConnectionId, CompanionHello Hello)
+    {
+        public PageView? Page { get; init; }
+    }
 
     /// <param name="Offer">Resultado sobre o qual ela pergunta o que fazer.</param>
     public sealed record News(string Text, string? DeviceId, CodeResult? Offer);
@@ -53,6 +56,40 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
             : "Por segurança, só mexo no computador a pedido de um aparelho liberado pelo ajudante. Abra o ajudante com a opção parear e use o navegador que ele abrir.";
 
     public Task<CompanionReply> ComputerAsync(string? key, ComputerOrder order, CancellationToken ct) => OrderAsync(key, "computer", order, ct, RefuseComputer(key), TimeSpan.FromSeconds(30));
+
+    // ── A janela de navegador ────────────────────────────────────────────────
+
+    public bool IsOpen => _links.Values.Any(l => l.Page?.Open == true);
+    string? IPageWindow.Refuse(string? key) => RefuseComputer(key);
+
+    public async Task<PageReply> DoAsync(string? key, PageOrder order, CancellationToken ct)
+    {
+        if (RefuseComputer(key) is { } no) return new(false, no);
+        var link = Find(key)!;
+        if (!link.Hello.Pages) return new(false, "Este computador não tem um navegador que eu possa mostrar aqui.");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(30));
+        try { return await companions.Clients.Client(link.ConnectionId).InvokeAsync<PageReply>("page", order, limit.Token); }
+        catch (Exception ex) when (ex is IOException or HubException || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return new(false, "O ajudante não respondeu. Confere se a janela dele continua aberta.");
+        }
+    }
+
+    /// <summary>Toque, roda e teclado da pessoa. Só de um aparelho com a chave, e só com a janela aberta. Nada é gravado.</summary>
+    public Task InputAsync(string? key, PageInput input) => Watching(key) is { } link && input.Text.Length <= 5000 ? companions.Clients.Client(link.ConnectionId).SendAsync("pageInput", input) : Task.CompletedTask;
+    public Task PlaceAsync(string? key, double width, double height) => Watching(key) is { } link ? companions.Clients.Client(link.ConnectionId).SendAsync("pagePlace", width, height) : Task.CompletedTask;
+    private Link? Watching(string? key) => Find(key) is { Page.Open: true } link ? link : null;
+    public PageView PageOf(string key) => Find(key)?.Page ?? new(false);
+
+    public Task PageChangedAsync(string connectionId, PageView view)
+    {
+        if (!_links.TryGetValue(connectionId, out var link)) return Task.CompletedTask;
+        _links[connectionId] = link with { Page = view };
+        return screens.Clients.Group(Screens(link.Hello.Key)).SendAsync("pageView", view);
+    }
+
+    public Task FrameAsync(string connectionId, string jpeg) => _links.TryGetValue(connectionId, out var link) ? screens.Clients.Group(Screens(link.Hello.Key)).SendAsync("pageFrame", jpeg) : Task.CompletedTask;
 
     public async Task<CompanionReply> MakeAsync(string? key, string? deviceId, MakeJob job, CancellationToken ct)
     {
@@ -130,6 +167,7 @@ public sealed class ProgrammerBridge(IHubContext<CompanionHub> companions, IHubC
     {
         if (!_links.TryRemove(connectionId, out var link)) return;
         if (_active == connectionId) _active = null;
+        if (link.Page?.Open == true) await screens.Clients.Group(Screens(link.Hello.Key)).SendAsync("pageView", new PageView(false));
         await RefreshAsync(link.Hello.Key);
     }
 
@@ -183,6 +221,8 @@ public sealed class CompanionHub(ProgrammerBridge bridge) : Hub
     public Task Changed(CodeResult result) => bridge.UpdateAsync(Context.ConnectionId, h => h with { Last = result });
     public async Task Finished(CodeResult result) { await bridge.UpdateAsync(Context.ConnectionId, h => h with { Last = result, Phase = null }); bridge.Finished(Context.ConnectionId, result); }
     public void Made(MadeResult result) => bridge.Made(result);
+    public Task Page(PageView view) => bridge.PageChangedAsync(Context.ConnectionId, view);
+    public Task PageFrame(string jpeg) => bridge.FrameAsync(Context.ConnectionId, jpeg);
     public void Notice(string text) => bridge.Notice(Context.ConnectionId, text);
     public override Task OnDisconnectedAsync(Exception? exception) => bridge.GoneAsync(Context.ConnectionId);
 }

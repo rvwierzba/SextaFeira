@@ -10,6 +10,7 @@ import type { AppDownload, AppUpdate } from '../components/hud/AppCards';
 import { takeCompanionKey } from '../lib/companionKey';
 import type { ApprovalInfo } from '../components/hud/ApprovalCard';
 import type { ProgrammerView } from '../components/hud/ProgrammerCard';
+import type { PageView } from '../components/hud/PageWindow';
 
 export interface LogEntry {
   id: string;
@@ -56,6 +57,7 @@ export function useAssistant() {
   const [conversation, setConversation] = useState<ConversationInfo | null>(null);
   const [approval, setApproval] = useState<ApprovalInfo | null>(null); // ação esperando o "sim"
   const [page, setPage] = useState<PageInfo | null>(null); // o navegador não deixou abrir sozinho: vira botão
+  const [pageView, setPageView] = useState<PageView | null>(null); // a janela de navegador dentro dela
   const [askPlace, setAskPlace] = useState(false); // ela precisa saber onde a pessoa está, e o navegador ainda não perguntou
   const refusedPlace = useRef(false);
   const [connecting, setConnecting] = useState<string | null>(null);   // serviço com o formulário aberto
@@ -197,6 +199,7 @@ export function useAssistant() {
       pushLog({ kind: 'notice', text: `${p.url.startsWith('https://www.google.com/search') ? 'Google' : 'Página'}: ${p.title}`, url: p.url });
     });
 
+    hub.on('pageView', (v: PageView) => setPageView(v));
     hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));
     hub.on('approval', (a: ApprovalInfo) => setApproval(a));
     hub.on('programmer', (v: ProgrammerView) => {
@@ -383,6 +386,7 @@ export function useAssistant() {
   return {
     device, connection, agentState, statusText, micOn, micError, level, lastUser: partial || lastUser, assistantText: partial ? '' : assistantText, log, devices, lastLatency,
     speaker: speakerRef.current!, setGoogleVoice, toggleMic, sendText, interrupt, conversation, newConversation, openConversation, brain, refreshBrain, askBrain, changeBrain, openBrain, closeBrain, brainConnected, keyToPhone, setKeyToPhone, settingsVersion,
+    hub: () => hubRef.current, pageView,
     approval, askPlace, answerPlace, page, setPage, connecting, setConnecting, programmer, programmerOpen, setProgrammerOpen, codeAction,
     appModel, appVoice, askVoice, setAskVoice, appExtra, askExtra, setAskExtra, appUpdate, setAppUpdate, callApp,
   };

@@ -83,7 +83,8 @@ public sealed class AppSession : IScreens, IDisposable
     {
         (_brain, _phone, _send) = (brain, phone, send);
         _talk = new(this, () => brain.Agent, brain.Ear, new ChosenVoice(brain.Voice, () => brain.Settings.Current.Voice.GoogleVoice ? phone.SystemVoice : null), brain.Settings, brain.Conversations, NullLogger<AssistantSessionService>.Instance,
-            open: (_, page) => { phone.Open(page.Url); return Task.FromResult(true); }, resumeLast: false);
+            open: async (_, page) => { await brain.Phone.GoAsync(page.Url, default); return true; }, resumeLast: false, pageOpen: () => brain.Window?.IsOpen == true);
+        if (phone.Page is { } window) window.Changed += view => Emit("pageView", view);
         brain.Settings.Changed += changed => { Emit("settingsChanged", null); _ = Task.Run(FollowSettingsAsync); };
         brain.Services.SetupRequested += id => Emit("connectService", id);
         brain.Logins.Login += address => { phone.StayAlive(address != null); if (address != null) phone.Open(address.AbsoluteUri); };
@@ -375,6 +376,11 @@ public sealed class AppSession : IScreens, IDisposable
             case "SendPause": _talk.HandlePause(Screen, Convert.FromBase64String(arg(0))); return null;
             case "SendPausedUtterance": Understand(Convert.FromBase64String(arg(0)), overSpeaker: false, paused: true); return null;
             case "PlaybackFinished": _talk.PlaybackFinished(Screen); return null;
+            case "PagePlace":
+                double At(int i) => double.TryParse(arg(i), NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+                _phone.Page?.Place(At(0), At(1), At(2), At(3));
+                return null;
+            case "PageButton": if (_brain.Window is { } page && PageActions.Buttons.Contains(arg(0))) await page.DoAsync(null, new(arg(0)), _life.Token); return null;
             case "SetMicState":
                 Awake(mic: arg(0) == "True"); // com o microfone ligado, a tela apagando cortaria a conversa
                 await _talk.SetMicStateAsync(Screen, arg(0) == "True");

@@ -62,6 +62,7 @@ public sealed class AssistantSessionService
     private readonly object _turnLock = new();
     private readonly FileConversationStore _conversations;
     private readonly Func<DeviceInfo, AgentShow, Task<bool>>? _open;
+    private readonly Func<bool>? _pageOpen;
     private Turn? _activeTurn;
     private Task _lastTurnTask = Task.CompletedTask;
 
@@ -87,10 +88,10 @@ public sealed class AssistantSessionService
     /// <param name="open">Abre a página no aparelho. Falso, ou sem isto: a própria tela tenta.</param>
     /// <param name="resumeLast">Volta para a última conversa ao ligar; no celular começa outra, que abre mais rápido.</param>
     public AssistantSessionService(IScreens screens, Func<ConversationAgent> agent, ISpeechToText stt, ITextToSpeech tts, ISettingsStore settings, FileConversationStore conversations,
-        ILogger<AssistantSessionService> logger, Func<DeviceInfo, AgentShow, Task<bool>>? open = null, bool resumeLast = true)
+        ILogger<AssistantSessionService> logger, Func<DeviceInfo, AgentShow, Task<bool>>? open = null, bool resumeLast = true, Func<bool>? pageOpen = null)
     {
         (_screens, _agent, _stt, _tts, _settings, _logger) = (screens, agent, stt, tts, settings, logger);
-        (_conversations, _open) = (conversations, open);
+        (_conversations, _open, _pageOpen) = (conversations, open, pageOpen);
         Conversation = (resumeLast && conversations.List(1).FirstOrDefault() is { } last ? conversations.Load(last.Id) : null) ?? FileConversationStore.CreateNew();
     }
 
@@ -365,7 +366,8 @@ public sealed class AssistantSessionService
             HeardOverSpeaker: overSpeaker,
             InConversation: speaking || overSpeaker || active?.Device == device,
             RecentConversation: DateTime.UtcNow - device.FollowUpUntilUtc < RecentConversation,
-            LastIgnored: DateTime.UtcNow - device.IgnoredAtUtc < TimeSpan.FromSeconds(40) ? device.LastIgnored : ""));
+            LastIgnored: DateTime.UtcNow - device.IgnoredAtUtc < TimeSpan.FromSeconds(40) ? device.LastIgnored : "",
+            ForPage: _pageOpen?.Invoke() == true && Application.Agent.Pages.PageTalk.IsCommand(text)));
         (device.LastIgnored, device.IgnoredAtUtc) = decision.Reason == ConversationGate.NoWakeWord ? (text, DateTime.UtcNow) : ("", DateTime.MinValue);
         _logger.LogInformation("[{Device}] decisão: {Action} {Reason}", device.Name, decision.Action, decision.Reason);
 

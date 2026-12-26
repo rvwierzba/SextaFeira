@@ -281,7 +281,7 @@ public static partial class Intents
         return d;
     }
 
-    private static string Digits(string folded) => DigitsLike(folded, folded);
+    internal static string Digits(string folded) => DigitsLike(folded, folded);
 
     /// <summary>"trezentos e quarenta e nove" vira "349" em <paramref name="target"/>, que tem o mesmo tamanho de <paramref name="folded"/>. "um/uma" só contam depois de dezena ou de "às".</summary>
     private static string DigitsLike(string folded, string target)

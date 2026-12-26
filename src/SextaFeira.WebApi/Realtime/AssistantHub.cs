@@ -25,11 +25,19 @@ public sealed class AssistantHub : Hub
         _session.Pair(Context.ConnectionId, key);
         await Groups.AddToGroupAsync(Context.ConnectionId, ProgrammerBridge.Screens(key));
         await Clients.Caller.SendAsync("programmer", _programmers.View(key));
+        await Clients.Caller.SendAsync("pageView", _programmers.PageOf(key));
     }
 
     /// <summary>Botões do cartão de mudanças: o clique da pessoa já é a autorização.</summary>
     public Task<CompanionReply> CodeAction(string action) =>
         _programmers.ActAsync(_session.Device(Context.ConnectionId)?.CompanionKey, action);
+
+    private string? Key => _session.Device(Context.ConnectionId)?.CompanionKey;
+
+    /// <summary>A janela de navegador: o que a pessoa faz nela com o mouse e o teclado.</summary>
+    public Task PageInput(PageInput input) => _programmers.InputAsync(Key, input);
+    public Task PagePlace(double x, double y, double width, double height) => _programmers.PlaceAsync(Key, width, height);
+    public Task PageButton(string action) => PageActions.Buttons.Contains(action) ? _programmers.DoAsync(Key, new(action), Context.ConnectionAborted) : Task.CompletedTask;
 
     public Task Register(string deviceId, string name, string kind) =>
         _session.RegisterAsync(Context.ConnectionId, deviceId, name, kind);

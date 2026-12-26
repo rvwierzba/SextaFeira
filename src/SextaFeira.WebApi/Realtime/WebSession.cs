@@ -28,6 +28,7 @@ internal static class WebSession
             sp.GetRequiredService<FileConversationStore>(), sp.GetRequiredService<ILogger<AssistantSessionService>>(),
             // No computador com o ajudante, ele abre o navegador: sem clique, um site não pode abrir janela.
             async (device, page) => device.Kind == "desktop" && computer.RefuseComputer(device.CompanionKey) == null
-                && (await computer.ComputerAsync(device.CompanionKey, new(ComputerActions.Open, page.Url), CancellationToken.None)).Ok);
+                && (await computer.ComputerAsync(device.CompanionKey, new(ComputerActions.Open, page.Url), CancellationToken.None)).Ok,
+            pageOpen: () => sp.GetRequiredService<IPageWindow>().IsOpen);
     }
 }

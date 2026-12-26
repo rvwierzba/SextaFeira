@@ -188,7 +188,7 @@ public static class BuiltinTools
     private static string FormatDate(string? rfc822) =>
         DateTimeOffset.TryParse(rfc822, CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d.ToString("dd/MM/yyyy") : "";
 
-    private static async Task<string> ReadWebpageAsync(IHttpClientFactory http, string url, CancellationToken ct)
+    internal static async Task<string> ReadWebpageAsync(IHttpClientFactory http, string url, CancellationToken ct)
     {
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || (uri.Scheme != "https" && uri.Scheme != "http"))
             return "Erro: URL inválida.";

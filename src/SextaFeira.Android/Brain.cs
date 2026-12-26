@@ -2,6 +2,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Pages;
 using SextaFeira.Application.Agent.Learning;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Engines;
@@ -41,6 +42,8 @@ public sealed class Brain : IDisposable
     public LoopbackReturn Logins { get; }
     public SpotifyPlayer Spotify { get; }
     public PhoneTools Phone { get; }
+    /// <summary>A janela de navegador. Nula onde não há uma (a bancada no computador).</summary>
+    public IPageWindow? Window { get; }
     /// <summary>Mudanças no código dela, pedidas daqui e feitas no computador.</summary>
     public RemoteCode Code { get; }
 
@@ -100,12 +103,13 @@ public sealed class Brain : IDisposable
         Services = new ConnectionService(_store, _mcp, direct, panel);
         Spotify = new SpotifyPlayer(_http, direct, config);
         var linkedin = new LinkedInPoster(_http, direct, config);
-        Phone = new PhoneTools(hands, Spotify, linkedin, new SiteFinder(_http));
+        Window = hands.Page is { } shell ? new LocalPage(shell) : null;
+        Phone = new PhoneTools(hands, Spotify, linkedin, new SiteFinder(_http), Window);
         Code = new RemoteCode(_http, _store, config);
         var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))
             .Concat(HouseRulesTools.Create(_rules, new BackgroundTaskStore())).Where(t => !NotYet.Contains(t.Spec.Name)).Append(Selector.CreateTool()).Append(Services.CreateTool()).ToList();
-        Agent = new ConversationAgent(Router, new ToolRegistry(tools, [_mcp, Phone, new PanelTools(panel, linkedin), new RemoteCodeTools(Code)], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
+        Agent = new ConversationAgent(Router, new ToolRegistry(tools, [_mcp, Phone, new PanelTools(panel, linkedin), new RemoteCodeTools(Code), .. Window == null ? (IEnumerable<IToolProvider>)[] : [new PageTools(Window, _http)]], Settings), memory, Settings, NullLogger<ConversationAgent>.Instance, Learner, _rules, Experience);
     }
 
     /// <summary>Religa os serviços já conectados. Nenhum login abre sozinho.</summary>

@@ -223,7 +223,7 @@ public sealed partial class ConversationAgent
                 yield return new AgentStatus("EXECUTING", Working(call.Name));
                 yield return new AgentToolStarted(call.Name, call.ArgumentsJson);
                 if (quick.Show && GooglePage(ParseArgs(call)!.Value) is { } page) yield return page;
-                if (!waitSaid && quickTool.ReturnsExternalContent)
+                if (!waitSaid && quickTool.ReturnsExternalContent && call.Name != Pages.PageTalk.Reader)
                 {
                     waitSaid = true;
                     yield return new AgentSentence(WaitPhrase(call.Name));
@@ -249,7 +249,10 @@ public sealed partial class ConversationAgent
             {
                 conversation.Add(AgentMessage.Assistant(reply));
                 yield return new AgentTextDelta(reply);
-                yield return new AgentSentence(SpeechText.Clean(reply));
+                // Um texto longo vai frase a frase: inteiro, a voz levava dez segundos para começar.
+                if (!quick.Quiet || reply != Pages.PageTalk.Done)
+                    foreach (var part in reply.Length < 200 ? [reply] : System.Text.RegularExpressions.Regex.Split(reply, @"(?<=[.!?…])\s+(?=\p{Lu}|[""“])|\n+"))
+                        if (SpeechText.Clean(part) is { Length: > 0 } spoken) yield return new AgentSentence(spoken);
                 Settle();
                 var ms = Math.Round(total.Elapsed.TotalMilliseconds, 0);
                 yield return new AgentTurnCompleted(reply, "codigo", "resposta direta", ms, ms);
@@ -719,6 +722,7 @@ public sealed partial class ConversationAgent
         var before = conversation.All().Take(mark).ToList();
         if (before is [.., { Role: Roles.User } asked, { Role: Roles.Assistant, Content: Intents.AskHour }] && Intents.Match(CompleteHour(asked.Content, userText), now, Has) is { Tool: "set_reminder" } complete)
             return complete;
+        if (Pages.PageTalk.Match(userText, before, Has) is { } page) return page;
         if (Has("gmail__get_thread") && PrivateTalk.Pointed(userText, before) is { } mail) return new QuickCommands.Quick(null, "gmail__get_thread", JsonSerializer.Serialize(new { threadId = mail })) { Tell = true };
         if (PanelTalk.Match(userText, before, Has) is { } panel) return panel;
         if (Connections(userText) is { } connected) return new QuickCommands.Quick(connected);
@@ -872,7 +876,7 @@ public sealed partial class ConversationAgent
             return Ask("abrir um endereço que pode levar seus dados para fora. Cuidado, parece golpe");
 
         // Uma pesquisa também leva dados para fora: código, valor ou site que só o texto lido trazia, e a pessoa não falou.
-        if (tool.Spec.Name is "web_search" or "open_on_computer" or "play_music" && values.SelectMany(v => v.Split([' ', '"', ',', ':', '/', '='], StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim('.', '?', '!'))
+        if (tool.Spec.Name is "web_search" or "open_on_computer" or "play_music" or Pages.PageTalk.Tool && values.SelectMany(v => v.Split([' ', '"', ',', ':', '/', '='], StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim('.', '?', '!'))
             .Any(w => (w.Count(char.IsDigit) >= 4 || w.Contains('.') || w.Contains('@')) && all.Any(m => Read(m) && Elsewhere(m) && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))
                 && !all.Any(m => m.Role == Roles.User && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))))
             return Ask($"{(tool.Spec.Name == "web_search" ? "pesquisar na internet" : "abrir")} algo que veio de um texto de fora. Cuidado, parece golpe");

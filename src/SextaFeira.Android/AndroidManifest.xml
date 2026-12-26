@@ -26,7 +26,8 @@
     <intent><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent>
     <package android:name="com.spotify.music" />
   </queries>
+  <!-- enableOnBackInvokedCallback: sem isto, do Android 16 em diante o botão voltar sai do aplicativo sem passar por OnBackPressed. -->
   <!-- extractNativeLibs: o Android só deixa rodar programas que estão na pasta de bibliotecas do aplicativo. -->
   <application android:label="Sexta-feira" android:icon="@mipmap/icone" android:theme="@style/Tema"
-               android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false" />
+               android:allowBackup="false" android:extractNativeLibs="true" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="false" />
 </manifest>

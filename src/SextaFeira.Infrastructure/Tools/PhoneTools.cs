@@ -1,5 +1,6 @@
 using System.Text.Json;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Pages;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Mcp;
 
@@ -17,10 +18,12 @@ public interface IPhoneHands
     int Volume(int? set = null);
     /// <summary>Pede ao aplicativo do Spotify para procurar e tocar. Falso se não está instalado.</summary>
     bool PlayInSpotify(string query);
+    /// <summary>A janela de navegador dentro do aplicativo. Nula: as páginas abrem no navegador do celular.</summary>
+    IPageShell? Page => null;
 }
 
 /// <summary>As ferramentas que na web dependem do ajudante, feitas pelo celular. Como lá, quem as escolhe é o código.</summary>
-public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
+public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites, IPageWindow? window = null) : IToolProvider
 {
     /// <summary>Como o modelo da nuvem vê as mãos dela. Igual na web e no celular.</summary>
     internal const string OpenHelp = "Abre um site, um aplicativo ou uma busca na tela da pessoa. Use sempre que ela quiser ver, entrar, abrir ou assistir a algo. Você não lê o que abre.";
@@ -73,11 +76,18 @@ public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedI
         var page = clean != what.Trim() || url != null && Uri.TryCreate(url, UriKind.Absolute, out var deep) && deep.PathAndQuery.Length > 1;
         if (!page && (hands.OpenApp(name) || name is "configuracoes" or "ajustes" && hands.OpenApp("config"))) return $"Abrindo {what}.";
         var site = await sites.FindAsync(what, url, ct);
-        hands.Open(site.Url);
+        await GoAsync(site.Url, ct);
         return Opened(clean, site);
     }
 
-    internal static string Opened(string what, SiteFinder.Site site) => site.Sure ? $"Abrindo {what}." : $"Não tenho certeza do endereço de {what}, então abri a busca no navegador.";
+    /// <summary>Na janela dela, menos o que depende da conta da pessoa e o mapa: esses o celular abre onde ela já entrou.</summary>
+    public async Task GoAsync(string url, CancellationToken ct)
+    {
+        if (window != null && !PageRules.Personal(url) && !PageRules.Map(url) && (await window.DoAsync(null, new(PageActions.Open, url), ct)).Ok) return;
+        hands.Open(url);
+    }
+
+    internal static string Opened(string what, SiteFinder.Site site) => site.Sure ? $"Abrindo {what}." : $"Não tenho certeza do endereço de {what}, então abri a busca.";
 
     private static string Schema(params string[] names) => JsonSerializer.Serialize(new { type = "object", properties = names.ToDictionary(n => n, _ => new { type = "string" }) });
     private static FunctionTool Hand(string name, string description, string schema, Func<JsonElement, ToolContext, CancellationToken, Task<string>> run) =>

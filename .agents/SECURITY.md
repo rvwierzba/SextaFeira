@@ -24,6 +24,15 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 | Insecure Integrated Component | uma atualização falsa, ou outro site ou aplicativo falar com o cérebro do celular | endereço fixo no GitHub, SHA-256 e assinatura conferida pelo Android; só a página do APK recebe a porta de mensagens, com política de conteúdo restrita; links abrem no navegador do celular; a resposta da instalação chega por canal não exportado | `AppEngineTests`, `AppSessionTests` |
 | Sensitive Data Disclosure | alguém no Wi-Fi levar os acessos pela cópia de segurança | exige a chave do ajudante; AES-256-GCM com PBKDF2 (600 mil voltas); senha errada ou arquivo alterado não muda nada; só entram os arquivos que ela mesma grava | `BackupTests` |
 
+## Janela de navegador
+
+- Só https, sem usuário e senha no endereço. No celular, `intent:` e parecidos não saem da janela; câmera, microfone e localização são recusados. Na web, downloads são recusados.
+- A página devolve códigos, não frases (`PageScript.Failures`): um site não fala pela boca dela nem entra na conversa. Na web, o código das ordens roda num mundo separado da página.
+- O texto lido em voz alta é marcado como de fora e, por vir de `pagina__`, não vai para o Gemma. `page_summary` busca a página de novo sem os logins da pessoa, e recusa `PageRules.Personal`.
+- Clique que compra, envia ou apaga pede o "sim". A lista de palavras pode deixar passar um botão com nome incomum. Campo de senha, código ou cartão nunca é preenchido por ela.
+- O Gemma pode pedir `page_do`, mas não confirmar, ler nem abrir por ela; depois de ler texto de fora, pede o "sim".
+- A imagem e o teclado só vão para telas com a chave do ajudante, e nada disso é gravado. O navegador do ajudante escuta numa porta sorteada, só neste computador: outro programa seu poderia comandá-lo. Por isso as contas da pessoa ficam fora dele.
+
 ## Os três princípios de agentes
 
 - **Quem manda é uma pessoa:** ação sensível só roda depois do "sim" na fala seguinte, com os dados mostrados.
