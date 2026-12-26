@@ -26,7 +26,7 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
     private IEnumerable<ITool> Create()
     {
         yield return new FunctionTool(Source, "open_on_computer", PhoneTools.OpenHelp, PhoneTools.OpenArgs, (a, c, ct) => OpenAsync(c, a.Required("what"), a.Str("url"), ct))
-            { AnswersDirectly = true, Hidden = true, ForCapable = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey) };
+            { AnswersDirectly = true, Hidden = true, ForCapable = true, Refuses = c => c.Show == null ? bridge.RefuseComputer(c.CompanionKey) : null };
 
         yield return new FunctionTool(Source, "play_music", PhoneTools.PlayHelp, PhoneTools.PlayArgs, async (a, c, ct) =>
         {
@@ -65,6 +65,14 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
 
     private async Task<string> OpenAsync(ToolContext c, string what, string? url, CancellationToken ct)
     {
+        if (bridge.RefuseComputer(c.CompanionKey) is { } refused)
+        {
+            // Sem o ajudante não dá para abrir programas, mas uma página o próprio navegador abre.
+            var alone = await sites.FindAsync(what, url, ct);
+            if (c.Show == null || !alone.Sure && SiteFinder.Clean(what) == what.Trim() && url == null) return refused;
+            c.Show(alone.Url, SiteFinder.Clean(what));
+            return PhoneTools.Opened(SiteFinder.Clean(what), alone);
+        }
         if (LastLink != null && WakeWord.Normalize(what) is "documento" or "arquivo" or "planilha" or "ele" or "ela") return await Order(c, new(ComputerActions.Open, LastLink ?? what), ct);
         // Uma busca ou um mapa já vem com o endereço inteiro.
         var deep = url != null && Uri.TryCreate(url, UriKind.Absolute, out var given) && given.PathAndQuery.Length > 1;

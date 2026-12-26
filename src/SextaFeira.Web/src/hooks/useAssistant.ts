@@ -194,7 +194,7 @@ export function useAssistant() {
       const tab = p.opened ? null : window.open(p.url, '_blank');
       if (tab) tab.opener = null;
       setPage(p.opened || tab ? null : p);
-      pushLog({ kind: 'notice', text: `Google: ${p.title}`, url: p.url });
+      pushLog({ kind: 'notice', text: `${p.url.startsWith('https://www.google.com/search') ? 'Google' : 'Página'}: ${p.title}`, url: p.url });
     });
 
     hub.on('settingsChanged', () => setSettingsVersion(v => v + 1));

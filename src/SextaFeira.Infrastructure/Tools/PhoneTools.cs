@@ -20,7 +20,7 @@ public interface IPhoneHands
 }
 
 /// <summary>As ferramentas que na web dependem do ajudante, feitas pelo celular. Como lá, quem as escolhe é o código.</summary>
-public sealed partial class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
+public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
 {
     /// <summary>Como o modelo da nuvem vê as mãos dela. Igual na web e no celular.</summary>
     internal const string OpenHelp = "Abre um site, um aplicativo ou uma busca na tela da pessoa. Use sempre que ela quiser ver, entrar, abrir ou assistir a algo. Você não lê o que abre.";
@@ -35,7 +35,7 @@ public sealed partial class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify,
 
     private IEnumerable<ITool> Create()
     {
-        yield return Hand("open_on_computer", OpenHelp, OpenArgs, (a, c, ct) => OpenAsync(a.Required("what"), a.Str("url"), c.UserText, ct));
+        yield return Hand("open_on_computer", OpenHelp, OpenArgs, (a, _, ct) => OpenAsync(a.Required("what"), a.Str("url"), ct));
         yield return Hand("play_music", PlayHelp, PlayArgs, async (a, _, ct) =>
         {
             var query = a.Required("query");
@@ -65,12 +65,12 @@ public sealed partial class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify,
         else hands.MediaKey(action);
     }
 
-    private async Task<string> OpenAsync(string what, string? url, string? said, CancellationToken ct)
+    private async Task<string> OpenAsync(string what, string? url, CancellationToken ct)
     {
         var name = WakeWord.Normalize(what);
         var clean = SiteFinder.Clean(what);
         // Uma busca ou um mapa já vem com o endereço inteiro. Com o nome só, o aplicativo instalado vale mais que o site.
-        var page = clean != what.Trim() || Page().IsMatch(WakeWord.Normalize(said ?? "")) || url != null && Uri.TryCreate(url, UriKind.Absolute, out var deep) && deep.PathAndQuery.Length > 1;
+        var page = clean != what.Trim() || url != null && Uri.TryCreate(url, UriKind.Absolute, out var deep) && deep.PathAndQuery.Length > 1;
         if (!page && (hands.OpenApp(name) || name is "configuracoes" or "ajustes" && hands.OpenApp("config"))) return $"Abrindo {what}.";
         var site = await sites.FindAsync(what, url, ct);
         hands.Open(site.Url);
@@ -78,8 +78,6 @@ public sealed partial class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify,
     }
 
     internal static string Opened(string what, SiteFinder.Site site) => site.Sure ? $"Abrindo {what}." : $"Não tenho certeza do endereço de {what}, então abri a busca no navegador.";
-
-    [System.Text.RegularExpressions.GeneratedRegex(@"\b(?:sites?|paginas?|navegador)\b", System.Text.RegularExpressions.RegexOptions.CultureInvariant)] private static partial System.Text.RegularExpressions.Regex Page();
 
     private static string Schema(params string[] names) => JsonSerializer.Serialize(new { type = "object", properties = names.ToDictionary(n => n, _ => new { type = "string" }) });
     private static FunctionTool Hand(string name, string description, string schema, Func<JsonElement, ToolContext, CancellationToken, Task<string>> run) =>

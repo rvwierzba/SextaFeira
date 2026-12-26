@@ -78,11 +78,11 @@ export const App: React.FC = () => {
       )}
       {a.page && !a.approval && !a.connecting && (
         <section className="hud-panel hud-setup-card" aria-labelledby="page-title">
-          <h2 id="page-title">Pesquisando: {a.page.title}</h2>
+          <h2 id="page-title">{a.page.url.startsWith('https://www.google.com/search') ? 'Pesquisando' : 'Abrir'}: {a.page.title}</h2>
           <p>O navegador bloqueou a janela. Libere os pop-ups deste endereço para ela abrir sozinha.</p>
           <div className="hud-approval-actions">
             <button type="button" className="hud-approval-no" onClick={() => a.setPage(null)}>Fechar</button>
-            <button type="button" onClick={() => { window.open(a.page!.url, '_blank', 'noopener'); a.setPage(null); }}>Ver no Google</button>
+            <button type="button" onClick={() => { window.open(a.page!.url, '_blank', 'noopener'); a.setPage(null); }}>{a.page.url.startsWith('https://www.google.com/search') ? 'Ver no Google' : 'Abrir a página'}</button>
           </div>
         </section>
       )}

@@ -508,6 +508,20 @@ public class ComputerToolsTests
         Assert.Contains("falei de café", job.Request);
     }
 
+    [Fact]
+    public async Task Sem_o_ajudante_o_proprio_navegador_abre_o_site()
+    {
+        var (bridge, tools) = Create();
+        var shown = new List<string>();
+        var alone = new ToolContext("c", "d") { Show = (url, _) => shown.Add(url) };
+        var open = tools.First(t => t.Spec.Name == "open_on_computer");
+        Assert.Null(open.Refuse(Args(new { }), alone));
+        Assert.Equal("Abrindo MSN Brasil.", await open.InvokeAsync(Args(new { what = "site MSN Brasil" }), alone, CancellationToken.None));
+        Assert.Equal("Aparelho não liberado.", await open.InvokeAsync(Args(new { what = "calculadora" }), alone, CancellationToken.None)); // programa continua com o ajudante
+        Assert.Equal(["https://www.msn.com/pt-br"], shown);
+        Assert.Empty(bridge.Orders);
+    }
+
     private sealed class Fixed : ITool
     {
         public int Ran { get; private set; }

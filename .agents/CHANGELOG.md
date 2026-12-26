@@ -1,5 +1,10 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.9.3] - 2026-12-26
+
+- Na web, abrir um site não depende mais do ajudante: a página abre no próprio navegador. Se ele bloquear a janela, aparece um botão. Programas e pastas continuam precisando do ajudante.
+- No aplicativo, "abre o WhatsApp" depois de um pedido de site abre o aplicativo, não a página.
+
 ## [Android 0.9.2] - 2026-12-26
 
 **Abrir sites (web e aplicativo)**
