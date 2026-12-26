@@ -1,5 +1,17 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.12.0] - 2026-12-26
+
+**Spotify dentro da janela dela (web e aplicativo)**
+- "Toca Legião Urbana" abre a busca no player web do Spotify, na janela dela e com a sua conta, sem trazer o aplicativo dele para a frente. O play é no toque.
+- "Pausa" e "continua" por voz valem na janela. No celular, a música continua com a tela apagada, com um aviso para parar.
+- No computador, o login do Spotify aparece numa janela de verdade do navegador e some depois.
+- Miniplayer: dá para avançar a música, mostra o tempo e tem o link para abrir no Spotify.
+
+**Mudou:** ela deixou de usar a API do Spotify por voz. A política que ele publicou, em vigor em 7 de janeiro de 2027, proíbe assistentes que controlem o Spotify por voz. O miniplayer continua, no toque.
+
+**Falta testar:** a música tocando com uma conta Premium de verdade. Pausa, volta e tela apagada foram testadas com um som de teste.
+
 ## [Android 0.11.0] - 2026-12-26
 
 **Entende pedido em fala solta (web e aplicativo)**

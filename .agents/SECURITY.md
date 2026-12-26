@@ -28,10 +28,11 @@ Riscos do [Google SAIF](https://saif.google) que se aplicam à Sexta-Feira e o q
 
 - Só https, sem usuário e senha no endereço. No celular, `intent:` e parecidos não saem da janela; câmera, microfone e localização são recusados. Na web, downloads são recusados.
 - A página devolve códigos, não frases (`PageScript.Failures`): um site não fala pela boca dela nem entra na conversa. Na web, o código das ordens roda num mundo separado da página.
+- No Spotify (`PageRules.Player`) nenhuma ordem opera nem lê a página, e o texto dela não vai para modelo nenhum. No computador, a senha é digitada direto no navegador.
 - O texto lido em voz alta é marcado como de fora e, por vir de `pagina__`, não vai para o Gemma. `page_summary` busca a página de novo sem os logins da pessoa, e recusa `PageRules.Personal`.
 - Clique que compra, envia ou apaga pede o "sim". A lista de palavras pode deixar passar um botão com nome incomum. Campo de senha, código ou cartão nunca é preenchido por ela.
 - O Gemma pode pedir `page_do`, mas não confirmar, ler nem abrir por ela; depois de ler texto de fora, pede o "sim".
-- A imagem e o teclado só vão para telas com a chave do ajudante, e nada disso é gravado. O navegador do ajudante escuta numa porta sorteada, só neste computador: outro programa seu poderia comandá-lo. Por isso as contas da pessoa ficam fora dele.
+- A imagem e o teclado só vão para telas com a chave do ajudante, e nada disso é gravado. O navegador do ajudante escuta numa porta sorteada, só neste computador: outro programa seu poderia comandá-lo. Por isso as contas da pessoa ficam fora dele, menos a do Spotify, que ela escolheu ter ali.
 
 ## Modelinho de ações
 

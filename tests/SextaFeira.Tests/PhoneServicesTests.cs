@@ -234,10 +234,9 @@ public sealed class PhoneServicesTests : IDisposable
         public List<string> Done { get; } = [];
         public bool OpenApp(string name) { if (name != "youtube") return false; Done.Add("app:" + name); return true; }
         public void Open(string url) => Done.Add(url);
-        public void MediaKey(string action) => Done.Add(action);
+        public bool MediaKey(string action) { Done.Add(action); return true; }
         private int _volume = 50;
         public int Volume(int? set = null) { if (set != null) Done.Add($"volume {_volume = set.Value}"); return _volume; }
-        public bool PlayInSpotify(string query) { Done.Add("toca " + query.ToLowerInvariant()); return true; }
     }
 
     [Theory]
@@ -246,7 +245,7 @@ public sealed class PhoneServicesTests : IDisposable
     [InlineData("abre o MSN Brasil", "https://www.msn.com/pt-br")]
     [InlineData("abre o site do YouTube", "https://www.youtube.com")] // pediu a página, não o aplicativo
     [InlineData("abre o site da Padaria Sonho", "https://www.google.com/search?q=Padaria%20Sonho")] // nunca "não achei"
-    [InlineData("toca Legião Urbana", "toca legião urbana")]
+    [InlineData("toca Legião Urbana", "https://open.spotify.com/search/Legi%C3%A3o%20Urbana")]
     [InlineData("próxima música", "next")]
     [InlineData("pausa a música", "play_pause")]
     [InlineData("aumenta o volume", "volume 60")]
@@ -254,7 +253,7 @@ public sealed class PhoneServicesTests : IDisposable
     {
         var (hands, cloud, config) = (new Hands(), new Cloud(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         var logins = new DirectLogins(new ConnectionStore(Path.Combine(_dir, "c.json")), new LoginCallbacks(), null!, config);
-        await Say(new Conversation("t"), said, cloud, [.. new PhoneTools(hands, new SpotifyPlayer(null!, logins, config), new LinkedInPoster(null!, logins, config), new SiteFinder()).GetTools()]);
+        await Say(new Conversation("t"), said, cloud, [.. new PhoneTools(hands, new LinkedInPoster(null!, logins, config), new SiteFinder()).GetTools()]);
         Assert.Equal([done], hands.Done);
         Assert.Empty(cloud.Asked);
     }
@@ -264,7 +263,7 @@ public sealed class PhoneServicesTests : IDisposable
     {
         var (hands, config) = (new Hands(), new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build());
         var logins = new DirectLogins(new ConnectionStore(Path.Combine(_dir, "c.json")), new LoginCallbacks(), null!, config);
-        ITool[] tools = [.. new PhoneTools(hands, new SpotifyPlayer(null!, logins, config), new LinkedInPoster(null!, logins, config), new SiteFinder()).GetTools()];
+        ITool[] tools = [.. new PhoneTools(hands, new LinkedInPoster(null!, logins, config), new SiteFinder()).GetTools()];
         var cloud = new Cloud { Calls = new ToolCall("1", "open_on_computer", """{"what":"site Olhar Digital","url":"https://olhardigital.com.br"}""") };
         var said = Text(await Say(new Conversation("t"), "queria dar uma olhada naquele Olhar Digital", cloud, tools));
         Assert.Equal("Abrindo Olhar Digital.", said);

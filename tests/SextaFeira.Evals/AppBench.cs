@@ -43,10 +43,9 @@ internal static class AppBench
         public void Copy(string text) => Console.WriteLine($"── copiado ──\n{text}");
         public void StayAlive(bool on) { }
         public bool OpenApp(string name) => false;
-        public void MediaKey(string action) => Console.WriteLine($"tecla {action}");
+        public bool MediaKey(string action) { Console.WriteLine($"tecla {action}"); return true; }
         private int _volume = 50;
         public int Volume(int? set = null) => _volume = set ?? _volume;
-        public bool PlayInSpotify(string query) => false;
         public void Open(string url) => Console.WriteLine($"abriria {url}");
         public IReadOnlyList<PhoneExit> Exits => [];
         public IReadOnlyList<SextaFeira.Infrastructure.Voice.ISystemEar> SystemEars => [];

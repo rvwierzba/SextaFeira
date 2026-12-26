@@ -45,6 +45,7 @@ public sealed class PageBrowser(string program, string profile) : IPageShell, IA
     public async Task OpenAsync(string url, CancellationToken ct)
     {
         await StartAsync(ct);
+        await Quietly(() => ShowAsync(PageRules.Login(url)));
         Tell(View with { Open = true, Url = url, Title = "", Loading = true });
         // Uma página lenta não segura a resposta dela.
         _ = SendAsync("Page.navigate", new { url }, CancellationToken.None).ContinueWith(t => _ = t.Exception, TaskScheduler.Default);
@@ -110,6 +111,7 @@ public sealed class PageBrowser(string program, string profile) : IPageShell, IA
         var (process, socket) = (Interlocked.Exchange(ref _process, null), Interlocked.Exchange(ref _socket, null));
         try { if (process is { HasExited: false }) process.Kill(entireProcessTree: true); }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        _shown = false;
         process?.Dispose();
         socket?.Dispose();
         foreach (var (id, waiting) in _waiting) if (_waiting.TryRemove(id, out _)) waiting.TrySetException(new InvalidOperationException("O navegador fechou."));
@@ -198,6 +200,7 @@ public sealed class PageBrowser(string program, string profile) : IPageShell, IA
 
     private async Task FitAsync()
     {
+        if (_shown) return;
         var (width, height) = _size;
         await SendAsync("Emulation.setDeviceMetricsOverride", new { width, height, deviceScaleFactor = Sharpness, mobile = false }, default);
         await SendAsync("Page.startScreencast", new { format = "jpeg", quality = 72, maxWidth = (int)(width * Sharpness), maxHeight = (int)(height * Sharpness), everyNthFrame = 1 }, default);
@@ -273,6 +276,22 @@ public sealed class PageBrowser(string program, string profile) : IPageShell, IA
         if (PageRules.Instead(url) is { } other) { _ = Quietly(() => SendAsync("Page.navigate", new { url = other }, default)); return; }
         Tell(View with { Url = url, Title = url == View.Url ? View.Title : "" });
         _ = Quietly(TitleAsync);
+        // Entrar com o Google, o Facebook ou a Apple passa pelo site deles: a janela fica até voltar para o player.
+        _ = Quietly(() => ShowAsync(PageRules.Login(url) || _shown && !PageRules.Player(url)));
+    }
+
+    private bool _shown;
+
+    /// <summary>Na hora da senha, a janela de verdade aparece: a pessoa digita direto no navegador, sem passar por aqui. Entrou, some de novo.</summary>
+    private async Task ShowAsync(bool show)
+    {
+        if (show == _shown) return;
+        _shown = show;
+        var window = (await SendAsync("Browser.getWindowForTarget", new { }, default)).GetProperty("windowId").GetInt32();
+        var at = show ? 80 : -32000;
+        if (show) await SendAsync("Emulation.clearDeviceMetricsOverride", new { }, default);
+        await SendAsync("Browser.setWindowBounds", new { windowId = window, bounds = new { left = at, top = at, width = show ? 560 : _size.Width, height = show ? 760 : _size.Height } }, default);
+        if (show) await SendAsync("Page.bringToFront", new { }, default); else await FitAsync();
     }
 
     private async Task TitleAsync()

@@ -42,10 +42,9 @@ public sealed class AppSessionTests : IDisposable
         public bool Awake { get; private set; }
         public bool OpenApp(string name) { if (name != "youtube") return false; Opened.Add("app:" + name); return true; }
         public List<string> Keys { get; } = [];
-        public void MediaKey(string action) => Keys.Add(action);
+        public bool MediaKey(string action) { Keys.Add(action); return true; }
         private int _volume = 50;
         public int Volume(int? set = null) => _volume = set ?? _volume;
-        public bool PlayInSpotify(string query) { Keys.Add("toca " + query); return true; }
         public List<PhoneExit> Closed { get; } = [];
         public IReadOnlyList<PhoneExit> Exits => Closed;
         public IReadOnlyList<ISystemEar> SystemEars { get; set; } = [];

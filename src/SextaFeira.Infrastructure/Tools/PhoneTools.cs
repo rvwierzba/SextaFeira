@@ -12,18 +12,16 @@ public interface IPhoneHands
     /// <summary>Abre um aplicativo instalado pelo nome. Falso se não achou.</summary>
     bool OpenApp(string name);
     void Open(string url);
-    /// <summary>As teclas de música do Android, que valem para qualquer tocador.</summary>
-    void MediaKey(string action);
+    /// <summary>As teclas de música do Android, que valem para qualquer tocador. Falso: o que toca agora não atende.</summary>
+    bool MediaKey(string action);
     /// <summary>Volume da música do celular, de 0 a 100. Com <paramref name="set"/>, muda antes.</summary>
     int Volume(int? set = null);
-    /// <summary>Pede ao aplicativo do Spotify para procurar e tocar. Falso se não está instalado.</summary>
-    bool PlayInSpotify(string query);
     /// <summary>A janela de navegador dentro do aplicativo. Nula: as páginas abrem no navegador do celular.</summary>
     IPageShell? Page => null;
 }
 
 /// <summary>As ferramentas que na web dependem do ajudante, feitas pelo celular. Como lá, quem as escolhe é o código.</summary>
-public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites, IPageWindow? window = null) : IToolProvider
+public sealed class PhoneTools(IPhoneHands hands, LinkedInPoster linkedin, SiteFinder sites, IPageWindow? window = null) : IToolProvider
 {
     /// <summary>Como o modelo da nuvem vê as mãos dela. Igual na web e no celular.</summary>
     internal const string OpenHelp = "Abre um site, um aplicativo ou uma busca na tela da pessoa. Use sempre que ela quiser ver, entrar, abrir ou assistir a algo. Você não lê o que abre.";
@@ -42,10 +40,10 @@ public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedI
         yield return Hand("play_music", PlayHelp, PlayArgs, async (a, _, ct) =>
         {
             var query = a.Required("query");
-            if (await spotify.PlayAsync(query, ct) is { Handled: true } played) return played.Text;
-            return hands.PlayInSpotify(query) ? $"Pedi {query} no Spotify." : "O Spotify não está instalado neste celular.";
+            await GoAsync(PageRules.PlayerSearch(query), ct);
+            return Found(query);
         });
-        yield return Hand("media_control", MediaHelp, MediaArgs, async (a, _, ct) => { await ControlAsync(a.Required("action"), (a.Int("steps") ?? 5) * 2, ct); return "Pronto."; });
+        yield return Hand("media_control", MediaHelp, MediaArgs, (a, _, _) => Task.FromResult(Control(a.Required("action"), (a.Int("steps") ?? 5) * 2) ? "Pronto." : "Na janela do Spotify, trocar de música é no toque."));
         yield return new FunctionTool("computer", "linkedin_post", "Publica um texto no LinkedIn do usuário.", Schema("text"), async (a, _, ct) =>
         {
             var text = a.Required("text");
@@ -57,15 +55,15 @@ public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedI
         { AnswersDirectly = true, Topics = ["linkedin", "linked"], Asks = a => new("publicar no seu LinkedIn", [new("texto", a.Str("text") ?? "")]) };
     }
 
-    /// <summary>Primeiro o Spotify da pessoa, que pode estar tocando em outro aparelho; se não, a música deste celular.</summary>
-    public async Task ControlAsync(string action, int amount, CancellationToken ct)
+    /// <summary>A música deste celular, seja qual for o tocador. O Spotify proíbe assistente que use a API dele por voz.</summary>
+    public bool Control(string action, int amount)
     {
-        if (await spotify.DoAsync(action, amount, ct)) return;
         if (action == "volume") hands.Volume(amount);
         else if (action == "volume_up") hands.Volume(Math.Min(100, hands.Volume() + amount));
         else if (action == "volume_down") hands.Volume(Math.Max(0, hands.Volume() - amount));
         else if (action == "mute") hands.Volume(0);
-        else hands.MediaKey(action);
+        else return hands.MediaKey(action);
+        return true;
     }
 
     private async Task<string> OpenAsync(string what, string? url, CancellationToken ct)
@@ -83,10 +81,11 @@ public sealed class PhoneTools(IPhoneHands hands, SpotifyPlayer spotify, LinkedI
     /// <summary>Na janela dela, menos o que depende da conta da pessoa e o mapa: esses o celular abre onde ela já entrou.</summary>
     public async Task GoAsync(string url, CancellationToken ct)
     {
-        if (window != null && !PageRules.Personal(url) && !PageRules.Map(url) && (await window.DoAsync(null, new(PageActions.Open, url), ct)).Ok) return;
+        if (window != null && !PageRules.Outside(url) && !PageRules.Map(url) && (await window.DoAsync(null, new(PageActions.Open, url), ct)).Ok) return;
         hands.Open(url);
     }
 
+    internal static string Found(string query) => $"Abri {query} no Spotify. É só dar o play.";
     internal static string Opened(string what, SiteFinder.Site site) => site.Sure ? $"Abrindo {what}." : $"Não tenho certeza do endereço de {what}, então abri a busca.";
 
     private static string Schema(params string[] names) => JsonSerializer.Serialize(new { type = "object", properties = names.ToDictionary(n => n, _ => new { type = "string" }) });

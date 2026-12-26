@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Android.Graphics;
+using Android.Media;
 using Android.Views;
 using Android.Webkit;
 using Android.Widget;
@@ -23,8 +24,10 @@ public sealed class PageWebView(MainActivity activity, FrameLayout root) : IPage
     public Task OpenAsync(string url, CancellationToken ct) => OnScreen(() =>
     {
         if (_web == null) Create();
+        Release();
         Tell(View with { Open = true, Url = url, Title = "", Loading = true });
         _web!.LoadUrl(url);
+        if (HasPlayer) activity.AskNotice();
         return true;
     }, ct);
 
@@ -53,6 +56,7 @@ public sealed class PageWebView(MainActivity activity, FrameLayout root) : IPage
         root.RemoveView(_web);
         _web.Destroy();
         _web = null;
+        Release();
         Tell(new(false));
     });
 
@@ -66,6 +70,21 @@ public sealed class PageWebView(MainActivity activity, FrameLayout root) : IPage
 
     public void Pause() => _web?.OnPause();
     public void Resume() => _web?.OnResume();
+
+    /// <summary>O player do Spotify está aberto nesta janela.</summary>
+    public bool HasPlayer => View.Open && PageRules.Player(View.Url);
+    /// <summary>Pausada a pedido da pessoa.</summary>
+    public bool Held { get; private set; }
+    /// <summary>Como quando chega uma ligação: o aplicativo pede a vez do som, e o navegador pausa sozinho. Ao devolver, a música volta.</summary>
+    public void Hold() { if (_web != null && !Held) Held = Audio.RequestAudioFocus(Turns) == AudioFocusRequest.Granted; }
+    public void Release() { if (!Held) return; Held = false; Audio.AbandonAudioFocusRequest(Turns); }
+
+    private AudioManager Audio => (AudioManager)activity.GetSystemService(global::Android.Content.Context.AudioService)!;
+    private AudioFocusRequestClass? _asking;
+    private AudioFocusRequestClass Turns => _asking ??= new AudioFocusRequestClass.Builder(AudioFocus.GainTransient).SetOnAudioFocusChangeListener(new Turn(this)).Build()!;
+
+    /// <summary>A pessoa deu o play na página, ou outro aplicativo tocou: a pausa acabou.</summary>
+    private sealed class Turn(PageWebView window) : Java.Lang.Object, AudioManager.IOnAudioFocusChangeListener { public void OnAudioFocusChange(AudioFocus focusChange) { if (focusChange < 0) window.Held = false; } }
 
     private void Create()
     {
@@ -84,7 +103,7 @@ public sealed class PageWebView(MainActivity activity, FrameLayout root) : IPage
         s.DisplayZoomControls = false;
         s.MediaPlaybackRequiresUserGesture = false; // "clica no play" por voz não conta como toque
         _web.SetWebViewClient(new Navigation(this));
-        _web.SetWebChromeClient(new Titles(this)); // sem câmera, microfone nem localização: o padrão recusa
+        _web.SetWebChromeClient(new Titles(this));
         _web.Visibility = ViewStates.Invisible; // até a tela dizer onde
         root.AddView(_web, new FrameLayout.LayoutParams(1, 1));
         Fit();
@@ -121,6 +140,13 @@ public sealed class PageWebView(MainActivity activity, FrameLayout root) : IPage
 
     private sealed class Titles(PageWebView window) : WebChromeClient
     {
+        /// <summary>Nem câmera, nem microfone. Só o áudio protegido, e só para o Spotify: sem ele, o player não toca.</summary>
+        public override void OnPermissionRequest(PermissionRequest? request)
+        {
+            if (request?.GetResources() is [PermissionRequest.ResourceProtectedMediaId] && request.Origin is { Scheme: "https", Host: "open.spotify.com" }) request.Grant([PermissionRequest.ResourceProtectedMediaId]);
+            else request?.Deny();
+        }
+
         public override void OnReceivedTitle(WebView? view, string? title) { if (view == window._web) window.Tell(window.View with { Title = title ?? "" }); }
     }
 

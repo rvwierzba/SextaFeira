@@ -494,18 +494,24 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .hud-player-what strong, .hud-player-what span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hud-player-what strong { font-size: 0.98rem; }
 .hud-player-what span { color: #9fc3d8; font-size: 0.88rem; }
-.hud-player progress { display: block; width: 100%; height: 4px; margin-top: 4px; accent-color: #00f0ff; }
+.hud-player-time { order: 4; flex: 1 1 240px; display: flex; align-items: center; gap: 8px; color: #9fc3d8; font-size: 0.82rem; font-variant-numeric: tabular-nums; }
+.hud-player-time input { flex: 1; min-width: 0; accent-color: #00f0ff; }
+.hud-player-link { order: 6; display: inline-flex; align-items: center; gap: 4px; min-height: 32px; color: #d8f4ff; font-size: 0.85rem; text-decoration: none; }
+.hud-player-link:hover { text-decoration: underline; }
+.hud-player-link:focus-visible { outline: 2px solid #00f0ff; }
+.hud-player-hide { order: 3; }
 .hud-player-keys { flex: none; display: flex; }
 .hud-player button, .hud-player-chip { min-width: 40px; min-height: 40px; padding: 0; display: inline-grid; place-items: center; border: 0; border-radius: 4px; background: none; color: #d8f4ff; cursor: pointer; }
 .hud-player button:hover { background: rgba(0, 240, 255, 0.15); }
 .hud-player button:focus-visible, .hud-player-chip:focus-visible { outline: 2px solid #00f0ff; }
-.hud-player-volume { flex: 0 1 110px; display: flex; align-items: center; gap: 6px; color: #9fc3d8; }
+.hud-player-volume { order: 5; flex: 0 1 110px; display: flex; align-items: center; gap: 6px; color: #9fc3d8; }
 .hud-player-volume input { flex: 1; min-width: 0; accent-color: #00f0ff; }
 .hud-player-chip { pointer-events: auto; border: 1px solid rgba(0, 240, 255, 0.35); border-radius: 50%; background: #040e1e; }
 @media (max-width: 560px) {
   .hud-player { gap: 6px 8px; }
   .hud-player-what { flex-basis: 80px; }
-  .hud-player-volume { order: 5; flex-basis: 100%; }
+  .hud-player-time { flex-basis: 100%; }
+  .hud-player-volume { flex: 1 1 140px; }
 }
 
 /* ── Janela de navegador ── */

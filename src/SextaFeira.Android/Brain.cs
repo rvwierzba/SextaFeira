@@ -104,7 +104,7 @@ public sealed class Brain : IDisposable
         Spotify = new SpotifyPlayer(_http, direct, config);
         var linkedin = new LinkedInPoster(_http, direct, config);
         Window = hands.Page is { } shell ? new LocalPage(shell) : null;
-        Phone = new PhoneTools(hands, Spotify, linkedin, new SiteFinder(_http), Window);
+        Phone = new PhoneTools(hands, linkedin, new SiteFinder(_http), Window);
         Code = new RemoteCode(_http, _store, config);
         var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))

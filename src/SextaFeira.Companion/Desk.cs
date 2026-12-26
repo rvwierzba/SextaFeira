@@ -27,7 +27,7 @@ public sealed partial class Desk(Places places, SkillShelf skills)
     /// <summary>O que depende da conta da pessoa abre no navegador dela, onde ela já entrou.</summary>
     private async Task VisitAsync(string url, CancellationToken ct)
     {
-        if (Window != null && !PageRules.Personal(url) && await Window(url, ct)) return;
+        if (Window != null && !PageRules.Outside(url) && await Window(url, ct)) return;
         Start(url);
     }
 
@@ -101,14 +101,8 @@ public sealed partial class Desk(Places places, SkillShelf skills)
     private async Task<CompanionReply> MusicAsync(string what, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(what) || what.Length > 200) return new(false, "Me diz o que você quer ouvir.");
-        var query = Uri.EscapeDataString(what.Trim());
-        if (Match("spotify", await AppsAsync(ct), exact: true) != null)
-        {
-            Start("spotify:search:" + query);
-            return new(true, $"Abri {what.Trim()} no Spotify. É só dar o play.");
-        }
-        await VisitAsync("https://www.youtube.com/results?search_query=" + query, ct);
-        return new(true, $"Procurei {what.Trim()} no YouTube. É só escolher.");
+        await VisitAsync(PageRules.PlayerSearch(what), ct);
+        return new(true, $"Abri {what.Trim()} no Spotify. É só dar o play.");
     }
 
     private CompanionReply MakeFolder(ComputerOrder order)

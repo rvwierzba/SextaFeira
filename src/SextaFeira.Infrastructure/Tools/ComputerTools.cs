@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text.Json;
 using SextaFeira.Application.Agent;
+using SextaFeira.Application.Agent.Pages;
 using SextaFeira.Domain.Agent;
 using SextaFeira.Infrastructure.Mcp;
 
@@ -11,7 +12,7 @@ namespace SextaFeira.Infrastructure.Tools;
 /// programas e pastas, música, criar pastas, documentos e imagens. São escolhidas pelo código, a partir da fala: o modelo não as vê,
 /// então um texto lido na internet não consegue usá-las.
 /// </summary>
-public sealed class ComputerTools(IComputerBridge bridge, ConnectionService connections, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
+public sealed class ComputerTools(IComputerBridge bridge, ConnectionService connections, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
 {
     private const string Source = "computer";
     private IReadOnlyList<ITool>? _tools;
@@ -31,17 +32,16 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
         yield return new FunctionTool(Source, "play_music", PhoneTools.PlayHelp, PhoneTools.PlayArgs, async (a, c, ct) =>
         {
             var query = a.Required("query");
-            if (await spotify.PlayAsync(query, ct) is { Handled: true } played) return played.Text;
-            return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Music, query), ct);
+            if (bridge.RefuseComputer(c.CompanionKey) is not { } refused) return await Order(c, new(ComputerActions.Music, query), ct);
+            if (c.Show == null) return refused;
+            c.Show(PageRules.PlayerSearch(query), "Spotify");
+            return PhoneTools.Found(query);
         }) { AnswersDirectly = true, Hidden = true, ForCapable = true };
 
-        // O Spotify conectado obedece de qualquer aparelho; sem ele, só o ajudante mexe na música do computador.
-        yield return new FunctionTool(Source, "media_control", PhoneTools.MediaHelp, PhoneTools.MediaArgs, async (a, c, ct) =>
-        {
-            var (action, steps) = (a.Required("action"), a.Int("steps") ?? 0);
-            if (await spotify.DoAsync(action, steps * 2, ct)) return "Pronto.";
-            return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Media, action, Steps: steps), ct);
-        }) { AnswersDirectly = true, Hidden = true, ForCapable = true };
+        // As teclas de música do computador, que valem para qualquer tocador. O Spotify proíbe assistente que use a API dele por voz.
+        yield return new FunctionTool(Source, "media_control", PhoneTools.MediaHelp, PhoneTools.MediaArgs, 
+            (a, c, ct) => Order(c, new(ComputerActions.Media, a.Required("action"), Steps: a.Int("steps") ?? 0), ct))
+            { AnswersDirectly = true, Hidden = true, ForCapable = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey) };
         yield return Hidden("make_folder", "Cria uma pasta.", ["name", "place"], (a, c, ct) => Order(c, new(ComputerActions.Folder, a.Required("name"), a.Str("place") ?? ""), ct));
         yield return Hidden("list_skills", "Diz quais skills a pessoa instalou.", [], (_, c, ct) => Order(c, new(ComputerActions.Skills), ct));
 

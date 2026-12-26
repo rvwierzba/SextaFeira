@@ -15,6 +15,6 @@ public sealed class PlayerController(SpotifyPlayer spotify) : ControllerBase
 
     [HttpPost]
     public async Task<IActionResult> Do([FromBody] Order order, CancellationToken ct) =>
-        order.Action is not ("play" or "pause" or "next" or "previous" or "volume") ? BadRequest(new { error = "Comando desconhecido." })
+        order.Action is not ("play" or "pause" or "next" or "previous" or "volume" or "seek") ? BadRequest(new { error = "Comando desconhecido." })
         : await spotify.DoAsync(order.Action, order.Amount ?? 0, ct) ? Ok(new { ok = true }) : BadRequest(new { error = "O Spotify não respondeu. Abra ele em algum aparelho e tente de novo." });
 }

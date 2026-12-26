@@ -7,7 +7,7 @@ Cada etapa só fecha com testes automáticos, teste real por voz, documentação
 | 0 | Trocar o modelo pela tela e por voz | pronta |
 | 1 | Base segura: rodar no Windows, confirmação obrigatória, conexões por voz | pronta; falta o login com as contas reais |
 | 2 | Memória que aprende e localização | proposta |
-| 3 | Spotify | pronta; falta o login com a conta real |
+| 3 | Spotify | pronta, pelo player web; falta testar com a conta real |
 | 4 | Gmail | leitura pronta; faltam rascunho e envio |
 | 5 | Autoprogramação | pronta |
 | 5b | Computador por voz: sites, programas, pastas, documentos e imagens | pronta; falta testar em macOS |
@@ -39,7 +39,7 @@ Ver `Approval`, `ServiceCatalog` e `-FromDocker` em ARCHITECTURE.md e no README.
 
 ## Etapa 3: Spotify
 
-Pronto: tocar música, artista ou playlist pela conta (Premium), e pausar, pular e volume pelas teclas de mídia do computador. Falta: fila, "gostei" e escolher o aparelho.
+Pronto: a busca abre no player web, dentro da janela dela, e o miniplayer controla no toque. A API do Spotify por voz saiu, porque a política dele proíbe. Não retomar sem autorização por escrito do Spotify.
 
 ## Etapa 4: Gmail
 

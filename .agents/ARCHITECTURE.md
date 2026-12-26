@@ -77,7 +77,10 @@ O mesmo cérebro nas duas versões; só muda o navegador (`IPageShell`).
 - **Web:** `PageBrowser`, no ajudante, comanda o Edge ou o Chrome por CDP. A imagem vai por `pageFrame` (até 12 por segundo, e a próxima só depois da entrega); mouse e teclado voltam por `PageInput`. Um iframe não serve: de 14 sites populares, 10 recusam.
 - O navegador é comum, com perfil próprio em `data/ajudante/navegador` e a janela fora da tela. No modo sem janela (`--headless`), o Google pedia captcha e o Mercado Livre vinha em branco.
 - Se o Google desconfiar da rede, a mesma busca vai para o DuckDuckGo (`PageRules.Instead`).
-- `PageRules.Personal` lista o que continua abrindo no navegador da pessoa. O Google também recusa login dentro de WebView.
+- **Spotify:** `play_music` abre `PageRules.PlayerSearch` na janela, com a conta da pessoa. `PageRules.Player` é a exceção de `Outside`, e o `PageDriver` recusa ali qualquer ordem de clicar, escrever ou ler. `SpotifyPlayer` (API) atende só os botões do miniplayer; nenhuma ferramenta o recebe, por causa da política do Spotify.
+  - Web: `PageBrowser.ShowAsync` traz a janela de verdade para a tela durante o login. Pausa e próxima são teclas de mídia do Windows.
+  - Android: o WebView recebe só `PROTECTED_MEDIA_ID`, só de `open.spotify.com`. Ele ignora teclas de mídia, então `PageWebView.Hold` pede o foco de áudio para pausar e devolve para continuar. `MusicKeeper` mantém o som fora do aplicativo.
+- `PageRules.Outside` lista o que continua abrindo no navegador da pessoa. O Google também recusa login dentro de WebView.
 - `ConversationGate` aceita sem o nome dela o que `PageTalk` reconhece.
 
 ## Protocolo SignalR (`/hubs/assistant`)

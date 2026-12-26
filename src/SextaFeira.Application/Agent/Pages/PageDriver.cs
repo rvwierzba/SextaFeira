@@ -24,6 +24,7 @@ public sealed class PageDriver(IPageShell shell)
         if (!shell.View.Open) return new(false, "Não há nenhuma página aberta.");
         if (order.Action is PageActions.Wide or PageActions.Narrow) { shell.Resize(order.Action == PageActions.Wide); return new(true); }
         if (order.Action == PageActions.Back) return await shell.BackAsync(ct) ? new(true) : new(false, "Esta é a primeira página.");
+        if (PageRules.Player(shell.View.Url)) return new(false, "No Spotify quem toca nos botões é você. Por voz, eu abro a busca, pauso e mudo o volume.");
         if (order.Text.Length > 2000 || order.Value.Length > 200) return new(false, "Isso é grande demais para a página.");
         try
         {
@@ -67,6 +68,21 @@ public static class PageRules
     /// </summary>
     public static bool Personal(string url) => Address(url) is not { } u || Hosts.Any(h => u.Host == h || u.Host.EndsWith("." + h, StringComparison.Ordinal))
         || u.Query.Contains("token", StringComparison.OrdinalIgnoreCase) || u.Query.Contains("session", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// O player web do Spotify e o login dele: abrem na janela, com a conta da pessoa. As regras do Spotify não deixam programa
+    /// operar o player nem mandar o conteúdo para um modelo, então nenhuma ordem de clicar, escrever ou ler vale ali.
+    /// </summary>
+    public static bool Player(string url) => Address(url) is { Host: "open.spotify.com" or "accounts.spotify.com" };
+
+    /// <summary>A tela de entrar na conta do Spotify.</summary>
+    public static bool Login(string url) => Address(url) is { Host: "accounts.spotify.com" };
+
+    /// <summary>A busca pronta no player. Tocar é um toque da pessoa.</summary>
+    public static string PlayerSearch(string query) => "https://open.spotify.com/search/" + Uri.EscapeDataString(query.Trim());
+
+    /// <summary>Abre no navegador da pessoa, fora da janela dela.</summary>
+    public static bool Outside(string url) => Personal(url) && !Player(url);
 
     /// <summary>
     /// O Google desconfiou da rede e pediu para provar que não é robô. A mesma busca vai para outro buscador, em vez de deixar a

@@ -152,7 +152,7 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 | Serviço | O que ela faz | Permissão pedida |
 |---|---|---|
 | Google | lê o Gmail, vê e marca na Agenda, acha, lê e guarda arquivos no Drive e no Google Docs | Gmail e Drive só leitura, mais os arquivos que ela mesma criar; eventos da Agenda |
-| Spotify | toca o que você pedir, pausa, troca de música e muda o volume, por voz ou no miniplayer | ver e controlar a reprodução |
+| Spotify | miniplayer com capa, andamento, pausa, troca de música e volume, no toque. Por voz, veja [Música](#música) | ver e controlar a reprodução |
 | LinkedIn | publica no seu perfil, sempre com o seu "sim" | publicar; o LinkedIn não libera ler mensagens nem o feed |
 | Notion | busca, lê e cria páginas | definida pelo Notion |
 | GitHub | vê repositórios, issues e pull requests; no celular, leva os [pedidos de mudança no código dela](#pedir-do-celular) | a do token que você criar |
@@ -167,7 +167,7 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 | Spotify | o dono do registro precisa ser Premium; até 5 pessoas além dele ([regras](https://developer.spotify.com/documentation/web-api/concepts/access-tiers)); novo login a cada 180 dias ([regras](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)) |
 | LinkedIn | novo login a cada 60 dias ([regras](https://learn.microsoft.com/en-us/linkedin/shared/authentication/authorization-code-flow)) |
 
-**Sem conectar também funciona, em parte:** ela abre a busca no Spotify ou no YouTube, e abre o LinkedIn com o texto pronto para você publicar.
+**Sem conectar também funciona, em parte:** a [música](#música) toca pelo player web do Spotify, e ela abre o LinkedIn com o texto pronto para você publicar.
 
 O login precisa ser feito no computador onde ela roda. As chaves ficam cifradas em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
 
@@ -223,7 +223,7 @@ Edite em **Configurações → Serviços** (ou `data/mcp.json`). O formato é o 
 | `set_timer`, `set_reminder`, `list_reminders`, `cancel_reminder` | timers e lembretes; ela avisa em voz alta na hora, mesmo depois de reiniciar |
 | `manage_list` | listas de compras, tarefas etc. |
 | `system_status` | bateria, memória e disco |
-| `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante; música e volume vão direto pelo Spotify conectado, e no aplicativo quem faz é o próprio celular |
+| `open_on_computer`, `make_folder`, `play_music`, `media_control`, `list_skills` | sites, programas, pastas, música e volume, pelo ajudante; no aplicativo, quem faz é o próprio celular |
 | `page_do`, `page_confirm`, `pagina__ler`, `page_summary` | operam a [janela de navegador](#janela-de-navegador), só com uma página aberta |
 | `create_document`, `create_image` | pesquisa e escreve um arquivo, ou gera uma imagem, pelo ajudante |
 | `linkedin_post` | publica no LinkedIn, com o seu "sim" |
@@ -296,6 +296,17 @@ A mudança é feita direto na pasta do projeto. Desfazer devolve só o que o pro
 | "só mexo no computador" ou "só mudo o código a pedido de um aparelho liberado" | `./ajudante.ps1 -Parear` e use o navegador que abrir |
 | "Nenhum programador está pronto" | use os botões que aparecem na tela para entrar na conta |
 | ela roda em outro computador | `./ajudante.ps1 -Servidor https://IP:5001`; "aplicar" só funciona onde está o Docker dela |
+
+## Música
+
+Diga "toca Legião Urbana". A busca abre no player web do Spotify, dentro da janela dela, e você toca no play. Funciona com a sua assinatura.
+
+- **Na primeira vez, entre na sua conta** pela própria janela. No computador, uma janela do navegador aparece só para isso, e some depois. No celular, use e-mail ou telefone: o Google não deixa entrar com a conta dele dentro de aplicativos.
+- **Por voz:** "pausa a música", "continua" e volume. "Próxima" funciona no computador; na janela do celular, é no toque.
+- **Fora do aplicativo:** a música continua com a tela apagada, com um aviso que tem o botão de parar.
+- **Sem o ajudante, na web,** a busca abre em outra aba do seu navegador.
+
+**Por que o play é seu:** a [política do Spotify](https://developer.spotify.com/policy), em vigor em 7 de janeiro de 2027, proíbe assistentes que controlem o Spotify por voz. Por isso ela não usa a API dele por voz, não clica nos botões do player e não lê a página dele. "Pausa" usa a tecla de música do computador ou o foco de áudio do celular, que valem para qualquer tocador.
 
 ## Janela de navegador
 

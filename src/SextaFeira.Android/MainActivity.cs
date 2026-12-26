@@ -55,8 +55,25 @@ public sealed class MainActivity : Activity, IPhone
         _ = Task.Run(async () => await (await _session).StartAsync());
     }
 
-    protected override void OnResume() { base.OnResume(); _web?.OnResume(); _window.Resume(); _ = Task.Run(async () => (await _session).Resumed()); }
-    protected override void OnPause() { _web?.OnPause(); _window.Pause(); base.OnPause(); }
+    protected override void OnResume() { base.OnResume(); _web?.OnResume(); if (_away) { _away = false; StopService(new Intent(this, typeof(MusicKeeper))); } _window.Resume(); _ = Task.Run(async () => (await _session).Resumed()); }
+    protected override void OnPause() { _web?.OnPause(); if (!KeepMusic()) _window.Pause(); base.OnPause(); }
+
+    /// <summary>Para o botão de parar aparecer com a tela apagada. Sem a permissão, a música toca do mesmo jeito.</summary>
+    public void AskNotice()
+    {
+        if (OperatingSystem.IsAndroidVersionAtLeast(33) && CheckSelfPermission(global::Android.Manifest.Permission.PostNotifications) != Permission.Granted) RequestPermissions([global::Android.Manifest.Permission.PostNotifications], AskDevice + 1);
+    }
+
+    private bool _away; // fora do aplicativo, com a música da janela tocando
+
+    private bool KeepMusic()
+    {
+        if (IsFinishing || !_window.HasPlayer || _window.Held || !Audio.IsMusicActive) return false;
+        MusicKeeper.Stopped = () => RunOnUiThread(_window.Hold);
+        try { StartForegroundService(new Intent(this, typeof(MusicKeeper))); }
+        catch (Java.Lang.IllegalStateException) { return false; } // o Android não deixou: a música para, como antes
+        return _away = true;
+    }
 
     /// <summary>O voltar do celular fecha o painel aberto; sem painel, volta a página e, na primeira, fecha a janela.</summary>
 #pragma warning disable CS0672, CA1422 // a forma nova pede o Android 13
@@ -85,6 +102,8 @@ public sealed class MainActivity : Activity, IPhone
     {
         UnregisterReceiver(_installAnswer);
         if (_session.IsCompletedSuccessfully) _session.Result.Dispose(); // o modelo ocupa mais de 1 GB: não fica para trás
+        MusicKeeper.Stopped = null;
+        if (_away) StopService(new Intent(this, typeof(MusicKeeper)));
         _window.Close();
         _web?.Destroy();
         base.OnDestroy();
@@ -306,11 +325,20 @@ public sealed class MainActivity : Activity, IPhone
 
     private global::Android.Media.AudioManager Audio => (global::Android.Media.AudioManager)GetSystemService(AudioService)!;
 
-    public void MediaKey(string action)
+    public bool MediaKey(string action)
     {
+        // O navegador do Android não atende às teclas de música: a janela inteira é que pausa e volta.
+        if (_window.HasPlayer && (Audio.IsMusicActive || _window.Held))
+        {
+            if (action is not ("play" or "pause" or "play_pause")) return false;
+            var hold = action == "play_pause" ? !_window.Held : action == "pause";
+            RunOnUiThread(hold ? _window.Hold : _window.Release);
+            return true;
+        }
         var key = action switch { "next" => Keycode.MediaNext, "previous" => Keycode.MediaPrevious, "play" => Keycode.MediaPlay, "pause" => Keycode.MediaPause, _ => Keycode.MediaPlayPause };
         Audio.DispatchMediaKeyEvent(new KeyEvent(KeyEventActions.Down, key));
         Audio.DispatchMediaKeyEvent(new KeyEvent(KeyEventActions.Up, key));
+        return true;
     }
 
     public int Volume(int? set = null)
@@ -318,14 +346,6 @@ public sealed class MainActivity : Activity, IPhone
         var max = Audio.GetStreamMaxVolume(global::Android.Media.Stream.Music);
         if (set is { } level) Audio.SetStreamVolume(global::Android.Media.Stream.Music, (int)Math.Round(level / 100.0 * max), 0);
         return (int)Math.Round(100.0 * Audio.GetStreamVolume(global::Android.Media.Stream.Music) / max);
-    }
-
-    public bool PlayInSpotify(string query)
-    {
-        var play = new Intent(global::Android.Provider.MediaStore.IntentActionMediaPlayFromSearch).SetPackage("com.spotify.music").PutExtra(SearchManager.Query, query).PutExtra(global::Android.Provider.MediaStore.ExtraMediaFocus, "vnd.android.cursor.item/*");
-        if (play.ResolveActivity(PackageManager!) == null) return false;
-        RunOnUiThread(() => StartActivity(play));
-        return true;
     }
 
     // ── Atualização ───────────────────────────────────────────

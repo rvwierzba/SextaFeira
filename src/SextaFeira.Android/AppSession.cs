@@ -463,8 +463,8 @@ public sealed class AppSession : IScreens, IDisposable
                 return await _brain.Services.ConnectAsync(id, JsonSerializer.Deserialize<Dictionary<string, string?>>(body.Length > 0 ? body : "{}")!) is { } wrong ? Answer(false, wrong) : Answer(true, "");
             case ("GET", "/api/player"): return new { status = 200, body = new { connected = _brain.Spotify.Connected, now = await _brain.Spotify.NowAsync(_life.Token) is { } now ? now with { Volume = now.Volume ?? _phone.Volume() } : null } };
             case ("POST", "/api/player"):
-                if (Field("action") is not ("play" or "pause" or "next" or "previous" or "volume")) return Answer(false, "Comando desconhecido.");
-                await _brain.Phone.ControlAsync(Field("action")!, Number("amount"), _life.Token);
+                if (Field("action") is not ("play" or "pause" or "next" or "previous" or "volume" or "seek")) return Answer(false, "Comando desconhecido.");
+                if (!await _brain.Spotify.DoAsync(Field("action")!, Number("amount"), _life.Token) && Field("action") != "seek") _brain.Phone.Control(Field("action")!, Number("amount"));
                 return Answer(true, "");
             default: return new { status = 404, body = new { error = "Isto ainda não existe no aplicativo." } };
         }

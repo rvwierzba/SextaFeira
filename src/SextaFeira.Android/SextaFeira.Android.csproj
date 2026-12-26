@@ -14,8 +14,8 @@
     <RootNamespace>SextaFeira.Android</RootNamespace>
     <ApplicationId>br.com.sextafeira.app</ApplicationId>
     <ApplicationTitle>Sexta-feira</ApplicationTitle>
-    <ApplicationVersion>1100</ApplicationVersion>
-    <ApplicationDisplayVersion>0.11.0</ApplicationDisplayVersion>
+    <ApplicationVersion>1200</ApplicationVersion>
+    <ApplicationDisplayVersion>0.12.0</ApplicationDisplayVersion>
     <AndroidPackageFormat>apk</AndroidPackageFormat>
     <!-- Mudar a versão aqui e enviar para a main publica o aplicativo (.github/workflows/publicar-app.yml). ApplicationVersion precisa crescer junto: 0.2.0 = 200, 1.4.12 = 10412. -->
     <!-- As ferramentas leem JSON por reflexão. Cortar código sem uso economizaria uns megas, mas quebraria isso em silêncio. -->
