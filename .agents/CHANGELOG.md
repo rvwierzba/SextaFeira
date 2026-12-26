@@ -1,5 +1,16 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.9.1] - 2026-12-26
+
+**E-mail e agenda**
+- Na web, "tem e-mail novo?" e "o que eu tenho amanhã?" são respondidos pelo código, como no celular, sem acordar o modelo local, que levava mais de 25 s. Ele só entra quando é preciso entender o texto: "resume", "o que ela quer?", "remarca".
+- Depois de um e-mail, a conversa na web volta para o Gemma, que não recebe o que foi lido nem o que foi dito sobre isso. Antes, ficava no modelo local até a conversa seguinte.
+- Com muitos e-mails, o resultado chegava cortado e ela podia ler dados crus em voz alta. Corrigido nos dois.
+- "Lê os meus últimos e-mails" conta a lista, em vez de abrir um só. Dois pedidos na mesma fala, como e-mail e agenda, são contados juntos.
+- Compromisso marcado é confirmado na hora: "Pronto. Hoje, às 15:00: Dentista."
+
+**Falta testar:** com o Gmail e a agenda de verdade. Os testes usam e-mails inventados.
+
 ## [Android 0.9.0] - 2026-12-26
 
 **Reconhecimento de voz**

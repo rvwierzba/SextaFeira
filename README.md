@@ -115,7 +115,7 @@ O modo padrão é **Automático**: tenta Groq, depois o Gemma do Google, depois 
 
 **Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Os modelos Gemini também aparecem na lista, mas a cota grátis é menor (20 pedidos por dia no 3.8 Flash, medido em 21/12/2026). Serviços pagos só são escolhidos nas configurações.
 
-**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. Na web, o áudio fica no computador. No aplicativo, o som das falas vai para o reconhecimento do Google, a não ser que você toque em **Ouvir só no celular**. Os limites gratuitos mudam; confira na página de cada serviço. Quando a conversa traz algo dos serviços conectados, como um e-mail ou a agenda, quem responde é o modelo local, e isso não vai para o Google. Vale até a conversa seguinte. No aplicativo, sem um modelo bom o bastante para ler, o próprio código conta os e-mails e compromissos, e a nuvem recebe a conversa sem eles.
+**O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. Na web, o áudio fica no computador. No aplicativo, o som das falas vai para o reconhecimento do Google, a não ser que você toque em **Ouvir só no celular**. Os limites gratuitos mudam; confira na página de cada serviço. E-mails, agenda e o resto dos serviços conectados não vão para o Google: o próprio código conta o que achou, na hora, e a nuvem recebe a conversa sem essa parte. Na web, pedidos que exigem entender o texto ("resume", "o que ela quer?", "remarca") ficam com o modelo local, que demora mais.
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
 
@@ -165,7 +165,7 @@ Clique em **SERVIÇOS**, no topo, ou diga "conecta o Spotify". Você clica em **
 
 O login precisa ser feito no computador onde ela roda. As chaves ficam cifradas em `data/connections.json` e `data/mcp-tokens`, e não passam pelo modelo de IA. **Nunca dite chaves nem senhas.**
 
-O que você lê por ela (e-mails, agenda) não vai para o Gemma do Google: quem responde é o modelo local. Com Groq, Claude ou ChatGPT, vai para o modelo em uso.
+O que você lê por ela (e-mails, agenda) não vai para o Gemma do Google: quem conta é o código e, na web, quem resume ou explica é o modelo local. Com Groq, Claude ou ChatGPT, vai para o modelo em uso.
 
 **Textos de outras pessoas** (e-mail, página, busca) podem trazer ordens escondidas. Depois de ler um, qualquer ação na mesma fala pede o seu "sim". Detalhes em [.agents/SECURITY.md](.agents/SECURITY.md).
 

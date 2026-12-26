@@ -6,8 +6,8 @@ using SextaFeira.Domain.Agent;
 namespace SextaFeira.Application.Agent;
 
 /// <summary>
-/// Conta o que veio do Gmail e dos outros serviços quando não há, no aparelho, um modelo que saiba ler. O Gemma do Google não
-/// pode ver isso, e o modelo do celular é pequeno demais: quem conta é o código, na hora e sem inventar.
+/// Conta o que veio do Gmail e dos outros serviços, que o Gemma do Google não pode ver. O modelo do celular é pequeno demais e o
+/// do computador leva meio minuto para acordar: quem conta é o código, na hora e sem inventar.
 /// </summary>
 public static partial class PrivateTalk
 {
@@ -20,7 +20,8 @@ public static partial class PrivateTalk
         if (ExternalContent.IsError(output)) return "O serviço não respondeu direito. Tenta de novo daqui a pouco.";
         JsonElement json;
         try { json = JsonSerializer.Deserialize<JsonElement>(output); }
-        catch (JsonException) { return Read(output); }
+        catch (JsonException) { return output.TrimStart() is ['{' or '[', ..] ? "Achei, mas não consegui ler direito. Tenta pedir de outro jeito." : Read(output); }
+        if (!Looking().IsMatch(tool)) return Done(json);
         if (List(json, "threads") is { } threads) return Mails(threads);
         if (List(json, "messages") is { Count: > 0 } messages) return Mail(messages[^1]);
         var events = List(json, "events") ?? (tool.StartsWith("agenda__", StringComparison.Ordinal) ? List(json, "items") : null);
@@ -30,6 +31,36 @@ public static partial class PrivateTalk
         if (items == null) return json.ValueKind == JsonValueKind.Object && Name(json) is { } one ? $"Achei: {one}." : "Feito.";
         var names = items.Select(Name).OfType<string>().ToList();
         return names.Count == 0 ? "Não achei nada." : $"Achei {(names.Count == 1 ? "um" : names.Count.ToString(Br))}. {string.Join(". ", names.Take(Listed))}.{(names.Count > Listed ? " E tem mais." : "")}";
+    }
+
+    // "gmail__search_threads" consulta; "agenda__create_event" muda alguma coisa.
+    [GeneratedRegex("(^|_)(list|get|search|read|find|fetch|query|suggest|show)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)] private static partial Regex Looking();
+
+    private static string Done(JsonElement json) =>
+        Name(json) is { } name ? $"Pronto. {(json.TryGetProperty("start", out _) || json.TryGetProperty("startTime", out _) ? When(json) + ": " : "")}{name.TrimEnd('.', ' ')}." : "Pronto.";
+
+    // ── Quando o código basta ────────────────────────────────
+
+    [GeneratedRegex(@"\b(resum\w*|explic\w*|traduz\w*|analis\w*|compar\w*|respond\w*|important\w*|urgent\w*|por ?que|quanto (e|custa|foi|deu|devo|ficou)|livre|disponivel|conflit\w*|muda|mudar|mude|remarc\w*|desmarc\w*|cancel\w*|adi[ae]\w*|apag\w*|exclu\w*|remov\w*|transfer\w*|sobre o que|se trata|(o que|que) (ele|ela|eles|elas|voce acha)|devo|preciso|qual (deles|delas))\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Thinking();
+    [GeneratedRegex(@"\b(ele|ela|eles|elas|dele|dela|nele|nela|isso|disso|nisso|esse|essa|desse|dessa|nesse|nessa|este|deste|aquele|aquela)\b", RegexOptions.CultureInvariant)]
+    private static partial Regex Pointing();
+    private static readonly HashSet<string> Common = ["sobre", "agora", "quero", "queria", "favor", "amanha", "ontem", "semana", "tarde", "noite", "email", "emails", "mails", "gmail", "agenda", "muito", "minha", "minhas", "nossa", "quando", "quanto", "quais", "ainda", "outra", "outro", "depois", "antes", "estou", "tenho", "fazer", "falar", "conta", "mostra", "coisa", "sexta", "feira", "horas", "tempo", "assim", "tambem", "porque", "voces", "gente", "messages", "sender", "subject", "snippet", "threads", "events", "start", "summary"];
+
+    /// <summary>O pedido exige entender o que foi lido (resumir, explicar, remarcar), e não só contar.</summary>
+    public static bool Thinks(string said) => Thinking().IsMatch(WakeWord.Normalize(said));
+
+    /// <summary>A fala é sobre algo particular que apareceu há pouco: "o que ela quer?", "quanto deu a fatura?".</summary>
+    public static bool Refers(string said, IReadOnlyList<AgentMessage> before, Func<string?, bool> isPrivate)
+    {
+        var turns = new List<List<AgentMessage>>();
+        foreach (var m in before) { if (m.Role == Roles.User) turns.Add([]); if (turns.Count > 0) turns[^1].Add(m); }
+        var hidden = turns.TakeLast(3).Select(t => t[0].Private || t.Any(m => m.Role == Roles.Tool && isPrivate(m.ToolName)) ? t : null).ToList();
+        if (hidden.All(t => t == null)) return false;
+        var text = WakeWord.Normalize(said);
+        if (hidden[^1] != null && (Thinks(said) || Pointing().IsMatch(text))) return true;
+        var known = hidden.OfType<List<AgentMessage>>().SelectMany(t => t.Skip(1)).SelectMany(m => WakeWord.Normalize(m.Content).Split(' ')).ToHashSet();
+        return text.Split(' ').Any(w => w.Length >= 5 && !Common.Contains(w) && known.Contains(w));
     }
 
     private static string Mails(List<JsonElement> threads)
@@ -114,14 +145,14 @@ public static partial class PrivateTalk
     {
         var clean = new List<AgentMessage>();
         var hidden = false;
-        var any = history.Any(m => m.Role == Roles.Tool && isPrivate(m.ToolName) || ExternalContent.IsIn(m.Note));
-        if (!any) return history;
+        // O resumo é do modelo daqui, que vê tudo: não vai nunca.
+        if (!history.Any(m => m.Private || m.Role == Roles.Tool && isPrivate(m.ToolName) || ExternalContent.IsIn(m.Note) || m.Role == Roles.User && Summary().IsMatch(m.Content))) return history;
         for (var i = 0; i < history.Count; i++)
         {
             var m = history[i];
             if (m.Role == Roles.User)
             {
-                hidden = false;
+                hidden = m.Private;
                 clean.Add(m with { Note = ExternalContent.IsIn(m.Note) ? null : m.Note, Content = Summary().Replace(m.Content, "") });
                 for (var k = i + 1; k < history.Count && history[k].Role != Roles.User; k++) hidden |= history[k].Role == Roles.Tool && isPrivate(history[k].ToolName);
                 hidden |= ExternalContent.IsIn(m.Note);

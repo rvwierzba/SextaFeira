@@ -39,6 +39,10 @@ public sealed record AgentMessage(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? Note { get; init; }
 
+    /// <summary>Numa fala da pessoa: a resposta veio de quem viu e-mail, agenda ou outro serviço, e não pode ir para o Gemma do Google.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Private { get; init; }
+
     public static AgentMessage User(string text) => new(Roles.User, text);
     public static AgentMessage Assistant(string text, IReadOnlyList<ToolCall>? calls = null) => new(Roles.Assistant, text, calls);
     public static AgentMessage ToolResult(ToolCall call, string output) => new(Roles.Tool, output, null, call.Id, call.Name);

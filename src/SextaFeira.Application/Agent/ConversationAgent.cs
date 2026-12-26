@@ -87,7 +87,9 @@ public sealed partial class ConversationAgent
         var approved = pending != null && (pending.Request.Choice == null ? Approval.IsYes(userText) : picked != null);
         if (pending is { Offered: true } && !approved) _pending = pending = null;
         if (approved) addressed = true;
+        HideOld(conversation, mark);
         conversation.Add(AgentMessage.User(userText));
+        var whole = new Dictionary<string, string>(); // o que os serviços devolveram, inteiro: cortado, o código não consegue ler
         // As últimas falas juntas: "me lembra às 8", "que dia?", "quinta".
         context = context with { UserText = string.Join(' ', conversation.All().Where(m => m.Role == Roles.User).TakeLast(3).Select(m => m.Content)) };
         var pages = new Queue<AgentShow>(); // o que as ferramentas pediram para abrir na tela
@@ -143,6 +145,18 @@ public sealed partial class ConversationAgent
                 var ms = Math.Round(total.Elapsed.TotalMilliseconds, 0);
                 while (pages.TryDequeue(out var page)) yield return page;
                 yield return new AgentTurnCompleted(result.Output, "codigo", "resposta direta", ms, ms);
+                yield break;
+            }
+            // Marcou ou mudou um compromisso: o código confirma. O Gemma não pode ver o resultado, e acordar outro modelo só para dizer "pronto" demora.
+            if (_router.ResolveActive().MayStudyContent && SourceOf(name).Length > 0)
+            {
+                var done = PrivateTalk.Tell(name, _uncut);
+                conversation.Hide(mark);
+                conversation.Add(AgentMessage.Assistant(done));
+                yield return new AgentTextDelta(done);
+                yield return new AgentSentence(SpeechText.Clean(done));
+                var doneMs = Math.Round(total.Elapsed.TotalMilliseconds, 0);
+                yield return new AgentTurnCompleted(done, "codigo", "resposta direta", doneMs, doneMs);
                 yield break;
             }
             var seen = _router.ResolveActive().IsLocal ? LimitForLocal(result.Output) : result.Output;
@@ -222,6 +236,7 @@ public sealed partial class ConversationAgent
                 var isEmpty = ok && empty != null && FirstId(output, "") == null && output.Length < 200;
                 var seen = _router.ResolveActive().IsLocal ? LimitForLocal(output) : output;
                 var rule = HouseRules.For(_rules, call.Name);
+                Keep(call);
                 conversation.Add(AgentMessage.Assistant("", [call]));
                 conversation.Add(AgentMessage.ToolResult(call, (quickTool.ReturnsExternalContent ? ExternalContent.Wrap(seen) + (ok && !isEmpty && empty != null && quick.Open == null && rule.Length == 0 ? Found : "") : seen) + rule));
                 empty = null; // só a busca pode voltar vazia; o texto aberto depois não tem id
@@ -259,9 +274,13 @@ public sealed partial class ConversationAgent
         var chatty = pending == null && !foreign && !conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool) && (chatNote != null || IsChat(route, userText, every, conversation.All().Take(mark).ToList()));
         var engines = new Queue<IChatEngine>(_router.ResolveChain());
         var engine = engines.Dequeue();
-        // Sem um modelo daqui que saiba ler, o código conta o que é particular, e a nuvem segue com a conversa sem essa parte.
+        // O código conta o que é particular, e a nuvem segue com a conversa sem essa parte. O modelo daqui, se souber ler, só entra
+        // quando é preciso entender ("resume", "o que ela quer?"): ele leva meio minuto para acordar.
         var localReads = _router.Local.IsConfigured && !ModelProfile.For(_router.Local.CurrentModel).Compact;
-        if (localReads && engine.MayStudyContent && HasPrivate(conversation)) (engine, engines) = (_router.Local, new());
+        var refers = localReads && PrivateTalk.Refers(userText, conversation.All().Take(mark).ToList(), IsPrivate);
+        var thinks = localReads && (foreign || PrivateTalk.Thinks(userText)); // o código só conta em português
+        bool NeedsLocal() => conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool && IsPrivate(m.ToolName) || ExternalContent.IsIn(m.Note)) ? thinks : refers;
+        if (engine.MayStudyContent && NeedsLocal()) (engine, engines) = (_router.Local, new());
         IReadOnlyList<ITool> Offered(IChatEngine who) => who.IsLocal ? every : ToolSelector.Lean(every, conversation.All(), suspicion, chat: chatty);
         var tools = Offered(engine);
         var (compact, systemPrompt) = Speaks(engine); // cada modelo tem as suas instruções
@@ -302,12 +321,14 @@ public sealed partial class ConversationAgent
 
         for (var round = 0; round <= MaxToolRounds; round++)
         {
-            // Leu um e-mail agora: daqui em diante, quem conta é o modelo local.
-            if (localReads && engine.MayStudyContent && HasPrivate(conversation)) Use(_router.Local);
-            else if (!localReads && conversation.All() is [.., { Role: Roles.Tool } found] && SourceOf(found.ToolName).Length > 0 && !toldPrivate)
+            if (engine.MayStudyContent && NeedsLocal()) Use(_router.Local);
+            else if ((!localReads || engine.MayStudyContent) && conversation.All() is [.., { Role: Roles.Tool } found] && SourceOf(found.ToolName).Length > 0 && !toldPrivate)
             {
                 toldPrivate = true;
-                var raw = ExternalContent.Unwrap(found.Content);
+                string Raw(AgentMessage m) => m.ToolCallId != null && whole.TryGetValue(m.ToolCallId, out var full) ? full : ExternalContent.Unwrap(m.Content);
+                // "Tem e-mail, e o que eu tenho hoje?": duas consultas na mesma rodada, as duas contadas.
+                var others = conversation.All().Skip(mark).Reverse().Skip(1).TakeWhile(m => m.Role == Roles.Tool && SourceOf(m.ToolName).Length > 0).Reverse().Select(m => PrivateTalk.Tell(m.ToolName!, Raw(m))).ToList();
+                var raw = Raw(found);
                 if (found.ToolName == "gmail__search_threads" && AsksToRead(found.ToolName, userText) && FirstId(raw, userText) is { } mail && tools.FirstOrDefault(t => t.Spec.Name == "gmail__get_thread") is { } open)
                 {
                     var call = new ToolCall($"quick_{Guid.NewGuid():N}"[..20], open.Spec.Name, JsonSerializer.Serialize(new { threadId = mail }));
@@ -317,15 +338,22 @@ public sealed partial class ConversationAgent
                     yield return new AgentToolFinished(call.Name, opened, Preview(text), opening.Elapsed.TotalMilliseconds);
                     conversation.Add(AgentMessage.Assistant("", [call]));
                     conversation.Add(AgentMessage.ToolResult(call, ExternalContent.Wrap(text)));
-                    (found, raw) = (found with { ToolName = call.Name }, text);
+                    (found, raw) = (found with { ToolName = call.Name }, _uncut);
                 }
-                var told = PrivateTalk.Tell(found.ToolName!, raw);
+                var told = string.Join(' ', others.Append(PrivateTalk.Tell(found.ToolName!, raw)).Distinct());
                 conversation.Add(AgentMessage.Assistant(told));
                 spokenText.Append(told);
                 yield return new AgentTextDelta(told);
                 yield return new AgentSentence(SpeechText.Clean(told));
                 answeredBy = "resposta direta";
                 break;
+            }
+            // Quem vai responder vê a conversa inteira: o que disser também não pode ir depois para o Gemma.
+            if (!engine.MayStudyContent && conversation.All().Any(m => m.Private || SourceOf(m.ToolName).Length > 0 || ExternalContent.IsIn(m.Note))) conversation.Hide(mark);
+            if (engine.IsLocal && !waitSaid && _router.ResolveActive().MayStudyContent && NeedsLocal() && !await engine.IsLoadedAsync(ct))
+            {
+                waitSaid = true;
+                yield return new AgentSentence("Deixa eu ler isso com calma, só um instante.");
             }
             var chatting = casual && engine.IsLocal;
             var profile = ModelProfile.For(engine.CurrentModel);
@@ -601,6 +629,7 @@ public sealed partial class ConversationAgent
                 var sw = Stopwatch.StartNew();
                 var (ok, output) = await ExecuteToolAsync(call, tools, context, ct);
                 sw.Stop();
+                Keep(call);
                 if (ok) Served(call, certain: false);
                 // No modelo local, a segunda rodada só para dizer "pronto" dobraria a espera.
                 // O que é particular também: quem conta é o código, e a nuvem não vê.
@@ -647,6 +676,13 @@ public sealed partial class ConversationAgent
         Settle();
         if (!served && heard != null) _experience?.Did(userText, heard, null, null, known: false, shown);
         yield return new AgentTurnCompleted(spokenText.ToString().Trim(), engine.Id, answeredBy ?? engine.CurrentModel, Math.Round(ttft, 0), Math.Round(total.Elapsed.TotalMilliseconds, 0));
+
+        void Keep(ToolCall call)
+        {
+            if (SourceOf(call.Name).Length == 0) return;
+            whole[call.Id] = _uncut;
+            conversation.Hide(mark);
+        }
 
         void Use(IChatEngine other)
         {
@@ -723,10 +759,24 @@ public sealed partial class ConversationAgent
     private readonly Dictionary<bool, string> _anchored = []; // por modo: papo e tarefas
     /// <summary>
     /// A conversa traz algo de um serviço conectado (e-mail, agenda). No plano grátis, o Google pode guardar o que recebe e
-    /// pessoas podem ler: isso não sai deste aparelho, e não depende de o modelo obedecer. Vale até a conversa seguinte,
-    /// porque as respostas e o resumo também repetem o que foi lido.
+    /// pessoas podem ler: isso não sai deste aparelho, e não depende de o modelo obedecer. Ver <see cref="PrivateTalk.Strip"/>.
     /// </summary>
-    private bool HasPrivate(Conversation conversation) => conversation.All().Any(m => m.Role == Roles.Tool && SourceOf(m.ToolName) is not ("" or PanelTalk.Source) || ExternalContent.IsIn(m.Note)); // o painel já foi contado pelo código: a nuvem segue sem essa parte
+    private static bool IsPrivate(string? tool) => SourceOf(tool) is not ("" or PanelTalk.Source); // o painel é sempre contado pelo código
+
+    /// <summary>
+    /// Conversas de antes da 0.9.1: depois do primeiro e-mail, quem respondia era o modelo daqui, vendo tudo, e nada marcava isso.
+    /// Na dúvida, tudo o que veio depois fica fora da nuvem.
+    /// </summary>
+    private static void HideOld(Conversation conversation, int mark)
+    {
+        var all = conversation.All();
+        var (turn, old) = (-1, false);
+        for (var i = 0; i < Math.Min(mark, all.Count); i++)
+        {
+            if (all[i].Role == Roles.User) { turn = i; if (old) conversation.Hide(i); }
+            else if (!old && turn >= 0 && all[i].Role == Roles.Tool && IsPrivate(all[i].ToolName) && !all[turn].Private) { old = true; conversation.Hide(turn); }
+        }
+    }
 
     private int HistoryLimit => _router.ResolveActive().IsLocal ? MaxLocalHistoryMessages : MaxHistoryMessages;
 
@@ -842,7 +892,8 @@ public sealed partial class ConversationAgent
 
     /// <summary>"Lê o e-mail da Marina": o trecho da busca não basta, e o modelo pequeno se contentava com ele.</summary>
     private static bool AsksToRead(string tool, string userText) => tool.Contains("__search", StringComparison.Ordinal)
-        && WakeWord.Normalize(userText).Split(' ').Any(w => w is "le" or "ler" or "leia" or "lendo");
+        && WakeWord.Normalize(userText).Split(' ') is var words && words.Any(w => w is "le" or "ler" or "leia" or "lendo")
+        && !words.Any(w => w is "emails" or "mails"); // "lê os meus últimos e-mails" pede a lista
 
     private static string LimitForLocal(string output) =>
         output.Length > MaxLocalToolOutputChars ? output[..MaxLocalToolOutputChars] + "\n…(continua)" : output;
@@ -860,16 +911,21 @@ public sealed partial class ConversationAgent
         catch (JsonException) { return null; }
     }
 
+    /// <summary>O último resultado, sem corte.</summary>
+    private string _uncut = "";
+
     private async Task<(bool Ok, string Output)> RunToolAsync(ITool tool, JsonElement args, ToolContext context, CancellationToken ct)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         // Builds de autoprogramação podem levar alguns minutos; o resto tem 90 s.
         timeout.CancelAfter(tool.Source == "code" ? TimeSpan.FromMinutes(6) : TimeSpan.FromSeconds(90));
+        _uncut = "Erro";
         // Última conferência, para qualquer caminho que chegue até aqui.
         if (HouseRules.Blocks(Bans, tool, args) is { } forbidden) return (false, $"Erro: {forbidden}");
         try
         {
             var output = await tool.InvokeAsync(args, context, timeout.Token);
+            _uncut = output;
             var limit = tool.Source == "code" ? MaxCodeOutputChars : MaxToolOutputChars;
             if (output.Length > limit) output = output[..limit] + "\n…(saída truncada)";
             return (!output.StartsWith("Erro", StringComparison.Ordinal), output);

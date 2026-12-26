@@ -56,6 +56,12 @@ public sealed class Conversation
         lock (_lock) { if (index >= 0 && index < _messages.Count) _messages[index] = _messages[index] with { Note = note }; }
     }
 
+    /// <summary>A fala em <paramref name="index"/> foi respondida por quem viu conteúdo particular.</summary>
+    public void Hide(int index)
+    {
+        lock (_lock) { if (index >= 0 && index < _messages.Count) _messages[index] = _messages[index] with { Private = true }; }
+    }
+
     /// <summary>Volta a conversa ao ponto <paramref name="count"/> (fala que não era para a assistente ou que foi completada).</summary>
     public void TruncateTo(int count)
     {

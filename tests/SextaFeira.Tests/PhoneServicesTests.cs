@@ -154,6 +154,81 @@ public sealed class PhoneServicesTests : IDisposable
         Assert.Contains("abelhas", sent); // o resto da conversa segue
     }
 
+    // ── Na web, com um modelo no computador que sabe ler ──
+
+    private static FunctionTool Mail(string found) => new("gmail", "gmail__search_threads", "Procura e-mails.", FunctionTool.NoParams, (_, _, _) => Task.FromResult(found)) { ReturnsExternalContent = true };
+    private static string Text(IEnumerable<AgentEvent> events) => string.Concat(events.OfType<AgentTextDelta>().Select(d => d.Text));
+    private static string Sent(Cloud c) => JsonSerializer.Serialize(c.Asked.Select(r => new { r.SystemPrompt, r.Messages }), new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
+
+    [Fact]
+    public async Task Na_web_o_codigo_conta_os_emails_sem_acordar_o_modelo_local_mesmo_com_a_caixa_cheia()
+    {
+        var full = JsonSerializer.Serialize(new { threads = Enumerable.Range(1, 30).Select(i => new { id = "t" + i, messages = new[] { new { id = "m" + i, sender = $"Pessoa {i} <p{i}@exemplo.com>", subject = "Assunto " + i, snippet = new string('x', 300) } } }) });
+        var (cloud, local) = (new Cloud(), new Cloud("gemma-local", true, able: true) { Says = "Resumo secreto." });
+        var talk = new Conversation("t");
+        var told = Text(await SayWeb(talk, "tem e-mail novo?", cloud, local, Mail(full)));
+        Assert.StartsWith("Achei 30 e-mails. Primeiro, Pessoa 1: Assunto 1.", told);
+        Assert.DoesNotContain("{", told);
+        Assert.Empty(local.Asked);
+        await SayWeb(talk, "me conta uma curiosidade sobre abelhas", cloud, local, Mail(full));
+        Assert.Empty(local.Asked);
+        Assert.Contains("abelhas", Sent(cloud));
+        Assert.DoesNotContain("Pessoa 1", Sent(cloud));
+    }
+
+    [Fact]
+    public async Task O_que_o_modelo_local_disse_de_um_email_tambem_nao_vai_para_o_google()
+    {
+        var (cloud, local) = (new Cloud(), new Cloud("gemma-local", true, able: true) { Says = "Ela cobra quinhentos." });
+        var talk = new Conversation("t");
+        await SayWeb(talk, "tem e-mail novo?", cloud, local, Mail(Found));
+        var answer = Text(await SayWeb(talk, "o que ela quer?", cloud, local, Mail(Found)));
+        Assert.Equal("Ela cobra quinhentos.", answer);
+        Assert.Contains("Marina", Sent(local)); // o daqui vê
+        Assert.Empty(cloud.Asked);
+        await SayWeb(talk, "me conta uma curiosidade sobre abelhas", cloud, local, Mail(Found));
+        await SayWeb(new Conversation("t", JsonSerializer.Deserialize<List<AgentMessage>>(JsonSerializer.Serialize(talk.All()))), "e outra sobre formigas", cloud, local, Mail(Found)); // salva e aberta de novo
+        Assert.Equal(2, cloud.Asked.Count);
+        foreach (var secret in new[] { "Marina", "segredo", "Fatura", "Orçamento", "quinhentos" }) Assert.DoesNotContain(secret, Sent(cloud));
+    }
+
+    [Fact]
+    public async Task Conversa_antiga_com_email_nao_vaza_o_que_foi_dito_depois()
+    {
+        var (cloud, local) = (new Cloud(), new Cloud("gemma-local", true, able: true));
+        var call = new ToolCall("1", "gmail__search_threads", "{}");
+        var talk = new Conversation("t", [AgentMessage.User("bom dia"), AgentMessage.Assistant("Bom dia, chefe."), AgentMessage.User("tem e-mail?"), AgentMessage.Assistant("", [call]), AgentMessage.ToolResult(call, Found), AgentMessage.Assistant("Sim, da Marina."), AgentMessage.User("e aí?"), AgentMessage.Assistant("A mudança custa quinhentos.")]);
+        await SayWeb(talk, "me conta uma curiosidade sobre abelhas", cloud, local, Mail(Found));
+        Assert.Contains("chefe", Sent(cloud));
+        foreach (var secret in new[] { "Marina", "quinhentos" }) Assert.DoesNotContain(secret, Sent(cloud));
+    }
+
+    [Fact]
+    public async Task Resumir_pede_o_modelo_local_e_o_texto_nao_vai_para_a_nuvem()
+    {
+        var (cloud, local) = (new Cloud { Calls = new ToolCall("1", "gmail__search_threads", "{}") }, new Cloud("gemma-local", true, able: true) { Says = "Nada de mais." });
+        Assert.Contains("Nada de mais.", Text(await SayWeb(new Conversation("t"), "resume os e-mails de hoje pra mim", cloud, local, Mail(Found))));
+        Assert.DoesNotContain("Marina", Sent(cloud));
+    }
+
+    [Theory]
+    [InlineData("resume o segundo", true)]
+    [InlineData("cancela a reunião de amanhã", true)]
+    [InlineData("por que ele escreveu?", true)]
+    [InlineData("o que eu tenho amanhã?", false)]
+    [InlineData("tem e-mail novo?", false)]
+    [InlineData("quais são os meus compromissos da semana?", false)]
+    public void Sabe_quando_e_preciso_entender(string said, bool thinks) => Assert.Equal(thinks, PrivateTalk.Thinks(said));
+
+    [Fact]
+    public void Confirma_o_que_marcou_e_nao_le_dados_crus()
+    {
+        var at = new DateTimeOffset(DateTime.Today.AddHours(15)).ToString("o");
+        Assert.Equal("Pronto. Hoje, às 15:00: Dentista.", PrivateTalk.Tell("agenda__create_event", JsonSerializer.Serialize(new { id = "x", summary = "Dentista", start = new { dateTime = at } })));
+        Assert.Equal("Pronto.", PrivateTalk.Tell("agenda__delete_event", "{}"));
+        Assert.DoesNotContain("{", PrivateTalk.Tell("gmail__search_threads", """{"threads":[{"id":"a1","mess"""));
+    }
+
     private sealed class Hands : IPhoneHands
     {
         public List<string> Done { get; } = [];
@@ -189,22 +264,26 @@ public sealed class PhoneServicesTests : IDisposable
     [InlineData("arquivo")]
     public void So_abre_endereco_seguro(string text) => Assert.Null(PhoneTools.Address(text));
 
-    private static async Task<List<AgentEvent>> Say(Conversation c, string text, IChatEngine engine, params ITool[] tools)
+    private static Task<List<AgentEvent>> Say(Conversation c, string text, IChatEngine engine, params ITool[] tools) => SayWeb(c, text, engine, new Cloud("llama", true), tools);
+
+    private static async Task<List<AgentEvent>> SayWeb(Conversation c, string text, IChatEngine engine, IChatEngine local, params ITool[] tools)
     {
         var s = new Memory();
-        var agent = new ConversationAgent(new EngineRouter([engine, new Cloud("llama", true)], s), new ToolRegistry(tools, [], s), new AgentRoutingTests.NoMemory(), s, NullLogger<ConversationAgent>.Instance);
+        var agent = new ConversationAgent(new EngineRouter([engine, local], s), new ToolRegistry(tools, [], s), new AgentRoutingTests.NoMemory(), s, NullLogger<ConversationAgent>.Instance);
         var events = new List<AgentEvent>();
         await foreach (var e in agent.RunTurnAsync(c, text, new ToolContext("t", null), null, true)) events.Add(e);
         return events;
     }
 
-    private sealed class Cloud(string id = "gemini", bool local = false) : IChatEngine
+    private sealed class Cloud(string id = "gemini", bool local = false, bool able = false) : IChatEngine
     {
+        public string Says { get; init; } = "Está tudo certo por aqui.";
+        public ToolCall? Calls { get; init; }
         public List<ChatRequest> Asked { get; } = [];
         public string Id => id;
         public string DisplayName => id;
         public bool IsLocal => local;
-        public bool IsConfigured => !local; // o modelo do celular é opcional
+        public bool IsConfigured => !local || able; // o modelo do celular é opcional
         public bool MayStudyContent => !local;
         public string CurrentModel => id;
         public Task<bool> IsLoadedAsync(CancellationToken ct = default) => Task.FromResult(true);
@@ -213,7 +292,8 @@ public sealed class PhoneServicesTests : IDisposable
         {
             Asked.Add(r);
             await Task.Yield();
-            yield return new TextDelta("Está tudo certo por aqui.");
+            if (Calls != null && Asked.Count == 1) yield return new ToolCallsRequested([Calls]);
+            else yield return new TextDelta(Says);
         }
     }
 }
