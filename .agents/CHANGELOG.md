@@ -1,5 +1,16 @@
 # 📜 CHANGELOG — Sexta-Feira
 
+## [Android 0.9.2] - 2026-12-26
+
+**Abrir sites (web e aplicativo)**
+- "Abre o site do MSN Brasil" respondia "não achei neste celular": havia uma lista fixa de 15 sites, e o Gemma nem ficava sabendo do pedido. Agora ela procura o endereço de qualquer site e, sem certeza, abre a busca no navegador em vez de desistir.
+- O Gemma passou a saber que pode abrir sites e aplicativos, tocar música e mexer no volume. Antes, quando o código não entendia a frase, ele dizia que não conseguia.
+- Entende mais jeitos de pedir: "eu quero que você abra...", "abre o navegador e entra no...", "me leva pro site...".
+- "Procura receita de bolo no YouTube", "como eu chego em Joinville" e "mostra o mapa de Joinville" abrem direto no lugar certo.
+- Um login do Spotify salvo sem as chaves não derruba mais o pedido.
+
+**Falta testar:** num celular de verdade.
+
 ## [Android 0.9.1] - 2026-12-26
 
 **E-mail e agenda**

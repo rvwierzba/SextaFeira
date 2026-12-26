@@ -112,6 +112,7 @@ builder.Services.AddSingleton<SpotifyPlayer>();
 builder.Services.AddSingleton<LinkedInPoster>();
 builder.Services.AddSingleton<AutomationPanel>();
 builder.Services.AddSingleton<IToolProvider, PanelTools>();
+builder.Services.AddSingleton<SiteFinder>();
 builder.Services.AddSingleton<ComputerTools>();
 builder.Services.AddSingleton<IToolProvider>(sp => sp.GetRequiredService<ComputerTools>());
 

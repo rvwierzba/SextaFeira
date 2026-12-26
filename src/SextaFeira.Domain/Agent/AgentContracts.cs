@@ -156,6 +156,8 @@ public interface ITool
     Caution Caution => Caution.None;
     /// <summary>Só o código a chama, a partir do que a pessoa disse. O modelo nem sabe que existe.</summary>
     bool Hidden => false;
+    /// <summary>Escondida só dos modelos pequenos. O da nuvem acerta os dados, e sem saber dela dizia que não conseguia abrir um site.</summary>
+    bool ForCapable => false;
     /// <summary>Só consulta ou calcula: não guarda nada nem manda nada para fora.</summary>
     bool Harmless => false;
     /// <summary>O resultado já é uma frase pronta para falar.</summary>

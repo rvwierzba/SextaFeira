@@ -97,7 +97,8 @@ public sealed class DirectLogins(ConnectionStore store, LoginCallbacks callbacks
     private async Task<(Tokens? Tokens, bool Denied)> AskAsync(ServiceRecipe s, Dictionary<string, string> form, CancellationToken ct)
     {
         var keys = store.Secrets(s);
-        form["client_id"] = keys["clientId"];
+        if (!keys.TryGetValue("clientId", out var id) || !s.Direct!.Pkce && !keys.ContainsKey("clientSecret")) return (null, false); // login salvo, mas sem as chaves
+        form["client_id"] = id;
         if (!s.Direct!.Pkce) form["client_secret"] = keys["clientSecret"];
         using var response = await http.CreateClient("open-data").PostAsync(s.Direct.TokenUrl, new FormUrlEncodedContent(form), ct);
         if (!response.IsSuccessStatusCode) return (null, response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.Unauthorized);

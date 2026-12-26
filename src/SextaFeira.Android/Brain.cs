@@ -100,7 +100,7 @@ public sealed class Brain : IDisposable
         Services = new ConnectionService(_store, _mcp, direct, panel);
         Spotify = new SpotifyPlayer(_http, direct, config);
         var linkedin = new LinkedInPoster(_http, direct, config);
-        Phone = new PhoneTools(hands, Spotify, linkedin);
+        Phone = new PhoneTools(hands, Spotify, linkedin, new SiteFinder(_http));
         Code = new RemoteCode(_http, _store, config);
         var tools = BuiltinTools.Create(_http, memory, Settings)
             .Concat(PersonalTools.Create(new ReminderStore(), new ListStore()))

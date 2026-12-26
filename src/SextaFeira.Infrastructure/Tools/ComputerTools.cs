@@ -11,7 +11,7 @@ namespace SextaFeira.Infrastructure.Tools;
 /// programas e pastas, música, criar pastas, documentos e imagens. São escolhidas pelo código, a partir da fala: o modelo não as vê,
 /// então um texto lido na internet não consegue usá-las.
 /// </summary>
-public sealed class ComputerTools(IComputerBridge bridge, ConnectionService connections, SpotifyPlayer spotify, LinkedInPoster linkedin) : IToolProvider
+public sealed class ComputerTools(IComputerBridge bridge, ConnectionService connections, SpotifyPlayer spotify, LinkedInPoster linkedin, SiteFinder sites) : IToolProvider
 {
     private const string Source = "computer";
     private IReadOnlyList<ITool>? _tools;
@@ -25,24 +25,23 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
 
     private IEnumerable<ITool> Create()
     {
-        yield return Hidden("open_on_computer", "Abre um site, programa ou pasta.", ["what"], (a, c, ct) =>
-            LastLink != null && WakeWord.Normalize(a.Required("what")) is "documento" or "arquivo" or "planilha" or "ele" or "ela"
-                ? Order(c, new(ComputerActions.Open, LastLink), ct) : Order(c, new(ComputerActions.Open, a.Required("what")), ct));
+        yield return new FunctionTool(Source, "open_on_computer", PhoneTools.OpenHelp, PhoneTools.OpenArgs, (a, c, ct) => OpenAsync(c, a.Required("what"), a.Str("url"), ct))
+            { AnswersDirectly = true, Hidden = true, ForCapable = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey) };
 
-        yield return new FunctionTool(Source, "play_music", "Toca uma música, artista ou playlist.", Schema("query"), async (a, c, ct) =>
+        yield return new FunctionTool(Source, "play_music", PhoneTools.PlayHelp, PhoneTools.PlayArgs, async (a, c, ct) =>
         {
             var query = a.Required("query");
             if (await spotify.PlayAsync(query, ct) is { Handled: true } played) return played.Text;
             return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Music, query), ct);
-        }) { AnswersDirectly = true, Hidden = true };
+        }) { AnswersDirectly = true, Hidden = true, ForCapable = true };
 
         // O Spotify conectado obedece de qualquer aparelho; sem ele, só o ajudante mexe na música do computador.
-        yield return new FunctionTool(Source, "media_control", "Pausa, pula e muda o volume.", Schema("action", "steps"), async (a, c, ct) =>
+        yield return new FunctionTool(Source, "media_control", PhoneTools.MediaHelp, PhoneTools.MediaArgs, async (a, c, ct) =>
         {
             var (action, steps) = (a.Required("action"), a.Int("steps") ?? 0);
             if (await spotify.DoAsync(action, steps * 2, ct)) return "Pronto.";
             return bridge.RefuseComputer(c.CompanionKey) ?? await Order(c, new(ComputerActions.Media, action, Steps: steps), ct);
-        }) { AnswersDirectly = true, Hidden = true };
+        }) { AnswersDirectly = true, Hidden = true, ForCapable = true };
         yield return Hidden("make_folder", "Cria uma pasta.", ["name", "place"], (a, c, ct) => Order(c, new(ComputerActions.Folder, a.Required("name"), a.Str("place") ?? ""), ct));
         yield return Hidden("list_skills", "Diz quais skills a pessoa instalou.", [], (_, c, ct) => Order(c, new(ComputerActions.Skills), ct));
 
@@ -63,6 +62,22 @@ public sealed class ComputerTools(IComputerBridge bridge, ConnectionService conn
 
     private FunctionTool Hidden(string name, string description, string[] fields, Func<JsonElement, ToolContext, CancellationToken, Task<string>> run) =>
         new(Source, name, description, Schema(fields), run) { AnswersDirectly = true, Hidden = true, Refuses = c => bridge.RefuseComputer(c.CompanionKey) };
+
+    private async Task<string> OpenAsync(ToolContext c, string what, string? url, CancellationToken ct)
+    {
+        if (LastLink != null && WakeWord.Normalize(what) is "documento" or "arquivo" or "planilha" or "ele" or "ela") return await Order(c, new(ComputerActions.Open, LastLink ?? what), ct);
+        // Uma busca ou um mapa já vem com o endereço inteiro.
+        var deep = url != null && Uri.TryCreate(url, UriKind.Absolute, out var given) && given.PathAndQuery.Length > 1;
+        if (!deep)
+        {
+            var reply = await bridge.ComputerAsync(c.CompanionKey, new(ComputerActions.Open, what), ct);
+            if (reply.Ok || !reply.Text.StartsWith("Não achei", StringComparison.Ordinal)) return reply.Text;
+        }
+        // O ajudante só conhece os programas daqui e alguns sites.
+        var site = await sites.FindAsync(what, url, ct);
+        var opened = await bridge.ComputerAsync(c.CompanionKey, new(ComputerActions.Open, site.Url), ct);
+        return opened.Ok ? PhoneTools.Opened(SiteFinder.Clean(what), site) : opened.Text;
+    }
 
     private async Task<string> Order(ToolContext c, ComputerOrder order, CancellationToken ct) => (await bridge.ComputerAsync(c.CompanionKey, order, ct)).Text;
 

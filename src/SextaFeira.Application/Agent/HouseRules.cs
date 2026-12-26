@@ -16,7 +16,7 @@ public static partial class HouseRules
     /// <summary>O aviso a dizer se a ação está proibida, ou nulo se pode.</summary>
     public static string? Blocks(IReadOnlyList<Ban> bans, ITool tool, JsonElement args)
     {
-        if (tool.Hidden) return null;
+        if (tool.Hidden && !tool.ForCapable) return null;
         var name = tool.Spec.Name;
         var ban = bans.FirstOrDefault(b => (b.Tools.Count == 0 || b.Tools.Any(p => name.StartsWith(p, StringComparison.Ordinal)))
             && (b.Target == null || Touches(args, b.Target) || name == "code_revert" && !HasPath(args))); // desfazer tudo também mexe na pasta proibida

@@ -478,7 +478,7 @@ public class ComputerToolsTests
         var bridge = new Bridge();
         var config = new ConfigurationBuilder().Build();
         var spotify = new SpotifyPlayer(null!, new DirectLogins(new ConnectionStore(Path.Combine(Path.GetTempPath(), "sexta-nao-existe.json")), new LoginCallbacks(), null!, config), config); // desconectado
-        return (bridge, new ComputerTools(bridge, null!, spotify, null!).GetTools());
+        return (bridge, new ComputerTools(bridge, null!, spotify, null!, new SiteFinder()).GetTools());
     }
 
     private static JsonElement Args(object o) => JsonSerializer.SerializeToElement(o);

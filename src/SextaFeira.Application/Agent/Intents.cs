@@ -75,6 +75,7 @@ public static partial class Intents
         var (text, original) = Prepare(said);
         if (has("set_place") && MyCity().Match(text) is { Success: true } my) return Tool("set_place", new { city = Slice(original, my.Groups["city"]) });
         if (text.Length is < 4 or > 240) return null;
+        (text, original) = Plainly(text, original);
 
         // Antes do teste de dois pedidos: o que ela não faz, não faz de nenhum jeito.
         if (has("gmail__search_threads") && !has("gmail__send_message") && MailSend().IsMatch(text)) return new(OnlyReads);
@@ -84,6 +85,7 @@ public static partial class Intents
         if (has("code_status") && CodeHow().IsMatch(text)) return Tool("code_status", new { });
         if (has("code_save") && CodeSave().IsMatch(text)) return Tool("code_save", new { });
         if (has("code_undo") && CodeUndo().IsMatch(text)) return Tool("code_undo", new { });
+        if (has("open_on_computer") && Inside(text, original) is { } inside) return inside;
         if (TwoRequests().IsMatch(text)) return null;
 
         if (has("manage_list"))

@@ -25,8 +25,8 @@ public static partial class Intents
     [GeneratedRegex(@"^(?<up>aumenta|aumentar|aumente|sobe|subir)?(?<down>abaixa|abaixar|abaixe|baixa|baixar|diminui|diminuir|diminua)? (?<much>.*?)\b(?:o )?(?:volume|som)\b(?<more>.*)$", Opt)] private static partial Regex Volume();
     [GeneratedRegex(@"^(?:muta|mutar|silencia|silenciar|tira|tirar|desliga) (?:o )?(?:som|volume|audio)(?: do computador)?$|^(?:deixa|coloca|bota) no mudo$", Opt)] private static partial Regex Mute();
 
-    [GeneratedRegex(@"^(?:(?:abre|abra|abrir|acessa|acesse|acessar) |entra (?:n[ao] |em )|entre (?:n[ao] |em )|vai (?:pro |para o |n?o )(?=site )|inicia o programa |abre o programa )" + Please + @"(?<what>.+)$", Opt)] private static partial Regex Open();
-    [GeneratedRegex(@"^(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas|ai) )*(?:(?:programa|aplicativo|app)(?: (?:d[aeo]|chamado))? )?|,?(?: (?:aqui )?(?:n[ao]|d[ao]|em) (?:meu |uma |outra |nova )*(?:computador|pc|navegador|tela|aba|janela)(?: nova)?| (?:pra|para) mim| aqui| ai| por favor)+$", Opt)] private static partial Regex OpenExtra();
+    [GeneratedRegex(@"^(?:(?:abre|abra|abrir|acessa|acesse|acessar) |entrar? (?:n[ao] |em )|entre (?:n[ao] |em )|vai (?:pr[oa] |para [oa] |n?[oa] )(?=(?:site|pagina) )|(?:(?:quero|queria) )?(?:ver|ir (?:pr[oa]|para [oa]|n[oa])|me lev[ae] (?:pr[oa]|para [oa]|n[oa])|me mostr[ae]|mostr[ae]) (?:o |a )?(?=(?:site|pagina) )|inicia o programa |abre o programa )" + Please + @"(?<what>.+)$", Opt)] private static partial Regex Open();
+    [GeneratedRegex(@"^(?:(?:o|a|os|as|um|uma|meu|minha|meus|minhas|ai) )*(?:(?:programa|aplicativo|app)(?: (?:d[aeo]|chamado))? )?|,?(?: (?:aqui )?(?:n[ao]|d[ao]|em) (?:meu |uma |outra |nova )*(?:computador|pc|celular|telefone|navegador|tela|aba|janela)(?: nova)?| (?:no|pelo) (?:google )?(?:chrome|edge|firefox)| (?:pra|para) mim| aqui| ai| por favor)+$", Opt)] private static partial Regex OpenExtra();
     // "Abre o e-mail do banco", "abre a issue 12": isso é ler um serviço conectado.
     [GeneratedRegex(@"\b(?:e-?mails?|mensagens?|mensagem|compromissos?|eventos?|listas?|lembretes?|issues?|pull|conversa|codigo)\b(?: .+)|\b(?:primeir|segund|ultim)[ao]s?\b|\bmicrofone\b", Opt)] private static partial Regex NotOpen();
     [GeneratedRegex(@"\b(?:janela|tela|painel|pagina)? ?(?:d[aeo]s? )?(?:servicos|conexoes)(?: conectados)?$", Opt)] private static partial Regex ServicesWindow();
@@ -39,6 +39,29 @@ public static partial class Intents
         if (has("linkedin_post") && LinkedIn().Match(text) is { Success: true } post) return Tool("linkedin_post", new { text = Capital(Slice(original, post.Groups["text"]).Trim()) });
         if (has("create_image") && Image().IsMatch(text)) return Tool("create_image", new { request = original });
         if (has("create_document") && !text.StartsWith("abr") && Document().IsMatch(text) && !NotPaper().IsMatch(text) && !Folder().IsMatch(text)) return Tool("create_document", new { request = original });
+        return null;
+    }
+
+    // "Eu tô pedindo pra você abrir o site...", "abre o navegador e entra no...": o que importa vem depois.
+    [GeneratedRegex(@"^(?:nao,? )?(?:(?:e )?(?:eu )?(?:(?:so |ja )?(?:to|tou|estou|tava|estava) (?:te )?(?:pedindo|falando|dizendo)(?: (?:pra|para|que e (?:pra|para)))?|(?:quero|queria|preciso|gostaria)(?: (?:de|que))?|e (?:pra|para))(?: (?:voce|vc|tu|ela|ele))? )(?=(?:abr|acess|entr)\w+ )", Opt)] private static partial Regex Asking();
+    [GeneratedRegex(@"^(?:abr\w+|entr\w+ n[ao]) (?:ai )?(?:o |a |um )?(?:navegador|google chrome|chrome|edge|internet)(?: (?:ai|e|pra mim|depois))*[ ,]+(?=(?:abr|acess|entr|vai)\w* )", Opt)] private static partial Regex Browser();
+    [GeneratedRegex(@"^(?:(?:abr\w+|entr\w+)(?: n?o)? youtube(?: ai)?(?: e|,) )?(?:procur\w+|pesquis\w+|busc\w+|busque)(?: (?:ai|por|pra mim|um video (?:de|sobre)|videos? (?:de|sobre)))* (?<what>.{2,80}?)(?<tube> no youtube)?$", Opt)] private static partial Regex Video();
+    [GeneratedRegex(@"^(?:como (?:e que )?(?:eu )?(?:chego|faco (?:pra|para) chegar|vou) (?:em|n[ao]s?|ate (?:o |a )?|a|ao|pr[ao])|(?:me )?(?:mostra|abre|tra[cs]a|ve) (?:ai )?(?:[oa] )?(?:caminho|rota|trajeto) (?:pr[ao]|para(?: [oa])?|ate(?: [oa])?)) (?<where>\w.{2,80})$", Opt)] private static partial Regex Route();
+    [GeneratedRegex(@"^(?:me )?(?:mostra|abre|ve) (?:ai )?(?:o )?mapa d[aeo] (?<where>\w.{2,80})$", Opt)] private static partial Regex Map();
+
+    private static (string Text, string Original) Plainly(string text, string original)
+    {
+        foreach (var lead in new[] { Asking(), Browser() }) if (lead.Match(text) is { Success: true } m) (text, original) = (text[m.Length..], original[m.Length..]);
+        return (text, original);
+    }
+
+    /// <summary>Procurar dentro do YouTube e do mapa: o endereço o código sabe montar.</summary>
+    private static QuickCommands.Quick? Inside(string text, string original)
+    {
+        static QuickCommands.Quick Page(string what, string url) => Tool("open_on_computer", new { what, url });
+        if (Video().Match(text) is { Success: true } v && text.Contains("youtube")) return Page(Slice(original, v.Groups["what"]) + " no YouTube", "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(Slice(original, v.Groups["what"])));
+        if (Route().Match(text) is { Success: true } r) return Page("o caminho para " + Slice(original, r.Groups["where"]), "https://www.google.com/maps/dir/?api=1&destination=" + Uri.EscapeDataString(Slice(original, r.Groups["where"])));
+        if (Map().Match(text) is { Success: true } m) return Page("o mapa de " + Slice(original, m.Groups["where"]), "https://www.google.com/maps/search/?api=1&query=" + Uri.EscapeDataString(Slice(original, m.Groups["where"])));
         return null;
     }
 
@@ -85,7 +108,7 @@ public static partial class Intents
     private static QuickCommands.Quick? OpenWhat(string what)
     {
         var name = Without(OpenExtra(), what);
-        name = Regex.Replace(name, @"^(?:site|p[aá]gina) d[aeo] ", "site ", RegexOptions.IgnoreCase);
+        name = Regex.Replace(name, @"^(?:site|p[aá]gina)(?: (?:da )?(?:web|internet))?(?: oficial)?(?: d[aeo])? ", "site ", RegexOptions.IgnoreCase);
         return name.Length > 1 ? Tool("open_on_computer", new { what = name }) : null;
     }
 

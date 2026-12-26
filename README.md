@@ -115,6 +115,8 @@ O modo padrão é **Automático**: tenta Groq, depois o Gemma do Google, depois 
 
 **Trocar de modelo:** pelo seletor no topo da tela ou por voz. O modelo novo é testado antes; se não responder, ela continua no atual e diz o motivo. Os modelos Gemini também aparecem na lista, mas a cota grátis é menor (20 pedidos por dia no 3.8 Flash, medido em 21/12/2026). Serviços pagos só são escolhidos nas configurações.
 
+**Abrir sites:** quando ela não conhece um site, manda só o nome dele ao Wikidata, para achar o endereço oficial.
+
 **O que vai para a nuvem** com Groq ou Gemma: o texto da conversa, as memórias relevantes e os resultados das ferramentas. Na web, o áudio fica no computador. No aplicativo, o som das falas vai para o reconhecimento do Google, a não ser que você toque em **Ouvir só no celular**. Os limites gratuitos mudam; confira na página de cada serviço. E-mails, agenda e o resto dos serviços conectados não vão para o Google: o próprio código conta o que achou, na hora, e a nuvem recebe a conversa sem essa parte. Na web, pedidos que exigem entender o texto ("resume", "o que ela quer?", "remarca") ficam com o modelo local, que demora mais.
 
 As chaves também podem vir das variáveis `GROQ_API_KEY`, `GEMINI_API_KEY`, `OPENAI_API_KEY` e `ANTHROPIC_API_KEY`.
@@ -240,7 +242,8 @@ Dentro do Docker ela não alcança o seu computador. O ajudante é um programa p
 
 | Diga | O que acontece |
 |---|---|
-| "abre o YouTube", "abre a calculadora", "abre globo ponto com" | abre o site ou programa |
+| "abre o YouTube", "abre a calculadora", "abre o site do MSN Brasil" | abre o site ou programa; se não tem certeza do endereço, abre a busca |
+| "procura receita de bolo no YouTube", "como eu chego em Joinville" | abre já no resultado ou no caminho |
 | "toca Legião Urbana", "pula essa música", "abaixa o som" | música e volume |
 | "cria uma pasta chamada Viagem na área de trabalho" | cria a pasta |
 | "pesquisa sobre energia solar e me faz um PDF" | pesquisa na internet, escreve com as fontes e salva. Leva um ou dois minutos, e ela avisa |

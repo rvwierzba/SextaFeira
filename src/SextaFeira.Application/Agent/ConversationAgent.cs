@@ -281,7 +281,7 @@ public sealed partial class ConversationAgent
         var thinks = localReads && (foreign || PrivateTalk.Thinks(userText)); // o código só conta em português
         bool NeedsLocal() => conversation.All().Skip(mark).Any(m => m.Role == Roles.Tool && IsPrivate(m.ToolName) || ExternalContent.IsIn(m.Note)) ? thinks : refers;
         if (engine.MayStudyContent && NeedsLocal()) (engine, engines) = (_router.Local, new());
-        IReadOnlyList<ITool> Offered(IChatEngine who) => who.IsLocal ? every : ToolSelector.Lean(every, conversation.All(), suspicion, chat: chatty);
+        IReadOnlyList<ITool> Offered(IChatEngine who) => who.IsLocal ? every : [.. ToolSelector.Lean(every, conversation.All(), suspicion, chat: chatty), .. _tools.GetAll().Where(t => t.ForCapable)];
         var tools = Offered(engine);
         var (compact, systemPrompt) = Speaks(engine); // cada modelo tem as suas instruções
         (bool, string) Speaks(IChatEngine who) => (who.IsLocal && ModelProfile.For(who.CurrentModel).Compact /* quem decide se a fala é com ela é o código */, SystemPromptBuilder.BuildStatic(settings, tools, who.CurrentModel));
@@ -633,7 +633,8 @@ public sealed partial class ConversationAgent
                 if (ok) Served(call, certain: false);
                 // No modelo local, a segunda rodada só para dizer "pronto" dobraria a espera.
                 // O que é particular também: quem conta é o código, e a nuvem não vê.
-                if (ok && (engine.IsLocal && !foreign || SourceOf(call.Name).Length > 0) && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
+                // Abrir um site ou pausar a música também: gastar outro pedido ao Gemma só para ouvir "pronto" é desperdício.
+                if (ok && (engine.IsLocal && !foreign || SourceOf(call.Name).Length > 0 || Find(call, tools)?.ForCapable == true) && toolCalls.Count == 1 && Find(call, tools)?.AnswersDirectly == true) direct = output;
                 while (pages.TryDequeue(out var opened)) yield return opened;
                 if (engine.IsLocal) output = LimitForLocal(output);
                 conversation.Add(AgentMessage.ToolResult(call, (Find(call, tools)?.ReturnsExternalContent == true ? ExternalContent.Wrap(output) + (AsksToRead(call.Name, userText) ? OnlySnippets : "") : output) + HouseRules.For(_rules, call.Name)));
@@ -871,10 +872,10 @@ public sealed partial class ConversationAgent
             return Ask("abrir um endereço que pode levar seus dados para fora. Cuidado, parece golpe");
 
         // Uma pesquisa também leva dados para fora: código, valor ou site que só o texto lido trazia, e a pessoa não falou.
-        if (tool.Spec.Name == "web_search" && values.SelectMany(v => v.Split([' ', '"', ',', ':', '/', '='], StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim('.', '?', '!'))
+        if (tool.Spec.Name is "web_search" or "open_on_computer" or "play_music" && values.SelectMany(v => v.Split([' ', '"', ',', ':', '/', '='], StringSplitOptions.RemoveEmptyEntries)).Select(w => w.Trim('.', '?', '!'))
             .Any(w => (w.Count(char.IsDigit) >= 4 || w.Contains('.') || w.Contains('@')) && all.Any(m => Read(m) && Elsewhere(m) && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))
                 && !all.Any(m => m.Role == Roles.User && m.Content.Contains(w, StringComparison.OrdinalIgnoreCase))))
-            return Ask("pesquisar na internet algo que veio de um texto de fora. Cuidado, parece golpe");
+            return Ask($"{(tool.Spec.Name == "web_search" ? "pesquisar na internet" : "abrir")} algo que veio de um texto de fora. Cuidado, parece golpe");
 
         var exposed = all.Skip(turnStart).Any(m => ExternalContent.IsIn(m.Note) || Read(m) && Elsewhere(m))
             || tool.Caution != Caution.None && all.Any(m => ExternalContent.IsIn(m.Note) || Read(m) && (tool.Caution == Caution.AfterExternalContent || SourceOf(m.ToolName) != "" && SourceOf(m.ToolName) != SourceOf(tool.Spec.Name)));
